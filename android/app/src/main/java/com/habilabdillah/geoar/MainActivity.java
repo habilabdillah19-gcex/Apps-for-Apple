@@ -42,6 +42,10 @@ public class MainActivity extends Activity implements LocationListener {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler clock=new Handler(Looper.getMainLooper());
     private MapView mapView;
+    private FrameLayout screen;
+    private ArNavigationView arView;
+    private boolean cameraPermissionPending=false,openCameraAfterPermission=false,guidanceWarning=true;
+    private double arOffRoute=Double.POSITIVE_INFINITY;
     private MapLibreMap map;
     private Style style;
     private LinearLayout root, topOverlay, searchOverlay, guideOverlay, sheet, sheetBody, footer;
@@ -230,7 +234,9 @@ public class MainActivity extends Activity implements LocationListener {
             int height=b-t;if(height<=0||height==ob-ot)return;
             bodyScroll.max=Math.min(dp(345),Math.max(dp(48),(int)(height*.36f)));bodyScroll.requestLayout();
         });
-        setContentView(root);root.setFocusableInTouchMode(true);root.requestFocus();
+        screen=new FrameLayout(this);
+        screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(screen);root.setFocusableInTouchMode(true);root.requestFocus();
         render(false);
         mapView.getMapAsync(m->{
             map=m;map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(-2.5,118),4.5));
@@ -358,6 +364,7 @@ public class MainActivity extends Activity implements LocationListener {
         Button voiceButton=button(voice?"Suara aktif":"Suara mati",false,()->toggleVoice());weighted(secondary,voiceButton,1,true);
         recalcButton=button("Hitung ulang",false,()->calculate(true));weighted(secondary,recalcButton,1,false);
         append(sheetBody,secondary,8);
+        if(walking)append(sheetBody,button("Buka kamera AR",true,this::requestAR),8);
         Button stop=button("Akhiri navigasi",false,this::toggleNavigation);
         stop.setTextColor(RED);stop.setBackground(ripple(0xffFBEDEB,12,0xffE9C3C0));
         append(footer,stop,8);
@@ -504,7 +511,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(fix!=null&&location.getElapsedRealtimeNanos()<fix.getElapsedRealtimeNanos())return;
         if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>80)return;
         if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
-        fix=location;draw();updateGPS();
+        fix=location;draw();updateGPS();updateAR();
         if(!centered&&usable()&&map!=null&&style!=null)recenter(false);
         if(navigating&&usable()){
             if(following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
@@ -514,7 +521,45 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onProviderEnabled(String provider){updateGPS();}
     @Override public void onProviderDisabled(String provider){updateGPS();}
     @Override public void onStatusChanged(String p,int status,Bundle b){}
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){super.onRequestPermissionsResult(r,p,grants);if(r==4&&foreground)startGPS();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
+        super.onRequestPermissionsResult(r,p,grants);
+        if(r==4&&foreground)startGPS();
+        if(r==8){
+            cameraPermissionPending=false;
+            if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){
+                openCameraAfterPermission=true;if(foreground)openAR();
+            }else toast("Izin kamera diperlukan untuk AR. Navigasi peta tetap tersedia.");
+        }
+    }
+    private void requestAR(){
+        if(!walking||!navigating||route==null)return;
+        if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)){
+            toast("Perangkat tidak memiliki kamera. Gunakan peta.");return;
+        }
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            cameraPermissionPending=true;
+            requestPermissions(new String[]{Manifest.permission.CAMERA},8);return;
+        }
+        openAR();
+    }
+    private void openAR(){
+        openCameraAfterPermission=false;
+        if(!foreground||!navigating||!walking||route==null||arView!=null)return;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
+        hideKeyboard();
+        arView=new ArNavigationView(this,this::closeAR);
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));
+        updateAR();arView.start();
+    }
+    private void updateAR(){
+        if(arView!=null)arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable());
+    }
+    private void closeAR(){
+        if(arView==null)return;
+        arView.stop();screen.removeView(arView);arView=null;
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
     private void updateGPS(){
         if(gps==null)return;
         if(!hasLocation()){gps.setText("GPS: izin belum diberikan");gps.setTextColor(AMBER);}
@@ -607,11 +652,11 @@ public class MainActivity extends Activity implements LocationListener {
     private void toggleNavigation(){
         if(navigating){stopNav();message="";messageError=false;panel=Panel.MAIN;render(true);fitRoute();return;}
         if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan GPS akurat");return;}
-        navigating=true;following=true;progress=0;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
+        navigating=true;following=true;progress=0;arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();render(true);recenter(false);updateProgress();
     }
-    private void stopNav(){navigating=false;following=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(tts!=null)tts.stop();}
+    private void stopNav(){closeAR();openCameraAfterPermission=false;navigating=false;following=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(tts!=null)tts.stop();}
     private void toggleVoice(){
         voice=!voice;prefs.edit().putBoolean("voice",voice).apply();
         if(!voice&&tts!=null)tts.stop();
@@ -619,9 +664,10 @@ public class MainActivity extends Activity implements LocationListener {
         render(false);
     }
     private void showGuidance(String instruction,boolean warning,String remaining){
-        guidance=instruction;remainingLabel=remaining;
+        guidance=instruction;remainingLabel=remaining;guidanceWarning=warning;
         navInstruction.setText(instruction);guideOverlay.setBackground(shape(warning?0xff805815:TEAL,16));
         if(navRemaining!=null)navRemaining.setText(remaining.isEmpty()?"Memeriksa posisi…":remaining);
+        updateAR();
     }
     private void updateProgress(){
         if(route==null||!usable()||!navigating)return;
@@ -629,7 +675,7 @@ public class MainActivity extends Activity implements LocationListener {
         long now=SystemClock.elapsedRealtime();
         double allowed=Math.max(140,Math.min(1200,(now-lastMatchTime)/1000.0*45+90));
         RouteGeometry.Match m=RouteGeometry.match(route.points,route.lengths,pos,progress,allowed);
-        lastMatchTime=now;
+        lastMatchTime=now;arOffRoute=m.offRoute;
         if(m.offRoute>Math.max(65,fix.getAccuracy()*1.6)){
             if(++offCount>=3)showGuidance("Di luar rute atau GPS tidak pasti. Ketuk Hitung ulang.",true,remainingLabel);
             else showGuidance("Memeriksa posisi pada rute…",true,remainingLabel);
@@ -657,6 +703,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(recalcButton!=null)recalcButton.setEnabled(navigating&&usable());
     }
     @Override public void onBackPressed(){
+        if(arView!=null){closeAR();return;}
         if(request!=Request.NONE||panel!=Panel.MAIN){handlePanel();return;}
         if(navigating){
             new AlertDialog.Builder(this).setMessage("Akhiri navigasi?").setPositiveButton("Akhiri",(d,i)->toggleNavigation()).setNegativeButton("Lanjut",null).show();return;
@@ -678,11 +725,12 @@ public class MainActivity extends Activity implements LocationListener {
         if(recent.size()>10)recent=new ArrayList<>(recent.subList(0,10));writeList("history",recent);
     }
     @Override protected void onStart(){super.onStart();mapView.onStart();}
-    @Override protected void onResume(){super.onResume();foreground=true;mapView.onResume();startGPS();render(false);}
+    @Override protected void onResume(){super.onResume();foreground=true;mapView.onResume();startGPS();render(false);if(openCameraAfterPermission)openAR();}
     @Override protected void onPause(){
         foreground=false;generation++;
         if(request!=Request.NONE){request=Request.NONE;message="Proses dihentikan saat aplikasi ditutup. Coba lagi.";messageError=false;panel=Panel.MAIN;}
-        if(navigating){stopNav();message="Navigasi dijeda karena aplikasi tidak aktif.";messageError=false;panel=Panel.MAIN;}
+        closeAR();
+        if(navigating&&!cameraPermissionPending){stopNav();message="Navigasi dijeda karena aplikasi tidak aktif.";messageError=false;panel=Panel.MAIN;}
         locationManager.removeUpdates(this);mapView.onPause();super.onPause();
     }
     @Override protected void onStop(){mapView.onStop();super.onStop();}
@@ -692,5 +740,5 @@ public class MainActivity extends Activity implements LocationListener {
         try{if(destination!=null)b.putString("geoar.destination",destination.json().toString());}catch(JSONException ignored){}
         b.putBoolean("geoar.collapsed",collapsed);
     }
-    @Override protected void onDestroy(){destroyed=true;clock.removeCallbacks(tick);worker.shutdownNow();if(tts!=null){tts.stop();tts.shutdown();}mapView.onDestroy();super.onDestroy();}
+    @Override protected void onDestroy(){closeAR();destroyed=true;clock.removeCallbacks(tick);worker.shutdownNow();if(tts!=null){tts.stop();tts.shutdown();}mapView.onDestroy();super.onDestroy();}
 }

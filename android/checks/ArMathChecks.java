@@ -1,0 +1,27 @@
+package com.habilabdillah.geoar;
+
+import java.util.*;
+public class ArMathChecks {
+    static void check(boolean yes,String label){if(!yes)throw new AssertionError(label);}
+    public static void main(String[] args){
+        float[] north={1,0,0,0,0,-1,0,1,0};
+        ArMath.Projection centre=ArMath.project(0,30,-1.5,0,north,50,70);
+        check(centre.inFrame()&&Math.abs(centre.x)<1e-8&&centre.y>0,"north below horizon");
+        check(ArMath.project(20,30,0,0,north,50,70).x>0,"east appears right");
+        check(!ArMath.project(0,-30,0,0,north,50,70).inFrame(),"behind camera");
+        check(ArMath.project(0,30,0,10,north,50,70).x<0,"declination sign");
+        check(Math.abs(ArMath.heading(north,12)-12)<.01,"true heading");
+        float[] east={0,0,-1,-1,0,0,0,1,0};
+        check(Math.abs(ArMath.heading(east,0)-90)<.01,"east heading");
+        check(ArMath.project(30,0,0,0,east,50,70).inFrame(),"east projection");
+        check(Double.isNaN(ArMath.heading(new float[]{1,0,0,0,1,0,0,0,1},0)),"flat phone");
+        RouteGeometry.Point a=new RouteGeometry.Point(-6.59,106.79),b=new RouteGeometry.Point(-6.589,106.79);
+        List<RouteGeometry.Point> path=Arrays.asList(a,b);
+        double[] lengths=RouteGeometry.cumulative(path);
+        RouteGeometry.Point half=ArMath.at(path,lengths,lengths[1]/2);
+        check(Math.abs(half.lat+6.5895)<1e-8,"interpolation");
+        check(Math.abs(ArMath.bearing(a,b))<1e-8,"bearing north");
+        check(ArMath.wrap(179-(-179))==-2,"heading wrap");
+        System.out.println("AR projection checks passed");
+    }
+}

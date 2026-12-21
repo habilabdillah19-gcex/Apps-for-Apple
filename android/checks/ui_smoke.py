@@ -65,6 +65,8 @@ try:
     time.sleep(3);shot("05-destination")
     status["destination_panel"]=find("Hitung rute",kind="android.widget.Button") is not None
     if status["search_result_button_clicked"]:assert status["destination_panel"],"Search result did not open destination panel"
+    status["walking_selected"]=click("Jalan kaki",attempts=2,kind="android.widget.Button")
+    time.sleep(1)
     status["route_action"]=click("Hitung rute",attempts=2,kind="android.widget.Button")
     time.sleep(17);shot("06-route")
     status["route_ready_tree"]=find("Mulai navigasi",kind="android.widget.Button") is not None
@@ -72,8 +74,16 @@ try:
         status["navigation_clicked"]=click("Mulai navigasi",attempts=1,kind="android.widget.Button");time.sleep(4);shot("07-navigation")
         status["navigation_panel"]=find("Akhiri navigasi",kind="android.widget.Button") is not None
         assert status["navigation_panel"],"Route preview did not open navigation panel"
-        if status["navigation_panel"]:click("Akhiri navigasi",attempts=1)
-        if click("Simpan",attempts=1):time.sleep(1);shot("08-save")
+        if status["navigation_panel"]:
+            status["ar_button_clicked"]=click("Buka kamera AR",attempts=2,kind="android.widget.Button")
+            if status["ar_button_clicked"]:
+                time.sleep(7);shot("08-ar")
+                status["ar_open"]=find("Kembali ke peta",kind="android.widget.Button") is not None
+                assert status["ar_open"],"AR camera screen did not open"
+                status["ar_back"]=click("Kembali ke peta",attempts=1,kind="android.widget.Button")
+                time.sleep(1);shot("09-back-map")
+            click("Akhiri navigasi",attempts=1)
+        if click("Simpan",attempts=1):time.sleep(1);shot("10-save")
 except Exception as e:
     status["exception"]=str(e);raise
 finally:

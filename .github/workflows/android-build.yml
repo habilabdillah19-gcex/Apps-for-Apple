@@ -33,18 +33,22 @@ jobs:
         run: |
           javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/UiState.java checks/UiStateChecks.java
           java -cp /tmp/geoar-checks com.habilabdillah.geoar.UiStateChecks
+      - name: Test AR projected waypoints
+        run: |
+          javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/ArMath.java app/src/main/java/com/habilabdillah/geoar/RouteGeometry.java checks/ArMathChecks.java
+          java -cp /tmp/geoar-checks com.habilabdillah.geoar.ArMathChecks
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify APK signature and package
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/GeoAR-v1.1.0-beta1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/GeoAR-v1.1.0-beta1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GeoAR-v1.1.0-beta1.apk
-          (cd dist && sha256sum GeoAR-v1.1.0-beta1.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/GeoAR-v1.2.0-beta1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/GeoAR-v1.2.0-beta1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GeoAR-v1.2.0-beta1.apk
+          (cd dist && sha256sum GeoAR-v1.2.0-beta1.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: GeoAR-Android-v1.1.0-beta1
+          name: GeoAR-Android-v1.2.0-beta1
           path: android/dist/
           if-no-files-found: error
           retention-days: 30
@@ -56,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: GeoAR-Android-v1.1.0-beta1
+          name: GeoAR-Android-v1.2.0-beta1
           path: smoke-input
       - name: Enable emulator acceleration
         run: |
@@ -71,12 +75,12 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 android/checks/ui_smoke.py smoke-input/GeoAR-v1.1.0-beta1.apk smoke-output
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front none
+          script: python3 android/checks/ui_smoke.py smoke-input/GeoAR-v1.2.0-beta1.apk smoke-output
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: GeoAR-Android-v1.1.0-UI-Smoke
+          name: GeoAR-Android-v1.2.0-UI-Smoke
           path: smoke-output/
           if-no-files-found: error
           retention-days: 30
