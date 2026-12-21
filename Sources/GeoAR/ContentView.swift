@@ -1,3 +1,4 @@
+import Combine
 import CoreLocation
 import MapKit
 import SwiftUI
@@ -6,6 +7,12 @@ struct ContentView: View {
     @StateObject private var locationManager = LocationManager()
     @StateObject private var placeSearch = PlaceSearchCompleter()
     @StateObject private var routeManager = RouteManager()
+    @StateObject private var navigation = NavigationSession()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastReroute = Date.distantPast
+    @State private var navigationID = UUID()
+    @State private var navigationError: String?
+    private let gpsClock = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var searchText = ""
     @State private var mode: TravelMode = .driving
@@ -18,7 +25,7 @@ struct ContentView: View {
             Map(position: $cameraPosition) {
                 UserAnnotation()
                 ForEach(routeManager.routes.indices, id: \.self) { index in
-                    if index != routeManager.selectedIndex {
+                    if index != routeManager.selectedIndex && !navigation.isActive {
                         MapPolyline(routeManager.routes[index].polyline)
                             .stroke(.gray.opacity(0.65), lineWidth: 4)
                     }
@@ -39,7 +46,11 @@ struct ContentView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
-                    searchPanel
+                    if !navigation.isActive { searchPanel }
+                    if let navigationError {
+                        Text(navigationError).font(.footnote).padding(10)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
                     if let error = routeManager.errorMessage {
                         Text(error).font(.footnote).foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +64,9 @@ struct ContentView: View {
                 .padding(12)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if routeManager.isCalculating {
+                if navigation.isActive {
+                    navigationPanel
+                } else if routeManager.isCalculating {
                     HStack {
                         ProgressView()
                         Text("Menghitung rute…")
@@ -74,8 +87,15 @@ struct ContentView: View {
             .onAppear { locationManager.requestAccess() }
             .onReceive(locationManager.$location) { location in
                 if let location {
-                    placeSearch.setRegion(around: location.coordinate)
+                    if !navigation.isActive { placeSearch.setRegion(around: location.coordinate) }
                 }
+                updateNavigation(location)
+            }
+            .onReceive(gpsClock) { _ in
+                if navigation.isActive { updateNavigation(locationManager.location) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background && navigation.isActive { endNavigation() }
             }
             .onChange(of: searchText) { _, value in
                 placeSearch.query = value
@@ -186,11 +206,110 @@ struct ContentView: View {
             HStack {
                 Button("Perbarui rute") { recalculate() }.buttonStyle(.bordered)
                 Spacer()
-                Button("Petunjuk rute") { showingSteps = true }.buttonStyle(.borderedProminent)
+                Button("Petunjuk rute") { showingSteps = true }.buttonStyle(.bordered)
             }
         }
         .padding(16)
         .background(.regularMaterial)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                beginNavigation(route)
+            } label: {
+                Label("Mulai navigasi (beta)", systemImage: "location.north.line.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .background(.regularMaterial)
+        }
+    }
+
+    private var navigationPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Navigasi beta").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    navigation.voiceEnabled.toggle()
+                } label: {
+                    Image(systemName: navigation.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                }
+                .accessibilityLabel(navigation.voiceEnabled ? "Matikan suara" : "Aktifkan suara")
+            }
+            Text(navigation.instruction).font(.title3.bold())
+            if let next = navigation.nextInstruction, let distance = navigation.distanceToNext {
+                Text("Berikutnya · \(TravelFormat.distance(distance))").font(.caption.weight(.semibold))
+                Text(next).font(.subheadline)
+            }
+            if let remaining = navigation.remaining {
+                Text("Sisa sekitar \(TravelFormat.distance(remaining))").font(.subheadline).foregroundStyle(.secondary)
+            }
+            if navigation.phase == .rerouting {
+                ProgressView("Mencari rute baru")
+            }
+            if navigation.phase == .uncertain || navigation.phase == .offRoute {
+                Button("Hitung ulang rute") { reroute() }
+                    .buttonStyle(.borderedProminent)
+            }
+            Text("Ikuti rambu dan kondisi jalan. Jangan gunakan sebagai satu-satunya panduan.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button(navigation.phase == .arrived ? "Selesai" : "Akhiri navigasi", role: .destructive) {
+                endNavigation()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(16)
+        .background(.regularMaterial)
+    }
+
+    private func beginNavigation(_ route: MKRoute) {
+        navigationError = nil
+        navigationID = UUID()
+        lastReroute = .distantPast
+        guard navigation.start(route: route) else {
+            navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
+            return
+        }
+        cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+        updateNavigation(locationManager.location)
+    }
+
+    private func updateNavigation(_ location: CLLocation?) {
+        guard navigation.isActive else { return }
+        navigation.update(location)
+        if navigation.phase == .offRoute && !routeManager.isCalculating &&
+            Date().timeIntervalSince(lastReroute) >= 45 {
+            reroute()
+        }
+    }
+
+    private func reroute() {
+        guard navigation.isActive, !routeManager.isCalculating,
+              navigation.phase != .rerouting, let location = locationManager.location,
+              location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 35,
+              abs(location.timestamp.timeIntervalSinceNow) < 12 else { return }
+        let id = navigationID
+        lastReroute = Date()
+        navigation.beginRerouting()
+        Task {
+            guard navigationID == id, navigation.isActive else { return }
+            await routeManager.recalculate(currentLocation: location, mode: mode)
+            guard navigationID == id, navigation.isActive else { return }
+            if let route = routeManager.route, navigation.start(route: route) {
+                updateNavigation(locationManager.location)
+            } else {
+                navigation.stop()
+                navigationError = "Rute baru belum tersedia. Periksa koneksi dan hitung ulang."
+            }
+        }
+    }
+
+    private func endNavigation() {
+        navigationID = UUID()
+        if navigation.phase == .rerouting { routeManager.clear() }
+        navigation.stop()
+        fitRoute()
     }
 
     private func fitRoute() {
@@ -199,6 +318,7 @@ struct ContentView: View {
     }
 
     private func recalculate() {
+        navigationError = nil
         Task {
             await routeManager.recalculate(currentLocation: locationManager.location, mode: mode)
             fitRoute()
@@ -206,6 +326,8 @@ struct ContentView: View {
     }
 
     private func reset() {
+        endNavigation()
+        navigationError = nil
         searchFocused = false
         searchText = ""
         showingResults = false

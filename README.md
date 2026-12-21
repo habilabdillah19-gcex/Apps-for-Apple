@@ -54,7 +54,7 @@ GitHub Actions performs an unsigned iOS Simulator build. It does not create an A
 
 ## Current implementation status
 
-The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The instructions are a static preview, not GPS-triggered turn-by-turn guidance. Live guidance, voice, automatic rerouting, offline maps, and additional transport modes remain future work.
+The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The V1 navigation beta adds foreground GPS progress matched to MapKit step geometry, next maneuver and approximate distance, optional speech, uncertain-location hold, three-sample off-route detection with a 45-second automatic reroute cooldown, and two-sample near-destination detection. The route preview remains separate. Navigation ends when the app enters the background. No background navigation, offline maps, lane guidance, motorcycle-specific routing or mine features. This is experimental geometry matching (not lane-level navigation); parallel roads, loops, poor GPS and route coverage can cause errors. Never rely on it in place of signs or road conditions. Apple Maps turn-by-turn feature availability does not list Indonesia; validate MKDirections on-device before deciding whether to integrate another provider.
 
 ## Device acceptance checklist
 
@@ -63,4 +63,5 @@ The V1 foundation includes real maps, foreground GPS, address search, car/walkin
 - Check map line, destination marker, distance, ETA, alternate routes where returned, and maneuver list. Verify mode changes and manual refresh.
 - Cancel during routing and confirm old results do not return. Search again, including invalid terms and network failure.
 - Verify route overview on small screens, with keyboard, light and dark appearance. Do not interact with the preview while driving.
+- In a simulator with location simulation, and later safely on-device as a passenger, validate navigation start, next maneuver, missing/stale GPS, off-route detection, rerouting cooldown/failure, return to route, arrival, voice toggle, cancellation and background session termination.
 - Simulator build is a compilation check only; device and regional coverage validation are required before release.

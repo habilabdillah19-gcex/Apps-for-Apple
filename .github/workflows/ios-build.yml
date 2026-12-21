@@ -13,6 +13,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test route matching geometry
+        run: |
+          swiftc Sources/GeoAR/RouteProgress.swift Tests/RouteProgressChecks.swift -o /tmp/geoar-route-checks
+          /tmp/geoar-route-checks
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

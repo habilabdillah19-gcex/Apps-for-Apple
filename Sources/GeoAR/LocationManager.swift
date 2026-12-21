@@ -60,6 +60,6 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // Status tetap ditampilkan melalui data lokasi terakhir yang berhasil diterima.
+        location = nil
     }
 }
