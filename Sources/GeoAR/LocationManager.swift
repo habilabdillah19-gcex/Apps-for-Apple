@@ -31,7 +31,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func requestAccess() {
-        manager.requestWhenInUseAuthorization()
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        else { locationManagerDidChangeAuthorization(manager) }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -41,6 +42,11 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
             if CLLocationManager.headingAvailable() {
                 manager.startUpdatingHeading()
             }
+        } else {
+            manager.stopUpdatingLocation()
+            manager.stopUpdatingHeading()
+            location = nil
+            heading = nil
         }
     }
 

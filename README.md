@@ -54,4 +54,13 @@ GitHub Actions performs an unsigned iOS Simulator build. It does not create an A
 
 ## Current implementation status
 
-The V1 foundation provides a real MapKit map, foreground location permission, place/address autocomplete, and driving-route calculation from the current location to a selected destination. This is an initial routing foundation, not yet a complete turn-by-turn navigation product. Voice guidance, rerouting, traffic-aware route selection, offline maps, and broader transport modes remain future work.
+The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The instructions are a static preview, not GPS-triggered turn-by-turn guidance. Live guidance, voice, automatic rerouting, offline maps, and additional transport modes remain future work.
+
+## Device acceptance checklist
+
+- Verify location permission granted and denied; no stale location used after revocation.
+- On iPhone in Indonesia, search a real nearby public destination and calculate both car and walking routes. Record any unsupported route coverage or network failure.
+- Check map line, destination marker, distance, ETA, alternate routes where returned, and maneuver list. Verify mode changes and manual refresh.
+- Cancel during routing and confirm old results do not return. Search again, including invalid terms and network failure.
+- Verify route overview on small screens, with keyboard, light and dark appearance. Do not interact with the preview while driving.
+- Simulator build is a compilation check only; device and regional coverage validation are required before release.

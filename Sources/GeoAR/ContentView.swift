@@ -1,3 +1,4 @@
+import CoreLocation
 import MapKit
 import SwiftUI
 
@@ -7,143 +8,208 @@ struct ContentView: View {
     @StateObject private var routeManager = RouteManager()
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var searchText = ""
-    @State private var showingSearchResults = false
+    @State private var mode: TravelMode = .driving
+    @State private var showingResults = false
+    @State private var showingSteps = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                Map(position: $cameraPosition) {
-                    UserAnnotation()
-                    if let route = routeManager.route {
-                        MapPolyline(route.polyline)
-                            .stroke(.blue, lineWidth: 6)
-                        if let destination = routeManager.destination {
-                            Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
-                                .tint(.red)
-                        }
+            Map(position: $cameraPosition) {
+                UserAnnotation()
+                ForEach(routeManager.routes.indices, id: \.self) { index in
+                    if index != routeManager.selectedIndex {
+                        MapPolyline(routeManager.routes[index].polyline)
+                            .stroke(.gray.opacity(0.65), lineWidth: 4)
                     }
                 }
-                .mapStyle(.standard(elevation: .realistic))
-                .mapControls {
-                    MapUserLocationButton()
-                    MapCompass()
-                    MapScaleView()
+                if let route = routeManager.route {
+                    MapPolyline(route.polyline).stroke(.blue, lineWidth: 6)
                 }
-                .ignoresSafeArea(edges: .bottom)
-
-                VStack(spacing: 10) {
+                if let destination = routeManager.destination {
+                    Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
+                        .tint(.red)
+                }
+            }
+            .mapStyle(.standard(elevation: .realistic))
+            .mapControls {
+                MapUserLocationButton()
+                MapCompass()
+                MapScaleView()
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 8) {
                     searchPanel
                     if let error = routeManager.errorMessage {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .padding(10)
+                        Text(error).font(.footnote).foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    if let route = routeManager.route {
-                        routeSummary(route)
+                    if locationManager.location == nil {
+                        Text(locationManager.statusText).font(.footnote)
+                            .padding(8).background(.regularMaterial, in: Capsule())
                     }
-                    Spacer()
                 }
-                .padding()
+                .padding(12)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if routeManager.isCalculating {
+                    HStack {
+                        ProgressView()
+                        Text("Menghitung rute…")
+                        Spacer()
+                        Button("Batal") { reset() }
+                    }
+                    .padding().background(.regularMaterial)
+                } else if let route = routeManager.route {
+                    routeSummary(route)
+                } else if routeManager.destination != nil {
+                    Button("Coba hitung ulang") { recalculate() }
+                        .buttonStyle(.borderedProminent)
+                        .padding().background(.regularMaterial)
+                }
             }
             .navigationTitle("GeoAR")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("1.0.0")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+            .onAppear { locationManager.requestAccess() }
+            .onReceive(locationManager.$location) { location in
+                if let location {
+                    placeSearch.setRegion(around: location.coordinate)
                 }
             }
-            .onAppear { locationManager.requestAccess() }
             .onChange(of: searchText) { _, value in
                 placeSearch.query = value
-                showingSearchResults = !value.trimmingCharacters(in: .whitespaces).isEmpty
+                showingResults = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && searchFocused
+            }
+            .onChange(of: mode) { _, _ in
+                if routeManager.destination != nil { recalculate() }
+                else if routeManager.isCalculating { reset() }
+            }
+            .sheet(isPresented: $showingSteps) {
+                if let route = routeManager.route {
+                    RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan")
+                }
             }
         }
     }
 
     private var searchPanel: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Cari tempat atau alamat", text: $searchText)
-                    .textInputAutocapitalization(.words)
+                    .focused($searchFocused)
                     .autocorrectionDisabled()
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        placeSearch.query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                    .onTapGesture { showingResults = !searchText.isEmpty }
+                if !searchText.isEmpty || routeManager.destination != nil {
+                    Button { reset() } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
+                    .accessibilityLabel("Bersihkan tujuan")
                 }
             }
-            .padding(14)
-
-            if showingSearchResults && !placeSearch.results.isEmpty {
-                Divider()
-                ForEach(placeSearch.results, id: \.self) { completion in
-                    Button {
-                        showingSearchResults = false
-                        Task {
-                            await routeManager.searchAndRoute(
-                                completion: completion,
-                                currentLocation: locationManager.location
-                            )
-                            if let route = routeManager.route {
-                                cameraPosition = .rect(route.polyline.boundingMapRect)
-                            }
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(completion.title)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
-                            if !completion.subtitle.isEmpty {
-                                Text(completion.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                    }
-                    .buttonStyle(.plain)
+            Picker("Moda perjalanan", selection: $mode) {
+                ForEach(TravelMode.allCases) { value in
+                    Label(value.rawValue, systemImage: value.icon).tag(value)
                 }
             }
-        }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 4)
-    }
-
-    private func routeSummary(_ route: MKRoute) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "car.fill")
-                .font(.title2)
-                .foregroundStyle(.blue)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(String(format: "%.1f km", route.distance / 1000))
-                    .font(.headline)
-                Text("Sekitar \(Int(route.expectedTravelTime / 60)) menit")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .pickerStyle(.segmented)
+            if showingResults {
+                if let message = placeSearch.errorMessage {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(placeSearch.results, id: \.self) { completion in
+                            Button {
+                                searchFocused = false
+                                searchText = completion.title
+                                showingResults = false
+                                Task {
+                                    await routeManager.searchAndRoute(completion: completion,
+                                        currentLocation: locationManager.location, mode: mode)
+                                    fitRoute()
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(completion.title).font(.subheadline.weight(.medium))
+                                    if !completion.subtitle.isEmpty {
+                                        Text(completion.subtitle).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            Button("Hapus") {
-                routeManager.clear()
-                searchText = ""
-                cameraPosition = .userLocation(fallback: .automatic)
-            }
-            .font(.subheadline.weight(.semibold))
         }
         .padding(14)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 4)
+    }
+
+    private func routeSummary(_ route: MKRoute) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(routeManager.destination?.name ?? "Tujuan").font(.subheadline.weight(.semibold))
+            HStack(alignment: .firstTextBaseline) {
+                Label(TravelFormat.duration(route.expectedTravelTime), systemImage: mode.icon)
+                    .font(.title2.bold())
+                Text(TravelFormat.distance(route.distance)).foregroundStyle(.secondary)
+                Spacer()
+                Text("Estimasi").font(.caption).foregroundStyle(.secondary)
+            }
+            if routeManager.routes.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(routeManager.routes.indices, id: \.self) { index in
+                            Button {
+                                routeManager.select(index)
+                                fitRoute()
+                            } label: {
+                                Text(TravelFormat.duration(routeManager.routes[index].expectedTravelTime))
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(8)
+                                    .background(index == routeManager.selectedIndex ? Color.blue.opacity(0.16) : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Rute \(index + 1), \(TravelFormat.duration(routeManager.routes[index].expectedTravelTime))")
+                        }
+                    }
+                }
+            }
+            HStack {
+                Button("Perbarui rute") { recalculate() }.buttonStyle(.bordered)
+                Spacer()
+                Button("Petunjuk rute") { showingSteps = true }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial)
+    }
+
+    private func fitRoute() {
+        guard let route = routeManager.route else { return }
+        cameraPosition = .rect(route.polyline.boundingMapRect)
+    }
+
+    private func recalculate() {
+        Task {
+            await routeManager.recalculate(currentLocation: locationManager.location, mode: mode)
+            fitRoute()
+        }
+    }
+
+    private func reset() {
+        searchFocused = false
+        searchText = ""
+        showingResults = false
+        routeManager.clear()
+        cameraPosition = .userLocation(fallback: .automatic)
     }
 }
