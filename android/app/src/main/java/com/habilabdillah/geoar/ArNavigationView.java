@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
-import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.hardware.*;
 import android.hardware.camera2.*;
@@ -25,16 +24,13 @@ import java.util.*;
  * Frames are displayed locally. No image data is saved or transmitted.
  */
 final class ArNavigationView extends FrameLayout implements SensorEventListener {
-    private static final int MINT=0xff55F6CF, DARK=0xdc102C2A, WHITE=0xffFFFFFF;
+    private static final int MINT=0xff47D8C2, WHITE=0xffFFFFFF;
     private final Activity activity;
     private final TextureView camera;
     private final Overlay overlay;
     private final TextView instruction,distance,remaining,status;
     private final LinearLayout topHud,bottomHud;
-    private final ProgressBar tripProgress;
-    private final Compass compass;
     private double lastWaypoint=-1;
-    private long checkpointFlashUntil;
     private final SensorManager sensors;
     private final Sensor rotationSensor;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -56,38 +52,38 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         super(host);activity=host;setBackgroundColor(0xff132725);
         camera=new TextureView(host);camera.setContentDescription("Kamera belakang langsung");
         addView(camera,new LayoutParams(-1,-1));
+        // Full-width edge fades preserve legibility. No rounded explanatory panels or compass widget.
+        View upperFade=new View(host);
+        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xBA071715,0x00071715}));
+        addView(upperFade,new LayoutParams(-1,dp(134),Gravity.TOP));
+        View lowerFade=new View(host);
+        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xD0081817,0x00081817}));
+        addView(lowerFade,new LayoutParams(-1,dp(112),Gravity.BOTTOM));
         overlay=new Overlay(host);overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(overlay,new LayoutParams(-1,-1));
-        // Compact glanceable HUD: the camera is the main content, never a full-width CTA.
-        topHud=new LinearLayout(host);topHud.setOrientation(LinearLayout.HORIZONTAL);topHud.setGravity(Gravity.TOP);
-        LinearLayout card=column();card.setPadding(dp(12),dp(9),dp(12),dp(9));card.setBackground(rounded(DARK,15));
-        TextView title=label("AR  ·  JALAN KAKI",10,MINT,true);card.addView(title);
-        distance=label("—",24,WHITE,true);card.addView(distance);
-        instruction=label("Memeriksa posisi…",14,WHITE,true);instruction.setMaxLines(2);instruction.setEllipsize(TextUtils.TruncateAt.END);card.addView(instruction);
-        topHud.addView(card,new LinearLayout.LayoutParams(0,-2,1));
-        compass=new Compass(host);
-        LinearLayout.LayoutParams compassLp=new LinearLayout.LayoutParams(dp(62),dp(62));compassLp.leftMargin=dp(8);
-        topHud.addView(compass,compassLp);
-        LayoutParams top=new LayoutParams(-1,-2,Gravity.TOP);top.setMargins(dp(12),dp(10),dp(12),0);addView(topHud,top);
 
-        bottomHud=column();bottomHud.setPadding(dp(12),dp(8),dp(12),dp(6));bottomHud.setBackground(rounded(DARK,16));
-        tripProgress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);tripProgress.setMax(1000);
-        tripProgress.setProgressTintList(ColorStateList.valueOf(MINT));tripProgress.setProgressBackgroundTintList(ColorStateList.valueOf(0x50B0C9C1));
-        tripProgress.setContentDescription("Progres perjalanan");bottomHud.addView(tripProgress,new LinearLayout.LayoutParams(-1,dp(3)));
+        topHud=column();topHud.setGravity(Gravity.START);
+        TextView title=label("JALAN KAKI",11,MINT,true);topHud.addView(title);
+        distance=label("—",30,WHITE,true);topHud.addView(distance);
+        instruction=label("Memeriksa posisi…",15,WHITE,true);
+        instruction.setMaxLines(2);instruction.setEllipsize(TextUtils.TruncateAt.END);topHud.addView(instruction);
+        LayoutParams top=new LayoutParams(-1,-2,Gravity.TOP);top.setMargins(dp(16),dp(14),dp(16),0);addView(topHud,top);
+
+        bottomHud=column();
         LinearLayout bottomRow=new LinearLayout(host);bottomRow.setOrientation(LinearLayout.HORIZONTAL);bottomRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout summary=column();
         remaining=label("Memeriksa rute…",16,WHITE,true);remaining.setMaxLines(2);summary.addView(remaining);
         status=label("Menyiapkan kamera…",11,MINT,true);status.setMaxLines(2);summary.addView(status);
         bottomRow.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
-        Button map=new Button(host);map.setText("Peta");map.setContentDescription("Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        map.setTextColor(0xff103A33);map.setStateListAnimator(null);
-        map.setBackground(new InsetDrawable(rounded(MINT,11),0,dp(5),0,dp(5)));
+        Button map=new Button(host);map.setText("Peta");map.setContentDescription("Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
+        map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));map.setTextColor(0xff103A33);map.setStateListAnimator(null);
+        map.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
         map.setMinHeight(dp(48));map.setMinimumHeight(dp(48));map.setMinWidth(dp(64));map.setMinimumWidth(dp(64));
         map.setPadding(dp(10),0,dp(10),0);map.setOnClickListener(v->onMap.run());
-        LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(72),dp(48));m.leftMargin=dp(8);bottomRow.addView(map,m);
+        LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(68),dp(48));m.leftMargin=dp(10);bottomRow.addView(map,m);
         bottomHud.addView(bottomRow);
-        TextView caution=label("AR perkiraan · Perhatikan sekitar.",10,0xffD5E4DF,false);bottomHud.addView(caution);
-        LayoutParams bottomParams=new LayoutParams(-1,-2,Gravity.BOTTOM);bottomParams.setMargins(dp(12),0,dp(12),dp(10));addView(bottomHud,bottomParams);
+        TextView caution=label("AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
+        LayoutParams bottomParams=new LayoutParams(-1,-2,Gravity.BOTTOM);bottomParams.setMargins(dp(16),0,dp(16),dp(12));addView(bottomHud,bottomParams);
         sensors=(SensorManager)host.getSystemService(Context.SENSOR_SERVICE);
         rotationSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         camera.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -99,7 +95,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(activity);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);return t;}
+    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);t.setShadowLayer(dp(2.5f),0,dp(1),0xE5000000);return t;}
     private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     void start(){
         if(running)return;running=true;
@@ -122,26 +118,23 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         instruction.setText(lines.length>1?lines[1]:next);
         remaining.setText(left.isEmpty()?"Memeriksa rute…":left);
         if(path!=null&&path.lengths.length>0){
-            double total=path.lengths[path.lengths.length-1];
-            tripProgress.setProgress((int)Math.round(ArMath.clampProgress(matched,total)*1000));
             Waypoint nextPoint=nextWaypoint();
             // Signal a route checkpoint once, only if matched progress really crossed it.
             if(!unsafe&&fix!=null&&fix.hasAccuracy()&&fix.getAccuracy()<=30&&away<=Math.max(25,fix.getAccuracy()*1.3)
                     &&lastWaypoint>0&&nextPoint!=null&&nextPoint.at>lastWaypoint+2&&matched>=lastWaypoint-5&&matched<=lastWaypoint+22){
-                checkpointFlashUntil=SystemClock.uptimeMillis()+1200;
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             }
             lastWaypoint=nextPoint==null?-1:nextPoint.at;
         }
-        overlay.invalidate();compass.invalidate();
+        overlay.invalidate();
     }
     @Override public void onSensorChanged(SensorEvent event){
         if(!running||event.sensor.getType()!=Sensor.TYPE_ROTATION_VECTOR)return;
         SensorManager.getRotationMatrixFromVector(rotation,event.values);
-        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();compass.invalidate();
+        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();
     }
     @Override public void onAccuracyChanged(Sensor sensor,int accuracy){
-        orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();compass.invalidate();
+        orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();
     }
     private void setStatus(String text,boolean caution){
         if(!text.contentEquals(status.getText()))status.setText(text);
@@ -162,7 +155,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final Runnable refresh=new Runnable(){public void run(){
         if(!running)return;
         String why=blocker();setStatus(why.isEmpty()?"GPS ±"+Math.round(position.getAccuracy())+" m · AR aktif":why,!why.isEmpty());
-        overlay.invalidate();compass.invalidate();main.postDelayed(this,250);
+        overlay.invalidate();main.postDelayed(this,250);
     }};
     private void cameraFailure(int token,String msg){
         main.post(()->{if(!running||token!=cameraGeneration)return;cameraProblem=msg;previewReady=false;closeCamera();setStatus(msg,true);});
@@ -260,32 +253,6 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         RouteGeometry.Point p=ArMath.at(route.points,route.lengths,target);
         return ArMath.wrap(ArMath.bearing(positionPoint(),p)-heading);
     }
-    private final class Compass extends View {
-        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        Compass(Context c){super(c);setContentDescription("Kompas arah rute");}
-        @Override protected void onDraw(Canvas c){
-            float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)-dp(2);
-            p.setStyle(Paint.Style.FILL);p.setColor(DARK);c.drawCircle(x,y,r,p);
-            p.setColor(0x8896BAAF);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(x,y,r-dp(4),p);
-            for(int i=0;i<12;i++){
-                double a=i*Math.PI/6;float ri=r-dp(i%3==0?10:7),ro=r-dp(5);
-                c.drawLine(x+(float)Math.sin(a)*ri,y-(float)Math.cos(a)*ri,x+(float)Math.sin(a)*ro,y-(float)Math.cos(a)*ro,p);
-            }
-            p.setStyle(Paint.Style.FILL);p.setColor(WHITE);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(9));p.setTextAlign(Paint.Align.CENTER);
-            double heading=orientationReady&&orientationReliable?ArMath.heading(rotation,declination):Double.NaN;
-            if(Double.isFinite(heading)){
-                double north=Math.toRadians(-heading);float rn=r-dp(15);
-                c.drawText("N",x+(float)Math.sin(north)*rn,y-(float)Math.cos(north)*rn+dp(3),p);
-            }else c.drawText("—",x,y+dp(3),p);
-            if(blocker().isEmpty()){
-                double a=targetAngle();if(Double.isFinite(a)){
-                    c.save();c.translate(x,y);c.rotate((float)a);
-                    p.setColor(MINT);Path arrow=new Path();arrow.moveTo(0,-dp(16));arrow.lineTo(dp(7),dp(9));arrow.lineTo(0,dp(4));arrow.lineTo(-dp(7),dp(9));arrow.close();
-                    c.drawPath(arrow,p);c.restore();
-                }
-            }
-        }
-    }
     private final class Overlay extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path=new Path();
@@ -309,77 +276,34 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             if(stroke!=0){p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(width);p.setColor(stroke);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);}
             return true;
         }
-        private void line(Canvas c,float[] a,float[] b,int color,float width){
-            if(a==null||b==null)return;p.setColor(color);p.setStrokeWidth(width);p.setStrokeCap(Paint.Cap.ROUND);
-            c.drawLine(a[0],a[1],b[0],b[1],p);
-        }
-        private float[][] section(RouteGeometry.Point from,double at,double half){
-            RouteGeometry.Point centre=ArMath.at(route.points,route.lengths,at);
-            double[] t=ArMath.tangent(route.points,route.lengths,at);
-            return new float[][]{point(from,centre,-t[1]*half,t[0]*half,-1.5),point(from,centre,t[1]*half,-t[0]*half,-1.5)};
-        }
-        /** A narrow, semi-transparent guide ribbon projected along actual route geometry. */
-        private boolean ribbon(Canvas c,RouteGeometry.Point from,double near,double far){
-            if(far-near<1)return false;boolean visible=false;
-            float[][] prior=section(from,far,.75);
-            for(double d=far-4;d>=near-4;d-=4){
-                double at=Math.max(near,d);float[][] next=section(from,at,.75);
-                boolean drawn=polygon(c,new float[][]{prior[0],prior[1],next[1],next[0]},0x3555F6CF,0,0);
-                if(drawn){
-                    line(c,prior[0],next[0],0x5055F6CF,dp(5));line(c,prior[1],next[1],0x5055F6CF,dp(5));
-                    line(c,prior[0],next[0],0xD255F6CF,dp(1.5f));line(c,prior[1],next[1],0xD255F6CF,dp(1.5f));visible=true;
-                }
-                prior=next;if(at==near)break;
-            }
-            return visible;
-        }
         private boolean arrow(Canvas c,RouteGeometry.Point from,double at,boolean bright){
             RouteGeometry.Point centre=ArMath.at(route.points,route.lengths,at);
             double[] t=ArMath.tangent(route.points,route.lengths,at);
-            // Real metric vertices and slight extrusion. Still a sensor-based projection, not a detected surface.
-            double[][] shape={{0,1.25},{.86,.10},{.86,-.64},{0,.44},{-.86,-.64},{-.86,.10}};
+            double[][] shape={{0,1.2},{.82,.10},{.82,-.48},{0,.55},{-.82,-.48},{-.82,.10}};
             float[][] top=new float[shape.length][],base=new float[shape.length][];
             for(int i=0;i<shape.length;i++){
                 double side=shape[i][0],forward=shape[i][1],e=t[0]*forward+t[1]*side,n=t[1]*forward-t[0]*side;
-                base[i]=point(from,centre,e,n,-1.47);top[i]=point(from,centre,e,n,-1.19);
+                base[i]=point(from,centre,e,n,-1.47);top[i]=point(from,centre,e,n,-1.33);
                 if(base[i]==null||top[i]==null)return false;
             }
-            polygon(c,base,0xA5197164,0,0);
-            for(int i=0;i<top.length;i++){
-                int j=(i+1)%top.length;
-                polygon(c,new float[][]{base[i],base[j],top[j],top[i]},0xB61C957E,0x8055F6CF,dp(.6f));
-            }
-            return polygon(c,top,bright?0xF055F6CF:0xC044D4AF,0xF3CCFFF2,dp(1.1f));
+            polygon(c,base,0xA81B766A,0,0);
+            return polygon(c,top,bright?0xF044CDBC:0xE040BDAF,0xD7D6FFF6,dp(.9f));
         }
-        /** Upright waypoint ring oriented across the local route tangent. */
-        private void portal(Canvas c,RouteGeometry.Point from,Waypoint wp,double pulse){
-            if(wp==null||wp.at-progress>105||wp.at-progress<6)return;
-            RouteGeometry.Point centre=ArMath.at(route.points,route.lengths,wp.at);
-            double[] t=ArMath.tangent(route.points,route.lengths,wp.at);
-            float[] anchor=point(from,centre,0,0,-.1);if(anchor==null)return;
-            if(wp.destination){
-                float[] ground=point(from,centre,0,0,-1.45),top=point(from,centre,0,0,3.5);
-                line(c,ground,top,0x4855F6CF,dp(18));line(c,ground,top,0xA655F6CF,dp(7));line(c,ground,top,0xEEB5FFEE,dp(2));
+        /** World bearing labels move across the live camera as absolute device orientation changes. */
+        private void cardinalLabels(Canvas c){
+            String[] names={"N","NE","E","SE","S","SW","W","NW"};
+            for(int i=0;i<names.length;i++){
+                ArMath.Projection a=ArMath.projectBearing(i*45.0,36,5.0,declination,rotation,hfov,vfov);
+                if(!a.inFrame())continue;
+                float x=(float)((a.x+1)*getWidth()/2),y=(float)((a.y+1)*getHeight()/2);
+                if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(3));p.setColor(0xBE0C241F);
+                c.drawLine(x,y+dp(5),x,y+dp(12),p);
+                p.setStrokeWidth(dp(1));p.setColor(0xD9CCFBEF);c.drawLine(x,y+dp(5),x,y+dp(12),p);
+                p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
+                p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);
+                c.drawText(names[i],x,y,p);p.clearShadowLayer();
             }
-            float[] prior=null,first=null;double radius=1.35+.12*pulse;
-            for(int i=0;i<=36;i++){
-                double a=i*Math.PI/18,side=Math.cos(a)*radius,z=-.05+Math.sin(a)*radius;
-                float[] q=point(from,centre,t[1]*side,-t[0]*side,z);
-                if(i==0)first=q;
-                line(c,prior,q,0x4155F6CF,dp(7));line(c,prior,q,0xEE55F6CF,dp(2.1f));
-                prior=q;
-            }
-            if(first!=null)line(c,prior,first,0xEE55F6CF,dp(2.1f));
-            // Floating label only when identifiable on-screen, clamped to the central camera area.
-            float[] label=point(from,centre,0,0,1.9);if(label==null)return;
-            float x=label[0],y=label[1]-dp(10);
-            if(x<dp(44)||x>getWidth()-dp(44)||y<topHud.getBottom()+dp(14)||y>bottomHud.getTop()-dp(34))return;
-            String title=wp.destination?"TUJUAN":"WAYPOINT";
-            String meters=Math.round(wp.at-progress)+" m";
-            p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(10));p.setTextAlign(Paint.Align.CENTER);
-            float width=Math.max(dp(72),p.measureText(title)+dp(18));
-            p.setStyle(Paint.Style.FILL);p.setColor(DARK);c.drawRoundRect(x-width/2,y-dp(14),x+width/2,y+dp(17),dp(7),dp(7),p);
-            p.setColor(MINT);c.drawText(title,x,y-dp(3),p);p.setColor(WHITE);c.drawText(meters,x,y+dp(11),p);
         }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
@@ -389,20 +313,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             boolean anim=motionEnabled();double phase=anim?(SystemClock.uptimeMillis()%1900)/1900.0:0;
             canvas.save();
             canvas.clipRect(0,topHud.getBottom()+dp(4),getWidth(),bottomHud.getTop()-dp(4));
-            boolean visible=ribbon(canvas,from,Math.min(total,progress+look),Math.min(total,progress+look+66));
-            for(int i=6;i>=0;i--){
+            cardinalLabels(canvas);
+            boolean visible=false;
+            for(int i=5;i>=0;i--){
                 double at=progress+look+(i+phase)*8;
                 if(at>total)continue;
                 visible|=arrow(canvas,from,at,i==0);
             }
-            portal(canvas,from,nextWaypoint(),anim?Math.sin(phase*2*Math.PI):0);
             if(!visible)cue(canvas,targetAngle());
-            if(SystemClock.uptimeMillis()<checkpointFlashUntil){
-                float x=getWidth()/2f,y=topHud.getBottom()+dp(34);
-                p.setColor(DARK);canvas.drawRoundRect(x-dp(77),y-dp(14),x+dp(77),y+dp(14),dp(12),dp(12),p);
-                p.setColor(MINT);p.setTextSize(dp(12));p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("Titik rute dilalui",x,y+dp(4),p);
-            }
             canvas.restore();
             if(anim)postInvalidateDelayed(33);
         }
@@ -411,12 +329,12 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             boolean left=angle<0;
             float x=left?dp(36):getWidth()-dp(36),y=getHeight()*.53f;
             if(Math.abs(angle)<18){x=getWidth()/2f;y=getHeight()*.48f;}
-            p.setColor(DARK);p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,dp(26),p);
+            p.setStyle(Paint.Style.FILL);
             c.save();c.translate(x,y);c.rotate((float)Math.max(-150,Math.min(150,angle)));
             path.reset();path.moveTo(0,-dp(13));path.lineTo(dp(10),dp(7));path.lineTo(0,dp(2));path.lineTo(-dp(10),dp(7));path.close();
-            p.setColor(MINT);c.drawPath(path,p);c.restore();
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(4));p.setColor(0xBB0A2823);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawPath(path,p);c.restore();
             p.setColor(WHITE);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));
-            c.drawText(Math.abs(angle)<18?"Lihat depan":left?"Putar kiri":"Putar kanan",x,y+dp(39),p);
+            p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);c.drawText(Math.abs(angle)<18?"Lihat depan":left?"Putar kiri":"Putar kanan",x,y+dp(30),p);p.clearShadowLayer();
         }
     }
 }

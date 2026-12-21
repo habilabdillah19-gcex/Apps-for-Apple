@@ -11,6 +11,10 @@ public class ArMathChecks {
         check(!ArMath.project(0,-30,0,0,north,50,70).inFrame(),"behind camera");
         check(ArMath.project(0,30,0,10,north,50,70).x<0,"declination sign");
         check(Math.abs(ArMath.heading(north,12)-12)<.01,"true heading");
+        ArMath.Projection cardinalNorth=ArMath.projectBearing(0,30,4,0,north,50,70);
+        check(cardinalNorth.inFrame()&&Math.abs(cardinalNorth.x)<1e-8&&cardinalNorth.y<0,"north marker projects above horizon");
+        check(!ArMath.projectBearing(180,30,4,0,north,50,70).inFrame(),"south marker hidden behind camera");
+        check(ArMath.projectBearing(20,30,4,0,north,50,70).x>0,"direction marker responds to bearing");
         float[] east={0,0,-1,-1,0,0,0,1,0};
         check(Math.abs(ArMath.heading(east,0)-90)<.01,"east heading");
         check(ArMath.project(30,0,0,0,east,50,70).inFrame(),"east projection");

@@ -1,15 +1,15 @@
-# GeoAR Android V1.3.0 beta 1
+# Map.AR Android V1.3.1 beta 1
 
-A separate Android prototype of the GeoAR urban navigation app (Android 7.0+).
+A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
 for on-demand place search, Valhalla for driving/walking routing, and Android location
 services. No Google Maps key or Apple developer account is required.
 
 ## Install the APK
 
-Open this repository's Actions tab, select GeoAR Android APK, open the successful
-run and download the GeoAR-Android-v1.3.0-beta1 artifact. Extract the ZIP, open
-GeoAR-v1.3.0-beta1.apk on the Android phone, and allow that specific file manager
+Open this repository's Actions tab, select Map.AR Android APK, open the successful
+run and download the Map.AR-Android-v1.3.1-beta1 artifact. Extract the ZIP, open
+Map.AR-v1.3.1-beta1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -57,3 +57,7 @@ This is sensor-based AR without ARCore world anchors, depth/occlusion, visual po
 ## V1.3 immersive pedestrian AR
 
 The camera HUD is compact, with a small compass, next maneuver, route progress and a small Peta control. Buttons have a reduced visible surface but retain minimum 48dp touch targets. The walking navigation footer places AR and stop actions side by side. AR projects a translucent ribbon, metric extruded chevrons and a waypoint ring / near-destination beacon from the actual public-road route polyline and device orientation. Haptic checkpoint feedback occurs only on confirmed matched route progression. System reduced-motion setting is respected. The projections remain estimates: no visual world anchors, detected sidewalk, depth/occlusion or obstacle detection. Do not infer a safe or precise running lane from the graphic. Switch to the map when accuracy is uncertain.
+
+## V1.3.1 Map.AR rebrand and minimal camera design
+
+The public display name is Map.AR. Internal package and namespace stay unchanged for compatibility. AR now uses individual teal chevrons only, with no ribbon, destination pop-up, beacon or compass dial. Cardinal bearing labels are projected into the camera from the orientation matrix and magnetic declination; labels move as the camera turns. Text uses subtle edge fades and text shadows rather than translucent cards. The small Peta control retains a 48dp touch target. AR is still approximate sensor-based projection, not ARCore visual anchors.

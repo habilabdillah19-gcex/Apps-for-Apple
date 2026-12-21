@@ -56,6 +56,12 @@ final class ArMath {
         double tx=Math.tan(Math.toRadians(horizontalFov)/2),ty=Math.tan(Math.toRadians(verticalFov)/2);
         return new Projection(x/(depth*tx),-y/(depth*ty),depth);
     }
+    /** Project a world-cardinal bearing into the camera, not into a screen-fixed compass. */
+    static Projection projectBearing(double bearing,double radius,double up,double declination,float[] r,
+                                     double hfov,double vfov){
+        double a=Math.toRadians(bearing);
+        return project(Math.sin(a)*radius,Math.cos(a)*radius,up,declination,r,hfov,vfov);
+    }
     static double heading(float[] r,double declination){
         if(Math.hypot(r[2],r[5])<.25)return Double.NaN;
         return wrap(Math.toDegrees(Math.atan2(-r[2],-r[5]))+declination);

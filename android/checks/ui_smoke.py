@@ -55,10 +55,10 @@ try:
     sh("am","start","-n","com.habilabdillah.geoar/.MainActivity");time.sleep(14);shot("01-home")
     activities=sh("dumpsys","activity","activities").decode(errors="replace")
     status["app_resumed"]=any("com.habilabdillah.geoar" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
-    assert status["app_resumed"],"GeoAR activity was not resumed"
+    assert status["app_resumed"],"Map.AR activity was not resumed"
     status["home_tree_visible"]=find("Mau ke mana?") is not None
     if click("Pengaturan",attempts=1):
-        time.sleep(1.5);shot("02-settings");status["settings_open"]=find("Pengaturan GeoAR") is not None
+        time.sleep(1.5);shot("02-settings");status["settings_open"]=find("Pengaturan Map.AR") is not None
         sh("input","keyevent","4");time.sleep(1)
     # Press-and-hold map and search controls are separate from route-panel actions.
     if not click("Cari tempat atau alamat",attempts=1):tap((160,96))

@@ -178,7 +178,7 @@ public class MainActivity extends Activity implements LocationListener {
         top.setMargins(dp(12),dp(8),dp(12),0);mapRegion.addView(topOverlay,top);
         searchOverlay=row();
         LinearLayout searchCard=row();searchCard.setBackground(shape(Color.WHITE,16));searchCard.setElevation(dp(3));searchCard.setPadding(dp(8),0,dp(4),0);
-        search=new EditText(this);search.setSingleLine(true);search.setHint("Cari tujuan di GeoAR");search.setTextSize(14);
+        search=new EditText(this);search.setSingleLine(true);search.setHint("Cari tujuan di Map.AR");search.setTextSize(14);
         search.setContentDescription("Cari tempat atau alamat");
         search.setPadding(dp(8),dp(8),dp(4),dp(8));search.setBackgroundColor(Color.TRANSPARENT);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -440,7 +440,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
     private void settingsPanel(){
-        heading.setText("Pengaturan GeoAR");
+        heading.setText("Pengaturan Map.AR");
         CheckBox history=new CheckBox(this);history.setText("Simpan riwayat navigasi");history.setTextSize(14);history.setTextColor(INK);history.setMinHeight(dp(48));
         history.setChecked(prefs.getBoolean("historyEnabled",false));history.setOnCheckedChangeListener((v,on)->{
             SharedPreferences.Editor edit=prefs.edit().putBoolean("historyEnabled",on);if(!on)edit.remove("history");edit.apply();
@@ -451,7 +451,7 @@ public class MainActivity extends Activity implements LocationListener {
             .setPositiveButton("Hapus",(d,i)->{prefs.edit().remove("home").remove("work").remove("favorites").remove("history").apply();toast("Tujuan tersimpan dihapus");})
             .setNegativeButton("Batal",null).show()),8);
         append(sheetBody,text("Peta dan rute memerlukan internet. Kata pencarian dikirim ke server pencarian; lokasi awal dan tujuan dikirim saat meminta rute. Riwayat opsional tersimpan di perangkat. Navigasi hanya saat aplikasi terbuka.",13,MUTED,false),16);
-        append(sheetBody,text("GeoAR 1.1.0 beta · Android",12,MUTED,false),16);
+        append(sheetBody,text("Map.AR 1.3.1 beta · Android",12,MUTED,false),16);
     }
     private void serversPanel(){
         heading.setText("Server");
