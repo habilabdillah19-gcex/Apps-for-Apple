@@ -29,18 +29,54 @@ jobs:
           mkdir -p /tmp/geoar-checks
           javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/RouteGeometry.java checks/RouteGeometryChecks.java
           java -cp /tmp/geoar-checks com.habilabdillah.geoar.RouteGeometryChecks
+      - name: Test navigation UI states
+        run: |
+          javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/UiState.java checks/UiStateChecks.java
+          java -cp /tmp/geoar-checks com.habilabdillah.geoar.UiStateChecks
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify APK signature and package
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/GeoAR-v1.0.0-beta1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/GeoAR-v1.0.0-beta1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GeoAR-v1.0.0-beta1.apk
-          (cd dist && sha256sum GeoAR-v1.0.0-beta1.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/GeoAR-v1.1.0-beta1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/GeoAR-v1.1.0-beta1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GeoAR-v1.1.0-beta1.apk
+          (cd dist && sha256sum GeoAR-v1.1.0-beta1.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: GeoAR-Android-v1.0.0-beta1
+          name: GeoAR-Android-v1.1.0-beta1
           path: android/dist/
+          if-no-files-found: error
+          retention-days: 30
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GeoAR-Android-v1.1.0-beta1
+          path: smoke-input
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test app on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 android/checks/ui_smoke.py smoke-input/GeoAR-v1.1.0-beta1.apk smoke-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GeoAR-Android-v1.1.0-UI-Smoke
+          path: smoke-output/
           if-no-files-found: error
           retention-days: 30

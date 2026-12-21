@@ -1,4 +1,4 @@
-# GeoAR Android V1.0.0 beta 1
+# GeoAR Android V1.1.0 beta 1
 
 A separate Android prototype of the GeoAR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select GeoAR Android APK, open the successful
-run and download the GeoAR-Android-v1.0.0-beta1 artifact. Extract the ZIP, open
-GeoAR-v1.0.0-beta1.apk on the Android phone, and allow that specific file manager
+run and download the GeoAR-Android-v1.1.0-beta1 artifact. Extract the ZIP, open
+GeoAR-v1.1.0-beta1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -41,3 +41,9 @@ instructions if Indonesian is not supported. Route progress uses basic
 geometry matching; rerouting is manual. No background tracking, mining design
 import, AR camera, or offline maps are included. Public service limits apply;
 production distribution needs dedicated providers and field testing.
+
+## V1.1 UX update
+
+The map is the main screen. Search floats above it and the bottom sheet exposes only the actions for the current stage (search, destination, preview, active navigation). Saved places, results and route instructions stay in the bottom sheet. Settings and server configuration have a back hierarchy. Expand/collapse the sheet using the chevron or a vertical swipe on its heading. During active navigation the guidance banner stays visible; a map gesture pauses camera following until the GPS button is pressed.
+
+Tap targets are at least 48dp for main controls. UI spacing uses 8, 16 and 24dp; route and GPS use blue, actions teal, errors red, degraded GPS amber. Animation uses Android's system animator scale and responds to touch using a short press scale, easing, and staggered search results. Routing remains public-road driving/walking only, with manual rerouting and no background location. 
