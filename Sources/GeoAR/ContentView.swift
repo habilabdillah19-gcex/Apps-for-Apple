@@ -1,127 +1,149 @@
+import MapKit
 import SwiftUI
 
 struct ContentView: View {
     @StateObject private var locationManager = LocationManager()
-    @AppStorage("utmZone") private var utmZone = 0
-    @AppStorage("utmHemisphere") private var utmHemisphere = "S"
-    @State private var showingCoordinateSettings = false
-
-    private var utmSummary: String {
-        guard (1...60).contains(utmZone) else { return "Zona UTM belum dipilih" }
-        return "UTM Zona \(utmZone)\(utmHemisphere) · WGS 84"
-    }
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            ARSceneView()
-                .ignoresSafeArea()
-
-            VStack(spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("GeoAR")
-                            .font(.title2.bold())
-                        Text("Geospatial Augmented Reality")
-                            .font(.caption)
-                    }
-                    Spacer()
-                    Button {
-                        showingCoordinateSettings = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.title2)
-                    }
-                    .accessibilityLabel("Pengaturan sistem koordinat")
-                }
-                .padding()
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-
-                HStack(spacing: 8) {
-                    Image(systemName: locationManager.location == nil ? "location.slash" : "location.fill")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(locationManager.statusText)
-                            .font(.subheadline.weight(.semibold))
-                        if let coordinate = locationManager.location?.coordinate {
-                            Text(String(format: "%.6f, %.6f", coordinate.latitude, coordinate.longitude))
-                                .font(.caption.monospacedDigit())
-                        } else {
-                            Text("Menunggu izin dan sinyal lokasi")
-                                .font(.caption)
-                        }
-                    }
-                    Spacer()
-                    if let accuracy = locationManager.location?.horizontalAccuracy, accuracy >= 0 {
-                        Text("±\(Int(accuracy)) m")
-                            .font(.caption.monospacedDigit())
-                    }
-                }
-                .padding()
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-
-                HStack {
-                    Image(systemName: "globe.americas")
-                    Text(utmSummary)
-                        .font(.caption.weight(.medium))
-                    Spacer()
-                    if utmZone == 0 {
-                        Text("Atur")
-                            .font(.caption.bold())
-                    }
-                }
-                .padding()
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .contentShape(Rectangle())
-                .onTapGesture { showingCoordinateSettings = true }
-            }
-            .padding()
-        }
-        .sheet(isPresented: $showingCoordinateSettings) {
-            CoordinateSettingsView(zone: $utmZone, hemisphere: $utmHemisphere)
-        }
-        .preferredColorScheme(.dark)
-        .onAppear {
-            locationManager.requestAccess()
-        }
-    }
-}
-
-private struct CoordinateSettingsView: View {
-    @Binding var zone: Int
-    @Binding var hemisphere: String
-    @Environment(\.dismiss) private var dismiss
+    @StateObject private var placeSearch = PlaceSearchCompleter()
+    @StateObject private var routeManager = RouteManager()
+    @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var searchText = ""
+    @State private var showingSearchResults = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Sistem koordinat proyek") {
-                    Picker("Zona UTM", selection: $zone) {
-                        Text("Belum dipilih").tag(0)
-                        ForEach(1...60, id: \.self) { value in
-                            Text("Zona \(value)").tag(value)
+            ZStack(alignment: .top) {
+                Map(position: $cameraPosition) {
+                    UserAnnotation()
+                    if let route = routeManager.route {
+                        MapPolyline(route.polyline)
+                            .stroke(.blue, lineWidth: 6)
+                        if let destination = routeManager.destination {
+                            Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
+                                .tint(.red)
                         }
                     }
-
-                    Picker("Belahan bumi", selection: $hemisphere) {
-                        Text("Utara (N)").tag("N")
-                        Text("Selatan (S)").tag("S")
-                    }
-
-                    LabeledContent("Datum", value: "WGS 84")
                 }
+                .mapStyle(.standard(elevation: .realistic))
+                .mapControls {
+                    MapUserLocationButton()
+                    MapCompass()
+                    MapScaleView()
+                }
+                .ignoresSafeArea(edges: .bottom)
 
-                Section {
-                    Text("Pilih zona sesuai informasi pada gambar desain atau data survey. Jangan menentukan zona hanya berdasarkan perkiraan lokasi. Pengaturan ini disimpan di perangkat.")
-                        .font(.footnote)
+                VStack(spacing: 10) {
+                    searchPanel
+                    if let error = routeManager.errorMessage {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    if let route = routeManager.route {
+                        routeSummary(route)
+                    }
+                    Spacer()
+                }
+                .padding()
+            }
+            .navigationTitle("GeoAR")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text("1.0.0")
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Pengaturan UTM")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Selesai") { dismiss() }
+            .onAppear { locationManager.requestAccess() }
+            .onChange(of: searchText) { _, value in
+                placeSearch.query = value
+                showingSearchResults = !value.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+        }
+    }
+
+    private var searchPanel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Cari tempat atau alamat", text: $searchText)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        placeSearch.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(14)
+
+            if showingSearchResults && !placeSearch.results.isEmpty {
+                Divider()
+                ForEach(placeSearch.results, id: \.self) { completion in
+                    Button {
+                        showingSearchResults = false
+                        Task {
+                            await routeManager.searchAndRoute(
+                                completion: completion,
+                                currentLocation: locationManager.location
+                            )
+                            if let route = routeManager.route {
+                                cameraPosition = .rect(route.polyline.boundingMapRect)
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(completion.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            if !completion.subtitle.isEmpty {
+                                Text(completion.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(radius: 4)
+    }
+
+    private func routeSummary(_ route: MKRoute) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "car.fill")
+                .font(.title2)
+                .foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(String(format: "%.1f km", route.distance / 1000))
+                    .font(.headline)
+                Text("Sekitar \(Int(route.expectedTravelTime / 60)) menit")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Hapus") {
+                routeManager.clear()
+                searchText = ""
+                cameraPosition = .userLocation(fallback: .automatic)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(radius: 4)
     }
 }
