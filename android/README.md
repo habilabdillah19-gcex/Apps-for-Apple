@@ -1,0 +1,43 @@
+# GeoAR Android V1.0.0 beta 1
+
+A separate Android prototype of the GeoAR urban navigation app (Android 7.0+).
+It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
+for on-demand place search, Valhalla for driving/walking routing, and Android location
+services. No Google Maps key or Apple developer account is required.
+
+## Install the APK
+
+Open this repository's Actions tab, select GeoAR Android APK, open the successful
+run and download the GeoAR-Android-v1.0.0-beta1 artifact. Extract the ZIP, open
+GeoAR-v1.0.0-beta1.apk on the Android phone, and allow that specific file manager
+or browser to install unknown apps when Android requests it. Turn that permission
+off again once installed. Use the APK only from the repository you control.
+The APK is debug-signed for private testing (not Play Store distribution).
+Later CI builds may use a different debug key; if Android reports a signing
+conflict, uninstall the old beta first, which deletes its saved destinations.
+
+## Build on Windows
+
+Install JDK 17, Android Studio (SDK platform 35 and build tools 35.0.0),
+and Gradle 8.9. In a terminal in android/, run `gradle :app:assembleDebug`.
+The APK is at app/build/outputs/apk/debug/app-debug.apk.
+The GitHub Actions runner performs geometry checks, builds and lints the Android
+project, verifies the APK signature, and uploads the APK and SHA-256 checksum.
+
+## First device test
+
+1. Grant precise foreground location. Check that the blue point matches your actual location.
+2. Search a public destination (or press and hold a location on the map).
+3. Calculate a driving route; confirm distance, ETA, route line and instructions.
+4. Switch to walking and calculate again. Test favorites, home/work, opt-in history.
+5. Test navigation on foot or as a passenger, voice if supported, weak GPS, and recalculation.
+6. Test network failures and returning from the background. Navigation is foreground-only.
+7. Check real public-road routing in Indonesia before relying on guidance.
+
+This is a private beta using public best-effort OSM, Nominatim and Valhalla services.
+Nominatim is user-triggered, cached and throttled; endpoints can be changed
+under settings for private/self-hosted services. Valhalla may return English
+instructions if Indonesian is not supported. Route progress uses basic
+geometry matching; rerouting is manual. No background tracking, mining design
+import, AR camera, or offline maps are included. Public service limits apply;
+production distribution needs dedicated providers and field testing.
