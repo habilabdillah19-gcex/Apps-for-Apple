@@ -1,0 +1,42 @@
+name: GeoAR Android Tutorial Recording
+on:
+  push:
+    branches: ["feature/geoar-android-tutorial"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GeoAR-Android-v1.0.0-beta1
+          path: tutorial-input
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 50830698429
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Record GeoAR on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 android/tutorial/capture.py tutorial-input/GeoAR-v1.0.0-beta1.apk tutorial-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GeoAR-Android-Tutorial-Raw
+          path: tutorial-output/
+          if-no-files-found: error
+          retention-days: 30
