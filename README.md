@@ -1,2 +1,58 @@
-# Apps-for-Apple
-For IOS 
+# GeoAR — Geospatial Augmented Reality for iOS
+
+GeoAR is an iPhone application foundation for placing geospatial information into a live camera view. Intended use cases include mine-pit design visualization, field routes, site boundaries, and AR navigation.
+
+## Initial technology
+
+- SwiftUI — application interface
+- ARKit + RealityKit — camera-based AR scene and 3D rendering
+- Core Location — GPS position, accuracy, and device heading
+- GeoCoordinateProjector — converts latitude/longitude into a local east/north AR coordinate frame
+- XcodeGen — generates the Xcode project from `project.yml`
+- GitHub Actions — builds the iOS Simulator target on a macOS runner
+
+## Repository structure
+
+```
+project.yml
+Sources/GeoAR/
+  GeoARApp.swift
+  ContentView.swift
+  LocationManager.swift
+  ARSceneView.swift
+  GeoCoordinateProjector.swift
+.github/workflows/ios-build.yml
+```
+
+## Build
+
+This repository can be edited on Windows, with iOS builds performed on a Mac or GitHub Actions.
+
+1. Install Xcode on a Mac.
+2. Install XcodeGen: `brew install xcodegen`.
+3. Run `xcodegen generate`.
+4. Open `GeoAR.xcodeproj` in Xcode, select an iPhone simulator, and build.
+
+GitHub Actions performs an unsigned iOS Simulator build. It does not create an App Store archive or sign an app for device distribution.
+
+## Current prototype scope
+
+- Requests camera access through ARKit and displays a live AR scene.
+- Requests foreground location permission and displays GPS coordinates and horizontal accuracy.
+- Reads device heading when available.
+- Includes a geographic-to-local coordinate conversion utility.
+- Displays a local demonstration marker in AR.
+
+## Important accuracy notes
+
+The demonstration marker is positioned in the AR session's local coordinate frame; it is not yet registered to a real-world GPS coordinate. GPS and phone compass readings can drift, especially around mine infrastructure, high walls, metal structures, and in poor satellite visibility.
+
+Accurate site overlays require a defined project coordinate reference system, a surveyed origin, heading/rotation calibration, altitude handling, and field validation. For engineering-grade placement, evaluate RTK GNSS or surveyed control points. Do not use this prototype for operational mine surveying or safety-critical navigation.
+
+## Next development milestones
+
+1. Import GeoJSON point, line, and polygon features.
+2. Calibrate the geographic origin and heading against the AR world frame.
+3. Render routes, pit boundaries, and design strings as AR geometry.
+4. Add a map view and project/data selection.
+5. Validate positional error in the field.
