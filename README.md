@@ -8,6 +8,8 @@ GeoAR is an iPhone application foundation for placing geospatial information int
 - ARKit + RealityKit — camera-based AR scene and 3D rendering
 - Core Location — GPS position, accuracy, and device heading
 - GeoCoordinateProjector — converts latitude/longitude into a local east/north AR coordinate frame
+- UTMCoordinateConverter — converts WGS 84 UTM easting/northing values into latitude/longitude
+- In-app UTM settings — lets users select zone 1–60 and northern/southern hemisphere; the selection is stored on-device
 - XcodeGen — generates the Xcode project from `project.yml`
 - GitHub Actions — builds the iOS Simulator target on a macOS runner
 
@@ -21,6 +23,7 @@ Sources/GeoAR/
   LocationManager.swift
   ARSceneView.swift
   GeoCoordinateProjector.swift
+  UTMCoordinateConverter.swift
   GeoJSONImporter.swift
   DXFImporter.swift
 .github/workflows/ios-build.yml
@@ -43,6 +46,8 @@ GitHub Actions performs an unsigned iOS Simulator build. It does not create an A
 - Requests foreground location permission and displays GPS coordinates and horizontal accuracy.
 - Reads device heading when available.
 - Includes a geographic-to-local coordinate conversion utility.
+- Adds user-selectable UTM zone (1–60) and hemisphere settings, saved on the device. The initial default is unset so users must choose the correct project zone.
+- Adds a WGS 84 UTM-to-geographic coordinate conversion utility for importing projected design coordinates.
 - Adds an initial GeoJSON decoder for Point, MultiPoint, LineString, MultiLineString, Polygon, and MultiPolygon geometries.
 - Adds an initial ASCII DXF reader for LINE and LWPOLYLINE entities, including layer names and closed-polyline flags.
 - Displays a local demonstration marker in AR.
@@ -51,7 +56,7 @@ GitHub Actions performs an unsigned iOS Simulator build. It does not create an A
 
 The demonstration marker is positioned in the AR session's local coordinate frame; it is not yet registered to a real-world GPS coordinate. GPS and phone compass readings can drift, especially around mine infrastructure, high walls, metal structures, and in poor satellite visibility.
 
-Accurate site overlays require a defined project coordinate reference system, a surveyed origin, heading/rotation calibration, altitude handling, and field validation. For engineering-grade placement, evaluate RTK GNSS or surveyed control points. Do not use this prototype for operational mine surveying or safety-critical navigation.
+Accurate site overlays require the correct UTM zone and hemisphere, a surveyed origin, heading/rotation calibration, altitude handling, and field validation. The current UTM conversion uses the WGS 84 ellipsoid; other datums and datum transformations are not implemented yet. For engineering-grade placement, evaluate RTK GNSS or surveyed control points. Do not use this prototype for operational mine surveying or safety-critical navigation.
 
 ## Next development milestones
 
