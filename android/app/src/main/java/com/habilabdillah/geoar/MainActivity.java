@@ -45,6 +45,7 @@ public class MainActivity extends Activity implements LocationListener {
     private MapView mapView;
     private FrameLayout screen;
     private ArNavigationView arView;
+    private boolean arInstallPending=false,arInstallRequested=false;
     private boolean cameraPermissionPending=false,openCameraAfterPermission=false,guidanceWarning=true;
     private double arOffRoute=Double.POSITIVE_INFINITY;
     private MapLibreMap map;
@@ -556,7 +557,25 @@ public class MainActivity extends Activity implements LocationListener {
         if(!foreground||!navigating||!walking||route==null||arView!=null)return;
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
         hideKeyboard();
-        arView=new ArNavigationView(this,this::closeAR);
+        com.google.ar.core.Session worldSession=null;
+        try {
+            com.google.ar.core.ArCoreApk apk=com.google.ar.core.ArCoreApk.getInstance();
+            if(apk.checkAvailability(this).isSupported()||arInstallPending){
+                if(apk.requestInstall(this,!arInstallRequested)==com.google.ar.core.ArCoreApk.InstallStatus.INSTALL_REQUESTED){
+                    arInstallRequested=true;arInstallPending=true;openCameraAfterPermission=true;return;
+                }
+                worldSession=new com.google.ar.core.Session(this);
+                com.google.ar.core.Config config=worldSession.getConfig();
+                config.setPlaneFindingMode(com.google.ar.core.Config.PlaneFindingMode.HORIZONTAL);
+                config.setUpdateMode(com.google.ar.core.Config.UpdateMode.LATEST_CAMERA_IMAGE);
+                worldSession.configure(config);
+            }
+        } catch(Exception | LinkageError ex){
+            if(worldSession!=null){worldSession.close();worldSession=null;}
+        }
+        arInstallPending=false;
+        if(worldSession==null)toast("Mode AR sensor · tanpa pelacakan permukaan");
+        arView=new ArNavigationView(this,this::closeAR,worldSession);
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.setVisibility(View.INVISIBLE);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));
@@ -744,7 +763,7 @@ public class MainActivity extends Activity implements LocationListener {
         foreground=false;generation++;
         if(request!=Request.NONE){request=Request.NONE;message="Proses dihentikan saat aplikasi ditutup. Coba lagi.";messageError=false;panel=Panel.MAIN;}
         closeAR();
-        if(navigating&&!cameraPermissionPending){stopNav();message="Navigasi dijeda karena aplikasi tidak aktif.";messageError=false;panel=Panel.MAIN;}
+        if(navigating&&!cameraPermissionPending&&!arInstallPending){stopNav();message="Navigasi dijeda karena aplikasi tidak aktif.";messageError=false;panel=Panel.MAIN;}
         locationManager.removeUpdates(this);mapView.onPause();super.onPause();
     }
     @Override protected void onStop(){mapView.onStop();super.onStop();}

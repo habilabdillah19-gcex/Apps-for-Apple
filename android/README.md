@@ -1,4 +1,4 @@
-# Map.AR Android V1.3.1 beta 1
+# Map.AR Android V1.4.0 beta 1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.3.1-beta1 artifact. Extract the ZIP, open
-Map.AR-v1.3.1-beta1.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.4.0-beta1 artifact. Extract the ZIP, open
+Map.AR-v1.4.0-beta1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -61,3 +61,9 @@ The camera HUD is compact, with a small compass, next maneuver, route progress a
 ## V1.3.1 Map.AR rebrand and minimal camera design
 
 The public display name is Map.AR. Internal package and namespace stay unchanged for compatibility. AR now uses individual teal chevrons only, with no ribbon, destination pop-up, beacon or compass dial. Cardinal bearing labels are projected into the camera from the orientation matrix and magnetic declination; labels move as the camera turns. Text uses subtle edge fades and text shadows rather than translucent cards. The small Peta control retains a 48dp touch target. AR is still approximate sensor-based projection, not ARCore visual anchors.
+
+## V1.4 ARCore optional visual tracking (experimental)
+
+On supported Android hardware, Google Play Services for AR can be installed or updated when AR is opened. ARCore owns the rear camera, tracks camera motion and detects upward horizontal planes. After a fresh GPS fix (15 m or better) and reliable heading, a ground-plane hit creates a local anchor. Route chevrons are 3D meshes at fixed route-distance intervals. Each vertex must be within the tracked plane polygon and within 8 m of its anchor. The anchor is refreshed when the user moves away or route changes. The scene hides guidance when tracking or positioning is degraded. Cardinal direction text is projected from the aligned world. Unsupported devices or ARCore launch failures use the labeled sensor-only mode.
+
+**Local visual stability is not absolute geographic accuracy.** GPS, compass, road geometry and plane reconstruction can still misplace a route; ARCore does not recognize safe sidewalks or certify precise coordinates. No cloud anchors, VPS or depth occlusion are used. Test on an ARCore-compatible phone with Google Play Services for AR installed, outdoors on a flat safe path: first scan the ground slowly, then walk and rotate the phone while checking that the arrows stay on the detected surface. Verify suppression under poor GPS, loss of tracking and returning from AR. Do not use while crossing roads or driving. The emulator only exercises sensor-mode fallback.

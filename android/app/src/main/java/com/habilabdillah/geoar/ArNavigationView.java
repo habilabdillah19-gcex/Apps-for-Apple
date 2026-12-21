@@ -19,14 +19,15 @@ import android.widget.*;
 import java.util.*;
 
 /**
- * Live rear-camera overlay projected from GPS and absolute orientation.
- * This is approximate guidance, not ARCore ground tracking or obstacle detection.
+ * ARCore world anchors where available; GPS and sensor projection otherwise.
+ * Geographic guidance is approximate, not obstacle detection.
  * Frames are displayed locally. No image data is saved or transmitted.
  */
 final class ArNavigationView extends FrameLayout implements SensorEventListener {
     private static final int MINT=0xff47D8C2, WHITE=0xffFFFFFF;
     private final Activity activity;
     private final TextureView camera;
+    private ArCoreScene scene;
     private final Overlay overlay;
     private final TextView instruction,distance,remaining,status;
     private final LinearLayout topHud,bottomHud;
@@ -48,10 +49,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private double hfov=48,vfov=65;
     private boolean portrait=true;
 
-    ArNavigationView(Activity host,Runnable onMap){
+    ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession){
         super(host);activity=host;setBackgroundColor(0xff132725);
         camera=new TextureView(host);camera.setContentDescription("Kamera belakang langsung");
-        addView(camera,new LayoutParams(-1,-1));
+        if(worldSession!=null){
+            try{scene=new ArCoreScene(host,worldSession,this::fallbackToCamera);}
+            catch(RuntimeException|LinkageError e){worldSession.close();scene=null;}
+        }
+        addView(scene==null?camera:scene,new LayoutParams(-1,-1));
         // Full-width edge fades preserve legibility. No rounded explanatory panels or compass widget.
         View upperFade=new View(host);
         upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xBA071715,0x00071715}));
@@ -87,8 +92,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         sensors=(SensorManager)host.getSystemService(Context.SENSOR_SERVICE);
         rotationSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         camera.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
-            public void onSurfaceTextureAvailable(SurfaceTexture texture,int w,int h){if(running)startCamera(w,h);}
-            public void onSurfaceTextureSizeChanged(SurfaceTexture texture,int w,int h){if(running){closeCamera();startCamera(w,h);}}
+            public void onSurfaceTextureAvailable(SurfaceTexture texture,int w,int h){if(running&&scene==null)startCamera(w,h);}
+            public void onSurfaceTextureSizeChanged(SurfaceTexture texture,int w,int h){if(running&&scene==null){closeCamera();startCamera(w,h);}}
             public boolean onSurfaceTextureDestroyed(SurfaceTexture texture){closeCamera();return true;}
             public void onSurfaceTextureUpdated(SurfaceTexture texture){if(running&&session!=null)previewReady=true;}
         });
@@ -101,13 +106,26 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         if(running)return;running=true;
         if(rotationSensor!=null)sensors.registerListener(this,rotationSensor,SensorManager.SENSOR_DELAY_GAME);
         else setStatus("Kompas tidak tersedia · gunakan peta",true);
-        if(camera.isAvailable())startCamera(camera.getWidth(),camera.getHeight());
+        if(scene!=null){if(!scene.start())fallbackToCamera();}
+        else if(camera.isAvailable())startCamera(camera.getWidth(),camera.getHeight());
         refresh.run();
     }
     void stop(){
         if(!running)return;running=false;main.removeCallbacks(refresh);
         if(sensors!=null)sensors.unregisterListener(this);
+        if(scene!=null){scene.stop();removeView(scene);scene=null;}
         closeCamera();
+    }
+    private void fallbackToCamera(){
+        if(!running||scene==null)return;
+        ArCoreScene previous=scene;scene=null;previous.stop();removeView(previous);
+        addView(camera,0,new LayoutParams(-1,-1));
+        if(camera.isAvailable()&&device==null)startCamera(camera.getWidth(),camera.getHeight());
+        setStatus("ARCore tidak tersedia · AR sensor",true);
+    }
+    private void feedScene(){
+        if(scene!=null)scene.feed(route,position,progress,offRoute,ArMath.heading(rotation,declination),warning,
+            orientationReady&&orientationReliable&&getHeight()>=getWidth());
     }
     void update(Network.Route path,Location fix,double matched,double away,String next,String left,boolean unsafe){
         route=path;position=fix==null?null:new Location(fix);progress=matched;offRoute=away;warning=unsafe;
@@ -126,15 +144,15 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             }
             lastWaypoint=nextPoint==null?-1:nextPoint.at;
         }
-        overlay.invalidate();
+        feedScene();overlay.invalidate();
     }
     @Override public void onSensorChanged(SensorEvent event){
         if(!running||event.sensor.getType()!=Sensor.TYPE_ROTATION_VECTOR)return;
         SensorManager.getRotationMatrixFromVector(rotation,event.values);
-        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();
+        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;feedScene();overlay.invalidate();
     }
     @Override public void onAccuracyChanged(Sensor sensor,int accuracy){
-        orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_LOW;overlay.invalidate();
+        orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;feedScene();overlay.invalidate();
     }
     private void setStatus(String text,boolean caution){
         if(!text.contentEquals(status.getText()))status.setText(text);
@@ -154,7 +172,9 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private final Runnable refresh=new Runnable(){public void run(){
         if(!running)return;
-        String why=blocker();setStatus(why.isEmpty()?"GPS ±"+Math.round(position.getAccuracy())+" m · AR aktif":why,!why.isEmpty());
+        feedScene();
+        if(scene!=null)setStatus(scene.status(),!scene.locked());
+        else{String why=blocker();setStatus(why.isEmpty()?"GPS ±"+Math.round(position.getAccuracy())+" m · AR sensor":why,!why.isEmpty());}
         overlay.invalidate();main.postDelayed(this,250);
     }};
     private void cameraFailure(int token,String msg){
@@ -307,7 +327,18 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
-            if(!running||!blocker().isEmpty())return;
+            if(!running)return;
+            if(scene!=null){
+                for(ArCoreScene.Marker marker:scene.markers()){
+                    float x=marker.x*getWidth(),y=marker.y*getHeight();
+                    if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
+                    p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
+                    p.setTextSize(dp(marker.name.length()==1?17:13));p.setColor(WHITE);p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);
+                    canvas.drawText(marker.name,x,y,p);p.clearShadowLayer();
+                }
+                postInvalidateDelayed(33);return;
+            }
+            if(!blocker().isEmpty())return;
             RouteGeometry.Point from=positionPoint();
             double total=route.lengths[route.lengths.length-1],look=Math.max(10,position.getAccuracy()+4);
             boolean anim=motionEnabled();double phase=anim?(SystemClock.uptimeMillis()%1900)/1900.0:0;

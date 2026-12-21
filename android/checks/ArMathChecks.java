@@ -35,6 +35,14 @@ public class ArMathChecks {
         check(Math.abs(ArMath.clampProgress(50,100)-.5)<1e-8,"trip progress");
         check(ArMath.clampProgress(130,100)==1&&ArMath.clampProgress(-1,100)==0&&ArMath.clampProgress(3,0)==0,"bounded progress");
         check(ArMath.wrap(179-(-179))==-2,"heading wrap");
-        System.out.println("AR projection checks passed");
+        ArCoreAlignment northAnchor=ArCoreAlignment.fromHeading(0,-1,0,1,2);
+        float[] local=northAnchor.point(3,4,.025f);
+        check(Math.abs(local[0]-4)<1e-6&&Math.abs(local[2]+2)<1e-6,"north anchor east/north mapping");
+        ArCoreAlignment eastAnchor=ArCoreAlignment.fromHeading(0,-1,90,0,0);
+        local=eastAnchor.point(0,3,0);
+        check(Math.abs(local[0]+3)<1e-6&&Math.abs(local[2])<1e-6,"heading aligns true north");
+        check(ArCoreAlignment.fromHeading(0,0,0,0,0)==null,"vertical camera rejected");
+        check(ArCoreAlignment.withinAnchor(new float[]{3,0,4})&&!ArCoreAlignment.withinAnchor(new float[]{6,0,6}),"anchor range bound");
+        System.out.println("AR projection and ARCore alignment checks passed");
     }
 }
