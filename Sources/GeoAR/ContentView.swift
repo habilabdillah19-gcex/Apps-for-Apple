@@ -20,6 +20,16 @@ struct ContentView: View {
     @State private var showingSteps = false
     @FocusState private var searchFocused: Bool
 
+    @AppStorage("geoar.places.v1") private var placeData = Data()
+    @State private var showingPlaces = false
+
+    private var book: PlaceBook {
+        get { (try? JSONDecoder().decode(PlaceBook.self, from: placeData)) ?? PlaceBook() }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { placeData = data }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Map(position: $cameraPosition) {
@@ -98,12 +108,23 @@ struct ContentView: View {
                 if phase == .background && navigation.isActive { endNavigation() }
             }
             .onChange(of: searchText) { _, value in
-                placeSearch.query = value
+                placeSearch.query = searchFocused ? value : ""
                 showingResults = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && searchFocused
             }
             .onChange(of: mode) { _, _ in
                 if routeManager.destination != nil { recalculate() }
                 else if routeManager.isCalculating { reset() }
+            }
+            .sheet(isPresented: $showingPlaces) {
+                SavedPlacesView(book: Binding(get: { book }, set: { book = $0 })) { place in
+                    showingPlaces = false
+                    navigationError = nil
+                    searchText = place.name
+                    Task {
+                        await routeManager.routeToSaved(place, currentLocation: locationManager.location, mode: mode)
+                        fitRoute()
+                    }
+                }
             }
             .sheet(isPresented: $showingSteps) {
                 if let route = routeManager.route {
@@ -120,7 +141,19 @@ struct ContentView: View {
                 TextField("Cari tempat atau alamat", text: $searchText)
                     .focused($searchFocused)
                     .autocorrectionDisabled()
-                    .onTapGesture { showingResults = !searchText.isEmpty }
+                    .onTapGesture {
+                        placeSearch.query = searchText
+                        showingResults = !searchText.isEmpty
+                    }
+                Button {
+                    searchFocused = false
+                    showingResults = false
+                    placeSearch.query = ""
+                    showingPlaces = true
+                } label: {
+                    Image(systemName: "bookmark.circle.fill").font(.title2)
+                }
+                .accessibilityLabel("Tujuan saya")
                 if !searchText.isEmpty || routeManager.destination != nil {
                     Button { reset() } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -175,7 +208,24 @@ struct ContentView: View {
 
     private func routeSummary(_ route: MKRoute) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(routeManager.destination?.name ?? "Tujuan").font(.subheadline.weight(.semibold))
+            if let item = routeManager.destination {
+                let place = SavedPlace(item)
+                HStack {
+                    Text(place.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Spacer()
+                    Menu {
+                        Button(book.contains(place) ? "Hapus dari favorit" : "Tambah ke favorit") {
+                            book.toggleFavorite(place)
+                        }
+                        Button(book.home == nil ? "Jadikan Rumah" : "Ganti lokasi Rumah") { book.home = place }
+                        Button(book.work == nil ? "Jadikan Kantor" : "Ganti lokasi Kantor") { book.work = place }
+                    } label: {
+                        Image(systemName: book.contains(place) ? "bookmark.fill" : "bookmark")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Kelola tujuan")
+                }
+            }
             HStack(alignment: .firstTextBaseline) {
                 Label(TravelFormat.duration(route.expectedTravelTime), systemImage: mode.icon)
                     .font(.title2.bold())
@@ -270,6 +320,9 @@ struct ContentView: View {
         guard navigation.start(route: route) else {
             navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
             return
+        }
+        if book.historyEnabled, let item = routeManager.destination {
+            book.record(SavedPlace(item))
         }
         cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
         updateNavigation(locationManager.location)

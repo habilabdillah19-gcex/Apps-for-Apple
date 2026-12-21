@@ -65,3 +65,12 @@ The V1 foundation includes real maps, foreground GPS, address search, car/walkin
 - Verify route overview on small screens, with keyboard, light and dark appearance. Do not interact with the preview while driving.
 - In a simulator with location simulation, and later safely on-device as a passenger, validate navigation start, next maneuver, missing/stale GPS, off-route detection, rerouting cooldown/failure, return to route, arrival, voice toggle, cancellation and background session termination.
 - Simulator build is a compilation check only; device and regional coverage validation are required before release.
+
+## Saved destinations (V1 build 3)
+
+Use the bookmark in a route summary to set Home or Work or toggle a favorite. Open Tujuan saya beside search to request a fresh route using current GPS and the selected travel mode. Saved coordinates are used directly, so verify the destination entrance in the preview.
+
+The app stores names and coordinates locally in UserDefaults. Destination history defaults to off. Enabling it retains up to ten distinct destinations when navigation starts. Disabling it clears history. No GPS trail is saved. Requesting routes still uses MapKit.
+
+- Verify favorites and shortcuts survive relaunch, swipe to delete, then check both travel modes.
+- Enable history, start navigation twice to the same place, and verify a single entry. Disable history, relaunch and verify shortcuts remain and history is empty.

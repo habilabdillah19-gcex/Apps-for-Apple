@@ -55,6 +55,11 @@ final class RouteManager: ObservableObject {
         }
     }
 
+    func routeToSaved(_ place: SavedPlace, currentLocation: CLLocation?, mode: TravelMode) async {
+        destination = place.mapItem
+        await recalculate(currentLocation: currentLocation, mode: mode)
+    }
+
     func recalculate(currentLocation: CLLocation?, mode: TravelMode) async {
         guard let item = destination else { return }
         clear()

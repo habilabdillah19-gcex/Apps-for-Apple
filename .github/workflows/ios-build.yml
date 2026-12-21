@@ -18,6 +18,11 @@ jobs:
           swiftc Sources/GeoAR/RouteProgress.swift Tests/RouteProgressChecks.swift -o /tmp/geoar-route-checks
           /tmp/geoar-route-checks
 
+      - name: Test saved destinations
+        run: |
+          swiftc Sources/GeoAR/PlaceBook.swift Tests/PlaceBookChecks.swift -o /tmp/geoar-place-checks
+          /tmp/geoar-place-checks
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
