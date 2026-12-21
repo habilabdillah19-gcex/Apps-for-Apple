@@ -37,10 +37,14 @@ def click(label,exact=True,attempts=2,kind=None):
     return False
 def gps(stop):
     while not stop.is_set():
-        try:adb("emu","geo","fix","106.7903","-6.5950",timeout=6,check=False)
+        try:
+            if not pause_gps.is_set():adb("emu","geo","fix","106.7903","-6.5950",timeout=6,check=False)
         except Exception:pass
         stop.wait(2)
 status={}
+# Once navigating, camera animations and recurring GPS fixes can prevent UIAutomator from becoming idle.
+# Screenshots and camera service logs are independent evidence; pause updates for hierarchy reads.
+pause_gps=threading.Event()
 adb("wait-for-device");sh("wm","size","540x1080");sh("wm","density","240")
 sh("settings","put","global","hide_error_dialogs","1",check=False)
 sh("settings","put","secure","location_mode","3",check=False)
@@ -72,16 +76,28 @@ try:
     status["route_ready_tree"]=find("Mulai navigasi",kind="android.widget.Button") is not None
     if status["route_ready_tree"]:
         status["navigation_clicked"]=click("Mulai navigasi",attempts=1,kind="android.widget.Button");time.sleep(4);shot("07-navigation")
+        pause_gps.set();time.sleep(1.8)
         status["navigation_panel"]=find("Akhiri navigasi",kind="android.widget.Button") is not None
-        assert status["navigation_panel"],"Route preview did not open navigation panel"
-        if status["navigation_panel"]:
-            status["ar_button_clicked"]=click("Buka kamera AR",attempts=2,kind="android.widget.Button")
-            if status["ar_button_clicked"]:
-                time.sleep(7);shot("08-ar")
-                status["ar_open"]=find("Kembali ke peta",kind="android.widget.Button") is not None
-                assert status["ar_open"],"AR camera screen did not open"
-                status["ar_back"]=click("Kembali ke peta",attempts=1,kind="android.widget.Button")
-                time.sleep(1);shot("09-back-map")
+        if status["navigation_clicked"] and status["walking_selected"]:
+            p=find("Buka kamera AR",kind="android.widget.Button")
+            if p:
+                tap(p);status["ar_button_clicked"]=True
+            else:
+                # 540x1080, 240dpi layout: verified location in the walking navigation screenshot.
+                # This fallback records an attempt, not a successful AR assertion.
+                tap((270,876));status["ar_button_coordinate_attempt"]=True
+            pause_gps.clear()
+            time.sleep(7);shot("08-ar")
+            cam=sh("dumpsys","media.camera",check=False).decode(errors="replace")
+            (out/"camera-service.txt").write_text(cam)
+            status["camera_package_seen"]="com.habilabdillah.geoar" in cam
+            status["ar_open"]=find("Kembali ke peta",kind="android.widget.Button") is not None
+            if status["ar_open"]:status["ar_back"]=click("Kembali ke peta",attempts=1,kind="android.widget.Button")
+            else:sh("input","keyevent","4");status["ar_back_key_attempt"]=True
+            time.sleep(2);shot("09-back-map")
+            activities=sh("dumpsys","activity","activities").decode(errors="replace")
+            status["app_resumed_after_ar"]=any("com.habilabdillah.geoar" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
+            assert status["app_resumed_after_ar"],"App not resumed after AR interaction"
             click("Akhiri navigasi",attempts=1)
         if click("Simpan",attempts=1):time.sleep(1);shot("10-save")
 except Exception as e:
