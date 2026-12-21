@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.content.res.ColorStateList;
@@ -55,7 +56,7 @@ public class MainActivity extends Activity implements LocationListener {
     private Button searchButton, primaryButton, recalcButton;
     private ImageButton settingsButton, panelControl, locationButton, clearButton;
     private LocationManager locationManager;
-    private Location fix;
+    private Location fix,lastDrawnFix;
     private Network.Place destination;
     private Network.Route route;
     private List<Network.Place> results=new ArrayList<>();
@@ -130,18 +131,18 @@ public class MainActivity extends Activity implements LocationListener {
         });
     }
     private Button button(String s,boolean primary,Runnable action){
-        Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);b.setMinimumWidth(0);
         b.setStateListAnimator(null);
         b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},
             new int[]{0xff62736E,primary?Color.WHITE:INK}));
-        b.setBackground(ripple(primary?TEAL:PALE,12,primary?0:LINE));
-        b.setPadding(dp(8),dp(8),dp(8),dp(8));b.setOnClickListener(v->action.run());pressFeedback(b);return b;
+        b.setBackground(new InsetDrawable(ripple(primary?TEAL:PALE,10,primary?0:LINE),0,dp(4),0,dp(4)));
+        b.setPadding(dp(10),dp(6),dp(10),dp(6));b.setOnClickListener(v->action.run());pressFeedback(b);return b;
     }
     private ImageButton iconButton(int icon,String label,Runnable action){
         ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setContentDescription(label);if(Build.VERSION.SDK_INT>=26)b.setTooltipText(label);
         b.setColorFilter(INK);b.setScaleType(ImageView.ScaleType.CENTER);
-        b.setBackground(ripple(Color.WHITE,12,LINE));b.setPadding(0,0,0,0);
+        b.setBackground(new InsetDrawable(ripple(Color.WHITE,10,LINE),dp(4)));b.setPadding(0,0,0,0);
         b.setMinimumHeight(dp(48));b.setMinimumWidth(dp(48));b.setOnClickListener(v->action.run());pressFeedback(b);return b;
     }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -151,7 +152,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(!first)lp.setMarginStart(dp(8));parent.addView(child,lp);
     }
     private void append(LinearLayout parent,View child,int top){
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(top);parent.addView(child,lp);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(Math.min(top,6));parent.addView(child,lp);
     }
     private void smallIcon(Button button,int drawable){
         button.setCompoundDrawablesRelativeWithIntrinsicBounds(0,drawable,0,0);
@@ -174,25 +175,25 @@ public class MainActivity extends Activity implements LocationListener {
 
         topOverlay=column();
         FrameLayout.LayoutParams top=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
-        top.setMargins(dp(16),dp(12),dp(16),0);mapRegion.addView(topOverlay,top);
+        top.setMargins(dp(12),dp(8),dp(12),0);mapRegion.addView(topOverlay,top);
         searchOverlay=row();
         LinearLayout searchCard=row();searchCard.setBackground(shape(Color.WHITE,16));searchCard.setElevation(dp(3));searchCard.setPadding(dp(8),0,dp(4),0);
-        search=new EditText(this);search.setSingleLine(true);search.setHint("Cari tujuan di GeoAR");search.setTextSize(16);
+        search=new EditText(this);search.setSingleLine(true);search.setHint("Cari tujuan di GeoAR");search.setTextSize(14);
         search.setContentDescription("Cari tempat atau alamat");
         search.setPadding(dp(8),dp(8),dp(4),dp(8));search.setBackgroundColor(Color.TRANSPARENT);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setOnEditorActionListener((v,a,event)->{if(a==EditorInfo.IME_ACTION_SEARCH){search();return true;}return false;});
-        searchCard.addView(search,new LinearLayout.LayoutParams(0,dp(56),1));
+        searchCard.addView(search,new LinearLayout.LayoutParams(0,dp(50),1));
         clearButton=iconButton(R.drawable.ic_geoar_close,"Bersihkan tujuan",this::clearDestination);
         searchCard.addView(clearButton,new LinearLayout.LayoutParams(dp(48),dp(48)));clearButton.setVisibility(View.GONE);
         searchButton=button("Cari",true,this::search);searchCard.addView(searchButton,new LinearLayout.LayoutParams(-2,dp(48)));
-        searchOverlay.addView(searchCard,new LinearLayout.LayoutParams(0,dp(56),1));
+        searchOverlay.addView(searchCard,new LinearLayout.LayoutParams(0,dp(50),1));
         settingsButton=iconButton(R.drawable.ic_geoar_settings,"Pengaturan",()->open(Panel.SETTINGS));
         settingsButton.setElevation(dp(3));
         LinearLayout.LayoutParams gear=new LinearLayout.LayoutParams(dp(48),dp(48));gear.setMarginStart(dp(8));searchOverlay.addView(settingsButton,gear);
         topOverlay.addView(searchOverlay);
-        guideOverlay=column();guideOverlay.setBackground(shape(TEAL,16));guideOverlay.setPadding(dp(16),dp(12),dp(16),dp(12));guideOverlay.setElevation(dp(3));
-        navInstruction=text("Menentukan posisi pada rute…",21,Color.WHITE,true);navInstruction.setMaxLines(4);
+        guideOverlay=column();guideOverlay.setBackground(shape(TEAL,16));guideOverlay.setPadding(dp(12),dp(8),dp(12),dp(8));guideOverlay.setElevation(dp(3));
+        navInstruction=text("Menentukan posisi pada rute…",18,Color.WHITE,true);navInstruction.setMaxLines(3);
         guideOverlay.addView(navInstruction);topOverlay.addView(guideOverlay);guideOverlay.setVisibility(View.GONE);
         gps=text("Menunggu GPS…",12,AMBER,true);gps.setPadding(dp(12),dp(6),dp(12),dp(6));
         gps.setBackground(shape(Color.WHITE,12));gps.setElevation(dp(2));
@@ -200,16 +201,16 @@ public class MainActivity extends Activity implements LocationListener {
 
         locationButton=iconButton(R.drawable.ic_geoar_location,"GPS saya",()->recenter(true));
         locationButton.setElevation(dp(4));
-        FrameLayout.LayoutParams loc=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.BOTTOM|Gravity.END);
+        FrameLayout.LayoutParams loc=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
         loc.setMargins(0,0,dp(16),dp(16));mapRegion.addView(locationButton,loc);
         TextView credit=text("© OpenStreetMap contributors  ·  MapLibre  ·  Valhalla",11,MUTED,false);
         credit.setPadding(dp(16),dp(2),dp(16),dp(2));credit.setBackgroundColor(BG);root.addView(credit);
 
         sheet=column();sheet.setBackground(sheetShape());sheet.setElevation(dp(6));
-        sheet.setPadding(dp(16),dp(4),dp(16),dp(8));
+        sheet.setPadding(dp(12),dp(4),dp(12),dp(6));
         View handle=new View(this);handle.setBackground(shape(0xffC9D5D0,4));
         LinearLayout.LayoutParams handleParams=new LinearLayout.LayoutParams(dp(36),dp(4));handleParams.gravity=Gravity.CENTER_HORIZONTAL;handleParams.topMargin=dp(4);sheet.addView(handle,handleParams);
-        LinearLayout sheetHeader=row();heading=text("Mau ke mana?",20,INK,true);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout sheetHeader=row();heading=text("Mau ke mana?",18,INK,true);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
         sheetHeader.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         panelControl=iconButton(R.drawable.ic_geoar_collapse,"Ringkas panel",this::handlePanel);
         sheetHeader.addView(panelControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -338,7 +339,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(!collapsed){
             if(preview){
                 LinearLayout metrics=row();metrics.setGravity(Gravity.BOTTOM);
-                TextView eta=text(eta(route),28,INK,true);metrics.addView(eta,new LinearLayout.LayoutParams(0,-2,1));
+                TextView eta=text(eta(route),24,INK,true);metrics.addView(eta,new LinearLayout.LayoutParams(0,-2,1));
                 TextView distance=text(km(route),16,MUTED,true);metrics.addView(distance);
                 append(sheetBody,metrics,0);
             }
@@ -358,16 +359,20 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void navigationPanel(){
         heading.setText("Navigasi aktif");
-        navRemaining=text(remainingLabel.isEmpty()?"Memeriksa posisi…":remainingLabel,22,INK,true);append(sheetBody,navRemaining,0);
+        navRemaining=text(remainingLabel.isEmpty()?"Memeriksa posisi…":remainingLabel,19,INK,true);append(sheetBody,navRemaining,0);
         TextView dest=text(destination.name,13,MUTED,false);dest.setMaxLines(1);dest.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,dest,4);
         LinearLayout secondary=row();
         Button voiceButton=button(voice?"Suara aktif":"Suara mati",false,()->toggleVoice());weighted(secondary,voiceButton,1,true);
         recalcButton=button("Hitung ulang",false,()->calculate(true));weighted(secondary,recalcButton,1,false);
         append(sheetBody,secondary,8);
-        if(walking)append(sheetBody,button("Buka kamera AR",true,this::requestAR),8);
         Button stop=button("Akhiri navigasi",false,this::toggleNavigation);
-        stop.setTextColor(RED);stop.setBackground(ripple(0xffFBEDEB,12,0xffE9C3C0));
-        append(footer,stop,8);
+        stop.setTextColor(RED);stop.setBackground(new InsetDrawable(ripple(0xffFBEDEB,10,0xffE9C3C0),0,dp(4),0,dp(4)));
+        if(walking){
+            LinearLayout actions=row();
+            weighted(actions,button("Buka kamera AR",true,this::requestAR),3,true);
+            weighted(actions,stop,2,false);
+            append(footer,actions,2);
+        }else append(footer,stop,2);
     }
     private void chooseShortcut(String key,String label){
         Network.Place p=stored(key);
@@ -387,7 +392,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private Button placeRow(String label,Runnable action){
         Button b=button(label,false,action);b.setTypeface(Typeface.DEFAULT,Typeface.NORMAL);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setBackground(ripple(BG,12,LINE));return b;
+        b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setBackground(new InsetDrawable(ripple(BG,10,LINE),0,dp(3),0,dp(3)));return b;
     }
     private void savedPanel(){
         heading.setText("Tujuan tersimpan");
@@ -482,6 +487,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void source(String name,String json){if(style!=null){GeoJsonSource s=style.getSourceAs(name);if(s!=null)s.setGeoJson(json);}}
     private void draw(){
+        lastDrawnFix=fix==null?null:new Location(fix);
         source("gps",pointJSON(fix==null?null:new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude())));
         source("destination",pointJSON(destination==null?null:destination.point));
         if(route==null){source("route","{\"type\":\"FeatureCollection\",\"features\":[]}");return;}
@@ -511,10 +517,13 @@ public class MainActivity extends Activity implements LocationListener {
         if(fix!=null&&location.getElapsedRealtimeNanos()<fix.getElapsedRealtimeNanos())return;
         if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>80)return;
         if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
-        fix=location;draw();updateGPS();updateAR();
+        fix=location;
+        boolean moved=lastDrawnFix==null||lastDrawnFix.distanceTo(fix)>=1.5f;
+        if(arView==null&&moved)draw();
+        updateGPS();updateAR();
         if(!centered&&usable()&&map!=null&&style!=null)recenter(false);
         if(navigating&&usable()){
-            if(following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
+            if(arView==null&&moved&&following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
             updateProgress();
         }
     }
@@ -549,6 +558,7 @@ public class MainActivity extends Activity implements LocationListener {
         hideKeyboard();
         arView=new ArNavigationView(this,this::closeAR);
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        root.setVisibility(View.INVISIBLE);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));
         updateAR();arView.start();
     }
@@ -559,6 +569,8 @@ public class MainActivity extends Activity implements LocationListener {
         if(arView==null)return;
         arView.stop();screen.removeView(arView);arView=null;
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        root.setVisibility(View.VISIBLE);draw();
+        if(following&&usable()&&map!=null)recenter(false);
     }
     private void updateGPS(){
         if(gps==null)return;
@@ -664,8 +676,10 @@ public class MainActivity extends Activity implements LocationListener {
         render(false);
     }
     private void showGuidance(String instruction,boolean warning,String remaining){
+        boolean changedWarning=warning!=guidanceWarning;
         guidance=instruction;remainingLabel=remaining;guidanceWarning=warning;
-        navInstruction.setText(instruction);guideOverlay.setBackground(shape(warning?0xff805815:TEAL,16));
+        if(!instruction.contentEquals(navInstruction.getText()))navInstruction.setText(instruction);
+        if(changedWarning)guideOverlay.setBackground(shape(warning?0xff805815:TEAL,16));
         if(navRemaining!=null)navRemaining.setText(remaining.isEmpty()?"Memeriksa posisi…":remaining);
         updateAR();
     }

@@ -62,10 +62,10 @@ try:
         sh("input","keyevent","4");time.sleep(1)
     # Press-and-hold map and search controls are separate from route-panel actions.
     if not click("Cari tempat atau alamat",attempts=1):tap((160,96))
-    sh("input","text","Kebun%sRaya%sBogor");time.sleep(1);shot("03-query")
+    sh("input","text","Lapangan%sSempur%sBogor");time.sleep(1);shot("03-query")
     if not click("Cari",attempts=1):tap((366,95))
     time.sleep(15);shot("04-results")
-    status["search_result_button_clicked"]=click("Kebun Raya Bogor",exact=False,attempts=2,kind="android.widget.Button")
+    status["search_result_button_clicked"]=click("Sempur",exact=False,attempts=2,kind="android.widget.Button")
     time.sleep(3);shot("05-destination")
     status["destination_panel"]=find("Hitung rute",kind="android.widget.Button") is not None
     if status["search_result_button_clicked"]:assert status["destination_panel"],"Search result did not open destination panel"
@@ -85,7 +85,7 @@ try:
             else:
                 # 540x1080, 240dpi layout: verified location in the walking navigation screenshot.
                 # This fallback records an attempt, not a successful AR assertion.
-                tap((270,876));status["ar_button_coordinate_attempt"]=True
+                tap((165,962));status["ar_button_coordinate_attempt"]=True
             pause_gps.clear()
             time.sleep(7);shot("08-ar")
             cam=sh("dumpsys","media.camera",check=False).decode(errors="replace")

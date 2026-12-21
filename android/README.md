@@ -1,4 +1,4 @@
-# GeoAR Android V1.2.0 beta 1
+# GeoAR Android V1.3.0 beta 1
 
 A separate Android prototype of the GeoAR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select GeoAR Android APK, open the successful
-run and download the GeoAR-Android-v1.2.0-beta1 artifact. Extract the ZIP, open
-GeoAR-v1.2.0-beta1.apk on the Android phone, and allow that specific file manager
+run and download the GeoAR-Android-v1.3.0-beta1 artifact. Extract the ZIP, open
+GeoAR-v1.3.0-beta1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -53,3 +53,7 @@ Tap targets are at least 48dp for main controls. UI spacing uses 8, 16 and 24dp;
 After selecting Jalan kaki, calculating a real route and starting navigation, select Buka kamera AR. Grant camera permission. Point the rear camera forward while stopped on a safe path. Approximate chevrons are projected from the route's polyline using the latest GPS fix, absolute rotation-vector sensor and local magnetic declination. The guide changes as the device turns and the matched route progress advances. The camera closes on return to map, backgrounding, or end of navigation. No photos or video are recorded or uploaded.
 
 This is sensor-based AR without ARCore world anchors, depth/occlusion, visual positioning, or obstacle detection. It is deliberately pedestrian-only; it cannot establish the exact sidewalk or road alignment. Poor GPS, bad heading, camera error, and off-route states suppress chevrons and instruct the user to return to the map. Do not use camera mode while operating a vehicle, crossing roads or in unsafe surroundings. Device and field testing are required. Mining designs are still reserved for v2.
+
+## V1.3 immersive pedestrian AR
+
+The camera HUD is compact, with a small compass, next maneuver, route progress and a small Peta control. Buttons have a reduced visible surface but retain minimum 48dp touch targets. The walking navigation footer places AR and stop actions side by side. AR projects a translucent ribbon, metric extruded chevrons and a waypoint ring / near-destination beacon from the actual public-road route polyline and device orientation. Haptic checkpoint feedback occurs only on confirmed matched route progression. System reduced-motion setting is respected. The projections remain estimates: no visual world anchors, detected sidewalk, depth/occlusion or obstacle detection. Do not infer a safe or precise running lane from the graphic. Switch to the map when accuracy is uncertain.

@@ -26,17 +26,23 @@ final class ArMath {
     static RouteGeometry.Point at(List<RouteGeometry.Point> path,double[] distance,double meters){
         if(path.isEmpty()||distance.length!=path.size())throw new IllegalArgumentException("Invalid path");
         if(meters<=0)return path.get(0);
-        for(int i=1;i<distance.length;i++){
-            if(meters<=distance[i]){
-                RouteGeometry.Point a=path.get(i-1),b=path.get(i);
-                double span=distance[i]-distance[i-1];
-                if(span<=0)return b;
-                double t=(meters-distance[i-1])/span;
-                return new RouteGeometry.Point(a.lat+(b.lat-a.lat)*t,
-                    wrap(a.lon+wrap(b.lon-a.lon)*t));
-            }
-        }
-        return path.get(path.size()-1);
+        if(meters>=distance[distance.length-1])return path.get(path.size()-1);
+        int lo=1,hi=distance.length-1;
+        while(lo<hi){int mid=(lo+hi)>>>1;if(distance[mid]<meters)lo=mid+1;else hi=mid;}
+        RouteGeometry.Point a=path.get(lo-1),b=path.get(lo);
+        double span=distance[lo]-distance[lo-1];
+        if(span<=0)return b;
+        double t=(meters-distance[lo-1])/span;
+        return new RouteGeometry.Point(a.lat+(b.lat-a.lat)*t,wrap(a.lon+wrap(b.lon-a.lon)*t));
+    }
+    /** East/north unit tangent of the route, smoothed across a small local interval. */
+    static double[] tangent(List<RouteGeometry.Point> path,double[] distance,double meters){
+        RouteGeometry.Point a=at(path,distance,meters-2),b=at(path,distance,meters+2);
+        double e=east(a,b),n=north(a,b),len=Math.hypot(e,n);
+        return len<.01?new double[]{0,1}:new double[]{e/len,n/len};
+    }
+    static double clampProgress(double matched,double total){
+        return !Double.isFinite(matched)||!Double.isFinite(total)||total<=0?0:Math.max(0,Math.min(1,matched/total));
     }
     // Android rotation matrix transforms device axes to magnetic east/north/up.
     // Convert true-north offset to magnetic coordinates, then use R transpose.

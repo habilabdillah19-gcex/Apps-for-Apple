@@ -21,6 +21,15 @@ public class ArMathChecks {
         RouteGeometry.Point half=ArMath.at(path,lengths,lengths[1]/2);
         check(Math.abs(half.lat+6.5895)<1e-8,"interpolation");
         check(Math.abs(ArMath.bearing(a,b))<1e-8,"bearing north");
+        double[] tangent=ArMath.tangent(path,lengths,lengths[1]/2);
+        check(Math.abs(tangent[0])<1e-8&&Math.abs(tangent[1]-1)<1e-8,"north-facing ribbon tangent");
+        RouteGeometry.Point c=new RouteGeometry.Point(-6.589,106.791);
+        List<RouteGeometry.Point> turning=Arrays.asList(a,b,c);
+        double[] turnLengths=RouteGeometry.cumulative(turning);
+        double[] corner=ArMath.tangent(turning,turnLengths,turnLengths[1]);
+        check(corner[0]>.4&&corner[1]>.4,"corner tangent");
+        check(Math.abs(ArMath.clampProgress(50,100)-.5)<1e-8,"trip progress");
+        check(ArMath.clampProgress(130,100)==1&&ArMath.clampProgress(-1,100)==0&&ArMath.clampProgress(3,0)==0,"bounded progress");
         check(ArMath.wrap(179-(-179))==-2,"heading wrap");
         System.out.println("AR projection checks passed");
     }
