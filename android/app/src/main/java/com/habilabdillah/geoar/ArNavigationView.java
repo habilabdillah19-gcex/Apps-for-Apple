@@ -290,7 +290,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path=new Path();
         Overlay(Context context){super(context);}
-        private boolean animate(){return Build.VERSION.SDK_INT>=26?android.animation.ValueAnimator.areAnimatorsEnabled():
+        private boolean motionEnabled(){return Build.VERSION.SDK_INT>=26?android.animation.ValueAnimator.areAnimatorsEnabled():
             android.provider.Settings.Global.getFloat(activity.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f;}
         private float[] point(RouteGeometry.Point from,RouteGeometry.Point centre,double e,double n,double z){
             ArMath.Projection a=ArMath.project(ArMath.east(from,centre)+e,ArMath.north(from,centre)+n,z,declination,rotation,hfov,vfov);
@@ -386,7 +386,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             if(!running||!blocker().isEmpty())return;
             RouteGeometry.Point from=positionPoint();
             double total=route.lengths[route.lengths.length-1],look=Math.max(10,position.getAccuracy()+4);
-            boolean anim=animate();double phase=anim?(SystemClock.uptimeMillis()%1900)/1900.0:0;
+            boolean anim=motionEnabled();double phase=anim?(SystemClock.uptimeMillis()%1900)/1900.0:0;
             canvas.save();
             canvas.clipRect(0,topHud.getBottom()+dp(4),getWidth(),bottomHud.getTop()-dp(4));
             boolean visible=ribbon(canvas,from,Math.min(total,progress+look),Math.min(total,progress+look+66));
