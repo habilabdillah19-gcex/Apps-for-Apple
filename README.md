@@ -21,6 +21,8 @@ Sources/GeoAR/
   LocationManager.swift
   ARSceneView.swift
   GeoCoordinateProjector.swift
+  GeoJSONImporter.swift
+  DXFImporter.swift
 .github/workflows/ios-build.yml
 ```
 
@@ -41,6 +43,8 @@ GitHub Actions performs an unsigned iOS Simulator build. It does not create an A
 - Requests foreground location permission and displays GPS coordinates and horizontal accuracy.
 - Reads device heading when available.
 - Includes a geographic-to-local coordinate conversion utility.
+- Adds an initial GeoJSON decoder for Point, MultiPoint, LineString, MultiLineString, Polygon, and MultiPolygon geometries.
+- Adds an initial ASCII DXF reader for LINE and LWPOLYLINE entities, including layer names and closed-polyline flags.
 - Displays a local demonstration marker in AR.
 
 ## Important accuracy notes
@@ -51,8 +55,13 @@ Accurate site overlays require a defined project coordinate reference system, a 
 
 ## Next development milestones
 
-1. Import GeoJSON point, line, and polygon features.
-2. Calibrate the geographic origin and heading against the AR world frame.
-3. Render routes, pit boundaries, and design strings as AR geometry.
-4. Add a map view and project/data selection.
-5. Validate positional error in the field.
+1. Add file-picker workflows and preview screens for GeoJSON and DXF imports.
+2. Support additional DXF entities, units, blocks, and coordinate reference metadata.
+3. Convert DWG to DXF before import, or evaluate a licensed DWG SDK for native DWG support.
+4. Calibrate the geographic origin and heading against the AR world frame.
+5. Render imported routes, pit boundaries, and design strings as AR geometry.
+6. Validate positional error in the field.
+
+## Import format limitations
+
+The first DXF reader is intentionally limited to text-based ASCII DXF entities LINE and LWPOLYLINE. It is not a complete AutoCAD DXF implementation and does not yet handle binary DXF, blocks, INSERT transforms, splines, meshes, or drawing-unit conversion. DWG files must be exported to DXF for this prototype. GeoJSON is parsed directly, but its coordinate reference system must be confirmed; standard GeoJSON commonly uses WGS 84 longitude/latitude coordinates.
