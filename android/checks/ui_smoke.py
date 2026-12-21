@@ -18,8 +18,9 @@ def nodes():
         (out/"latest.xml").write_bytes(raw)
         return list(ET.fromstring(raw).iter("node"))
     except Exception:return []
-def find(label,exact=True):
+def find(label,exact=True,kind=None):
     for n in nodes():
+        if kind and n.get("class")!=kind:continue
         a=n.get("text","");b=n.get("content-desc","")
         match=(label.casefold() in (a.casefold(),b.casefold())) if exact else label.casefold() in (a+" "+b).casefold()
         if match and n.get("enabled")=="true":
@@ -28,9 +29,9 @@ def find(label,exact=True):
                 x,y,X,Y=map(int,v);return ((x+X)//2,(y+Y)//2)
     return None
 def tap(p):sh("input","tap",str(p[0]),str(p[1]));time.sleep(.7)
-def click(label,exact=True,attempts=2):
+def click(label,exact=True,attempts=2,kind=None):
     for _ in range(attempts):
-        p=find(label,exact)
+        p=find(label,exact,kind)
         if p:tap(p);return True
         time.sleep(1)
     return False
@@ -60,14 +61,17 @@ try:
     sh("input","text","Kebun%sRaya%sBogor");time.sleep(1);shot("03-query")
     if not click("Cari",attempts=1):tap((366,95))
     time.sleep(15);shot("04-results")
-    status["search_result_selected"]=click("Kebun Raya Bogor",exact=False,attempts=2)
+    status["search_result_button_clicked"]=click("Kebun Raya Bogor",exact=False,attempts=2,kind="android.widget.Button")
     time.sleep(3);shot("05-destination")
-    status["route_action"]=click("Hitung rute",attempts=2)
+    status["destination_panel"]=find("Hitung rute",kind="android.widget.Button") is not None
+    if status["search_result_button_clicked"]:assert status["destination_panel"],"Search result did not open destination panel"
+    status["route_action"]=click("Hitung rute",attempts=2,kind="android.widget.Button")
     time.sleep(17);shot("06-route")
-    status["route_ready_tree"]=find("Mulai navigasi") is not None
+    status["route_ready_tree"]=find("Mulai navigasi",kind="android.widget.Button") is not None
     if status["route_ready_tree"]:
-        status["navigation_clicked"]=click("Mulai navigasi",attempts=1);time.sleep(4);shot("07-navigation")
-        status["navigation_panel"]=find("Akhiri navigasi") is not None
+        status["navigation_clicked"]=click("Mulai navigasi",attempts=1,kind="android.widget.Button");time.sleep(4);shot("07-navigation")
+        status["navigation_panel"]=find("Akhiri navigasi",kind="android.widget.Button") is not None
+        assert status["navigation_panel"],"Route preview did not open navigation panel"
         if status["navigation_panel"]:click("Akhiri navigasi",attempts=1)
         if click("Simpan",attempts=1):time.sleep(1);shot("08-save")
 except Exception as e:
