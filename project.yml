@@ -1,0 +1,23 @@
+name: GeoAR
+options:
+  bundleIdPrefix: com.habilabdillah
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  GeoAR:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/GeoAR
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.habilabdillah.GeoAR
+        PRODUCT_NAME: GeoAR
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: GeoAR
+        INFOPLIST_KEY_NSCameraUsageDescription: "Kamera digunakan untuk menampilkan objek augmented reality di lingkungan nyata."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Lokasi digunakan untuk menempatkan data geospasial pada posisi pengguna."
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
