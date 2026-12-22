@@ -1,108 +1,94 @@
-"""Real emulator UI observations, with synthetic location near Bogor station.
-Live public-service routing is best effort and recorded separately from app launch.
+"""Deterministic UI checks with explicitly synthetic location and saved GeoJSON.
+No dependence on public routing/geocoding services for core smoke assertions.
+Android emulator uses Galaxy S26 display proportions, not Samsung firmware/hardware.
 """
-import json,re,subprocess,sys,time,threading,xml.etree.ElementTree as ET
+import json,re,subprocess,sys,time,xml.etree.ElementTree as ET,xml.sax.saxutils as sax
 from pathlib import Path
 apk=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
-def adb(*args,check=True,timeout=35):
-    p=subprocess.run(["adb",*args],capture_output=True,timeout=timeout)
+pkg="com.habilabdillah.geoar"
+def adb(*args,check=True,timeout=25,input=None):
+    p=subprocess.run(["adb",*args],input=input,capture_output=True,timeout=timeout)
     if check and p.returncode:raise RuntimeError(p.stderr.decode(errors="replace"))
     return p.stdout
-def sh(*args,check=True,timeout=35): return adb("shell",*args,check=check,timeout=timeout)
-def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=20))
+def sh(*args,check=True,timeout=25):return adb("shell",*args,check=check,timeout=timeout)
+def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=15))
+def gps():
+    adb("emu","geo","fix","106.7903","-6.5950",check=False,timeout=5)
+    time.sleep(.5)
 def nodes():
     try:
-        sh("rm","-f","/sdcard/geoar-ui.xml",check=False)
-        sh("uiautomator","dump","--compressed","/sdcard/geoar-ui.xml",check=False,timeout=13)
-        raw=adb("exec-out","cat","/sdcard/geoar-ui.xml",check=False)
+        sh("uiautomator","dump","--compressed","/sdcard/mapar-ui.xml",timeout=9)
+        raw=adb("exec-out","cat","/sdcard/mapar-ui.xml",timeout=5)
         (out/"latest.xml").write_bytes(raw)
         return list(ET.fromstring(raw).iter("node"))
     except Exception:return []
-def find(label,exact=True,kind=None):
+def find(label,exact=True):
     for n in nodes():
-        if kind and n.get("class")!=kind:continue
-        a=n.get("text","");b=n.get("content-desc","")
-        match=(label.casefold() in (a.casefold(),b.casefold())) if exact else label.casefold() in (a+" "+b).casefold()
-        if match and n.get("enabled")=="true":
+        text=n.get("text","");desc=n.get("content-desc","")
+        if (label.casefold() in (text.casefold(),desc.casefold()) if exact else label.casefold() in (text+" "+desc).casefold()) and n.get("enabled")=="true":
             v=re.findall(r"\d+",n.get("bounds",""))
             if len(v)==4:
-                x,y,X,Y=map(int,v);return ((x+X)//2,(y+Y)//2)
+                x,y,X,Y=map(int,v)
+                if X>x and Y>y:return ((x+X)//2,(y+Y)//2)
     return None
-def tap(p):sh("input","tap",str(p[0]),str(p[1]));time.sleep(.7)
-def click(label,exact=True,attempts=2,kind=None):
-    for _ in range(attempts):
-        p=find(label,exact,kind)
-        if p:tap(p);return True
-        time.sleep(1)
-    return False
-def gps(stop):
-    while not stop.is_set():
-        try:
-            if not pause_gps.is_set():adb("emu","geo","fix","106.7903","-6.5950",timeout=6,check=False)
-        except Exception:pass
-        stop.wait(2)
+def click(label,exact=True,required=True):
+    p=find(label,exact) or find(label,exact)
+    if not p:
+        if required:raise AssertionError("Missing control: "+label)
+        return False
+    sh("input","tap",str(p[0]),str(p[1]));time.sleep(.8);return True
+def resumed():
+    raw=sh("dumpsys","activity","activities").decode(errors="replace")
+    return any(pkg in line for line in raw.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
+def require(name,test):
+    status[name]=bool(test)
+    print(name,status[name],flush=True)
+    assert test,name
 status={}
-# Once navigating, camera animations and recurring GPS fixes can prevent UIAutomator from becoming idle.
-# Screenshots and camera service logs are independent evidence; pause updates for hierarchy reads.
-pause_gps=threading.Event()
-adb("wait-for-device");sh("wm","size","540x1080");sh("wm","density","240")
+adb("wait-for-device")
+sh("wm","size","540x1170");sh("wm","density","234")
+for setting in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):sh("settings","put","global",setting,"0")
 sh("settings","put","global","hide_error_dialogs","1",check=False)
 sh("settings","put","secure","location_mode","3",check=False)
 sh("input","keyevent","82",check=False)
 adb("install","-g","-r",str(apk),timeout=120)
-stop=threading.Event();threading.Thread(target=gps,args=(stop,),daemon=True).start()
+# Seed only a test fixture through run-as on the debug emulator. No test privilege in production source.
+# Synthetic walking path with the first point at the emulator location, not represented as verified routing.
+coords=[[106.7903,-6.5950],[106.7904,-6.5947],[106.7910,-6.5943],[106.7922,-6.5941],[106.7935,-6.5940],[106.7948,-6.5937],[106.7975,-6.5930]]
+route={"type":"Feature","properties":{"name":"Lapangan Sempur · rute uji","mapar":1,"destination":{"name":"Lapangan Sempur · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.92,"seconds":740,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":800}]},"geometry":{"type":"LineString","coordinates":coords}}
+xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
+tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
+adb("push",str(tmp),"/data/local/tmp/mapar-fixture.xml");sh("chmod","644","/data/local/tmp/mapar-fixture.xml")
+sh("run-as",pkg,"mkdir","-p","shared_prefs")
+sh("run-as",pkg,"cp","/data/local/tmp/mapar-fixture.xml","shared_prefs/geoar.xml")
+gps()
 try:
-    sh("am","start","-n","com.habilabdillah.geoar/.MainActivity");time.sleep(14);shot("01-home")
-    activities=sh("dumpsys","activity","activities").decode(errors="replace")
-    status["app_resumed"]=any("com.habilabdillah.geoar" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
-    assert status["app_resumed"],"Map.AR activity was not resumed"
-    status["home_tree_visible"]=find("Mau ke mana?") is not None
-    if click("Pengaturan",attempts=1):
-        time.sleep(1.5);shot("02-settings");status["settings_open"]=find("Pengaturan Map.AR") is not None
-        sh("input","keyevent","4");time.sleep(1)
-    # Press-and-hold map and search controls are separate from route-panel actions.
-    if not click("Cari tempat atau alamat",attempts=1):tap((160,96))
-    sh("input","text","Lapangan%sSempur%sBogor");time.sleep(1);shot("03-query")
-    if not click("Cari",attempts=1):tap((366,95))
-    time.sleep(15);shot("04-results")
-    status["search_result_button_clicked"]=click("Sempur",exact=False,attempts=2,kind="android.widget.Button")
-    time.sleep(3);shot("05-destination")
-    status["destination_panel"]=find("Hitung rute",kind="android.widget.Button") is not None
-    if status["search_result_button_clicked"]:assert status["destination_panel"],"Search result did not open destination panel"
-    status["walking_selected"]=click("Jalan kaki",attempts=2,kind="android.widget.Button")
-    time.sleep(1)
-    status["route_action"]=click("Hitung rute",attempts=2,kind="android.widget.Button")
-    time.sleep(17);shot("06-route")
-    status["route_ready_tree"]=find("Mulai navigasi",kind="android.widget.Button") is not None
-    if status["route_ready_tree"]:
-        status["navigation_clicked"]=click("Mulai navigasi",attempts=1,kind="android.widget.Button");time.sleep(4);shot("07-navigation")
-        pause_gps.set();time.sleep(1.8)
-        status["navigation_panel"]=find("Akhiri navigasi",kind="android.widget.Button") is not None
-        if status["navigation_clicked"] and status["walking_selected"]:
-            p=find("Buka kamera AR",kind="android.widget.Button")
-            if p:
-                tap(p);status["ar_button_clicked"]=True
-            else:
-                # 540x1080, 240dpi layout: verified location in the walking navigation screenshot.
-                # This fallback records an attempt, not a successful AR assertion.
-                tap((165,962));status["ar_button_coordinate_attempt"]=True
-            pause_gps.clear()
-            time.sleep(7);shot("08-ar")
-            cam=sh("dumpsys","media.camera",check=False).decode(errors="replace")
-            (out/"camera-service.txt").write_text(cam)
-            status["camera_package_seen"]="com.habilabdillah.geoar" in cam
-            status["ar_open"]=find("Kembali ke peta",kind="android.widget.Button") is not None
-            if status["ar_open"]:status["ar_back"]=click("Kembali ke peta",attempts=1,kind="android.widget.Button")
-            else:sh("input","keyevent","4");status["ar_back_key_attempt"]=True
-            time.sleep(2);shot("09-back-map")
-            activities=sh("dumpsys","activity","activities").decode(errors="replace")
-            status["app_resumed_after_ar"]=any("com.habilabdillah.geoar" in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
-            assert status["app_resumed_after_ar"],"App not resumed after AR interaction"
-            click("Akhiri navigasi",attempts=1)
-        if click("Simpan",attempts=1):time.sleep(1);shot("10-save")
+    sh("am","start","-n",pkg+"/.MainActivity");time.sleep(7);gps();shot("01-home-light")
+    require("launch",resumed())
+    require("home_light",find("Mau ke mana?") is not None)
+    click("Pengaturan");shot("02-settings-light")
+    require("theme_controls",find("Gelap") is not None)
+    click("Gelap");time.sleep(5);gps();shot("03-home-dark")
+    require("dark_theme_recreation",resumed())
+    pref=sh("run-as",pkg,"cat","shared_prefs/geoar.xml").decode("utf-8")
+    require("dark_theme_persisted",">dark</string>" in pref)
+    click("Pengaturan");shot("04-settings-dark");click("Kembali")
+    click("Rute & perjalanan");shot("05-route-library")
+    click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
+    require("route_loaded",find("Mulai navigasi") is not None)
+    click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
+    # UI tree may be non-idle during camera/map navigation; motion disabled above and GPS injected only once.
+    require("navigation_active",find("Akhiri navigasi") is not None)
+    click("Buka kamera AR");time.sleep(5);shot("08-ar")
+    require("ar_entry",find("Kembali ke peta") is not None)
+    (out/"camera-service.txt").write_bytes(sh("dumpsys","media.camera",check=False))
+    click("Kembali ke peta");time.sleep(1);shot("09-back-map")
+    require("return_to_map",resumed())
+    click("Akhiri navigasi",required=False)
+    status["fixture_only"]=True
 except Exception as e:
-    status["exception"]=str(e);raise
+    status["error"]=str(e);shot("99-failure");raise
 finally:
-    stop.set();(out/"status.json").write_text(json.dumps(status,indent=2))
-    (out/"logcat.txt").write_bytes(adb("logcat","-d","-t","400",check=False))
+    (out/"status.json").write_text(json.dumps(status,indent=2))
+    (out/"logcat.txt").write_bytes(adb("logcat","-d","-t","350",check=False))
     print(status,flush=True)

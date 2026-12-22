@@ -59,10 +59,10 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         addView(scene==null?camera:scene,new LayoutParams(-1,-1));
         // Full-width edge fades preserve legibility. No rounded explanatory panels or compass widget.
         View upperFade=new View(host);
-        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xBA071715,0x00071715}));
+        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xD0071715,0x00071715}));
         addView(upperFade,new LayoutParams(-1,dp(134),Gravity.TOP));
         View lowerFade=new View(host);
-        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xD0081817,0x00081817}));
+        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xDB081817,0x00081817}));
         addView(lowerFade,new LayoutParams(-1,dp(112),Gravity.BOTTOM));
         overlay=new Overlay(host);overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(overlay,new LayoutParams(-1,-1));
@@ -100,7 +100,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(activity);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);t.setShadowLayer(dp(2.5f),0,dp(1),0xE5000000);return t;}
+    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);t.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);return t;}
     private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     void start(){
         if(running)return;running=true;
@@ -321,7 +321,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 c.drawLine(x,y+dp(5),x,y+dp(12),p);
                 p.setStrokeWidth(dp(1));p.setColor(0xD9CCFBEF);c.drawLine(x,y+dp(5),x,y+dp(12),p);
                 p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);
+                p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
                 c.drawText(names[i],x,y,p);p.clearShadowLayer();
             }
         }
@@ -333,7 +333,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                     float x=marker.x*getWidth(),y=marker.y*getHeight();
                     if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
                     p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                    p.setTextSize(dp(marker.name.length()==1?17:13));p.setColor(WHITE);p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);
+                    p.setTextSize(dp(marker.name.length()==1?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
                     canvas.drawText(marker.name,x,y,p);p.clearShadowLayer();
                 }
                 postInvalidateDelayed(33);return;
@@ -365,7 +365,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             path.reset();path.moveTo(0,-dp(13));path.lineTo(dp(10),dp(7));path.lineTo(0,dp(2));path.lineTo(-dp(10),dp(7));path.close();
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(4));p.setColor(0xBB0A2823);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawPath(path,p);c.restore();
             p.setColor(WHITE);p.setTextAlign(Paint.Align.CENTER);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));
-            p.setShadowLayer(dp(2.5f),0,dp(1),0xEE000000);c.drawText(Math.abs(angle)<18?"Lihat depan":left?"Putar kiri":"Putar kanan",x,y+dp(30),p);p.clearShadowLayer();
+            p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);c.drawText(Math.abs(angle)<18?"Lihat depan":left?"Putar kiri":"Putar kanan",x,y+dp(30),p);p.clearShadowLayer();
         }
     }
 }

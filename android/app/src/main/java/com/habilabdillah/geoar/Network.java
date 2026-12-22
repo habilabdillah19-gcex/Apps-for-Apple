@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Network {
-    static final String AGENT = "Map.AR-Android/1.3.1-beta1 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
+    static final String AGENT = "Map.AR-Android/1.8.0-rc1 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
     static final String DEFAULT_SEARCH = "https://nominatim.openstreetmap.org/search";
     static final String DEFAULT_ROUTE = "https://valhalla1.openstreetmap.de/route";
     static final class Place {
@@ -26,9 +26,14 @@ final class Network {
         final List<RouteGeometry.Point> points;
         final List<Step> steps;
         final double[] lengths;
-        final double km,seconds;
+        final double km,seconds;final boolean imported;
         Route(List<RouteGeometry.Point> points,List<Step> steps,double km,double seconds) {
-            this.points=points;this.steps=steps;this.km=km;this.seconds=seconds;this.lengths=RouteGeometry.cumulative(points);
+            this(points,steps,km,seconds,false);
+        }
+        Route(List<RouteGeometry.Point> points,List<Step> steps,double km,double seconds,boolean imported) {
+            if(points.size()<2||points.size()>50000||steps.isEmpty()||!Double.isFinite(km)||km<=0||!Double.isFinite(seconds)||seconds<=0)throw new IllegalArgumentException("Invalid route");
+            this.points=Collections.unmodifiableList(new ArrayList<>(points));this.steps=Collections.unmodifiableList(new ArrayList<>(steps));this.km=km;this.seconds=seconds;
+            this.lengths=RouteGeometry.cumulative(points);this.imported=imported;
         }
     }
     private static long lastGeocode;
@@ -53,13 +58,21 @@ final class Network {
         cache.put(key,places);
         return places;
     }
-    static Route route(String endpoint,RouteGeometry.Point from,RouteGeometry.Point to,boolean walking) throws Exception {
+    static List<Route> alternatives(String endpoint,RouteGeometry.Point from,RouteGeometry.Point to,boolean walking,boolean alternate) throws Exception {
         JSONObject query=new JSONObject().put("locations",new JSONArray()
                 .put(new JSONObject().put("lat",from.lat).put("lon",from.lon))
                 .put(new JSONObject().put("lat",to.lat).put("lon",to.lon)))
-                .put("costing",walking?"pedestrian":"auto").put("units","kilometers").put("language","id-ID");
-        JSONObject trip=new JSONObject(request(Uri.parse(endpoint).buildUpon()
-                .appendQueryParameter("json",query.toString()).build().toString())).getJSONObject("trip");
+                .put("costing",walking?"pedestrian":"auto").put("units","kilometers").put("language","id-ID").put("alternates",alternate?2:0);
+        JSONObject response=new JSONObject(request(Uri.parse(endpoint).buildUpon()
+                .appendQueryParameter("json",query.toString()).build().toString()));
+        List<Route> routes=new ArrayList<>();routes.add(parseTrip(response.getJSONObject("trip")));
+        JSONArray alternatives=response.optJSONArray("alternates");
+        if(alternatives!=null)for(int i=0;i<Math.min(2,alternatives.length());i++){
+            try{JSONObject a=alternatives.getJSONObject(i);routes.add(parseTrip(a.optJSONObject("trip")==null?a:a.getJSONObject("trip")));}catch(Exception ignored){}
+        }
+        return routes;
+    }
+    private static Route parseTrip(JSONObject trip) throws Exception {
         JSONObject leg=trip.getJSONArray("legs").getJSONObject(0);
         List<RouteGeometry.Point> points=RouteGeometry.decode(leg.getString("shape"));
         List<Step> steps=new ArrayList<>();

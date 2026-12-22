@@ -54,7 +54,7 @@ final class RouteGeometry {
         Match(double meters, double offRoute) { this.meters=meters; this.offRoute=offRoute; }
     }
     static Match match(List<Point> path, double[] lengths, Point p, double previous, double advanceLimit) {
-        double best = Double.POSITIVE_INFINITY, at = previous;
+        double best = Double.POSITIVE_INFINITY, bestScore=Double.POSITIVE_INFINITY, at = previous;
         for (int i=0;i+1<path.size();i++) {
             if (lengths[i+1] < previous-70 || lengths[i] > previous+advanceLimit) continue;
             Point a=path.get(i), b=path.get(i+1);
@@ -65,7 +65,9 @@ final class RouteGeometry {
             double away=Math.hypot(px-t*x,py-t*y);
             double meters=lengths[i]+t*(lengths[i+1]-lengths[i]);
             if (meters > previous+advanceLimit || meters < previous-70) continue;
-            if (away < best) { best=away; at=meters; }
+            // When geometries overlap, favor continuity instead of jumping to a later branch.
+            double score=away+Math.max(0,meters-previous)*.018+Math.max(0,previous-meters)*.03;
+            if (score < bestScore) { bestScore=score;best=away; at=meters; }
         }
         return new Match(Math.max(previous, at),best);
     }

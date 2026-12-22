@@ -29,26 +29,33 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         }
         boolean valid(){
             return route!=null&&route.lengths.length>1&&fix!=null&&fix.hasAccuracy()&&fix.getAccuracy()>=0&&fix.getAccuracy()<=15
-                &&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L
+                &&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()>=0&&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L
                 &&Double.isFinite(heading)&&Double.isFinite(progress)&&Double.isFinite(away)&&reliable&&!unsafe
                 &&away<=Math.max(15,fix.getAccuracy()*1.3);
         }
     }
     private final Activity host;
     private final Session session;
+    private final DepthOcclusion depth;
+    private final boolean geospatialEnabled;
+    private boolean geoAligned=false;
+    private double geoAccuracy=Double.NaN;
     private final Runnable failure;
     private volatile boolean started=false,closed=false,failed=false,locked=false;
     private volatile String status="Menyiapkan ARCore…";
     private volatile Marker[] markers=EMPTY;
     private volatile Input input;
     private int width,height,texture,bgProgram,meshProgram,displayRotation=-1;
+    private boolean textureBound=false;
     private Anchor anchor;
     private Plane plane;
     private Network.Route alignedRoute;
     private RouteGeometry.Point reference;
     private ArCoreAlignment alignment;
     private double anchorProgress;
-    private long lastAnchorAttempt=0;
+    private long lastAnchorAttempt=0,lastSlopeAttempt=0;
+    private final Map<Long,Anchor> surfaceAnchors=new HashMap<>();
+    private final float[] surfaceModel=new float[16],surfaceMvp=new float[16];
     private final FloatBuffer quad=buffer(-1,-1,1,-1,-1,1,1,1),uv=buffer(0,0,0,0,0,0,0,0);
     private final FloatBuffer vertices=buffer(new float[36]);
     private final float[] view=new float[16],projection=new float[16],vp=new float[16],model=new float[16],mvp=new float[16];
@@ -56,6 +63,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private static final int[] TRIANGLES={0,1,2,0,2,3,0,3,4,0,4,5};
     ArCoreScene(Activity host,Session session,Runnable failure){
         super(host);this.host=host;this.session=session;this.failure=failure;
+        Config config=session.getConfig();depth=new DepthOcclusion(config.getDepthMode()==Config.DepthMode.AUTOMATIC);
+        geospatialEnabled=config.getGeospatialMode()==Config.GeospatialMode.ENABLED;
         setContentDescription("Kamera ARCore dan bidang tanah");
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8,8,8,8,16,0);
@@ -84,7 +93,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     }
     private void clearAnchor(){
         if(anchor!=null)anchor.detach();
-        anchor=null;plane=null;alignment=null;reference=null;alignedRoute=null;locked=false;markers=EMPTY;
+        for(Anchor a:surfaceAnchors.values())a.detach();surfaceAnchors.clear();
+        anchor=null;plane=null;alignment=null;reference=null;alignedRoute=null;geoAligned=false;geoAccuracy=Double.NaN;locked=false;markers=EMPTY;
     }
     private static FloatBuffer buffer(float... a){
         FloatBuffer b=ByteBuffer.allocateDirect(a.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -113,9 +123,10 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
             bgProgram=program("attribute vec2 aPosition;attribute vec2 aUv;varying vec2 vUv;void main(){vUv=aUv;gl_Position=vec4(aPosition,.99,1.);}",
                 "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES uCamera;varying vec2 vUv;void main(){gl_FragColor=texture2D(uCamera,vUv);}");
-            meshProgram=program("uniform mat4 uMvp;attribute vec3 aPosition;void main(){gl_Position=uMvp*vec4(aPosition,1.);}",
-                "precision mediump float;uniform vec4 uColor;void main(){gl_FragColor=uColor;}");
-            if(!closed)session.setCameraTextureName(texture);
+            meshProgram=program("uniform mat4 uMvp;attribute vec3 aPosition;varying float vDepth;void main(){gl_Position=uMvp*vec4(aPosition,1.);vDepth=gl_Position.w;}",
+                "precision highp float;uniform vec4 uColor;"+DepthOcclusion.UNIFORMS+"void main(){"+DepthOcclusion.TEST+"gl_FragColor=uColor;}");
+            depth.create();
+            textureBound=false;
             displayRotation=-1;
         }catch(RuntimeException|LinkageError e){fail();}
     }
@@ -137,7 +148,16 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);
         GLES20.glDisableVertexAttribArray(pos);GLES20.glDisableVertexAttribArray(tex);GLES20.glDepthMask(true);
     }
-    private void acquire(Frame frame,Camera camera,Input in){
+    private GeospatialPose bestGeo(){
+        if(!geospatialEnabled)return null;
+        try{
+            Earth earth=session.getEarth();
+            if(earth==null||earth.getEarthState()!=Earth.EarthState.ENABLED||earth.getTrackingState()!=TrackingState.TRACKING)return null;
+            GeospatialPose pose=earth.getCameraGeospatialPose();
+            return GeoAlignment.usable(pose.getHorizontalAccuracy(),pose.getOrientationYawAccuracy())&&Double.isFinite(GeoAlignment.heading(pose.getEastUpSouthQuaternion()))?pose:null;
+        }catch(Exception ignored){return null;}
+    }
+    private void acquire(Frame frame,Camera camera,Input in,GeospatialPose geo){
         if(SystemClock.uptimeMillis()-lastAnchorAttempt<400)return;
         lastAnchorAttempt=SystemClock.uptimeMillis();
         for(float y:new float[]{.70f,.80f,.88f}){
@@ -150,10 +170,12 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
                 Anchor candidate=hit.createAnchor();
                 Pose relative=candidate.getPose().inverse().compose(camera.getPose());
                 float[] forward=relative.getTransformedAxis(2,-1f);
-                ArCoreAlignment basis=ArCoreAlignment.fromHeading(forward[0],forward[2],in.heading,relative.tx(),relative.tz());
+                double heading=geo==null?in.heading:GeoAlignment.heading(geo.getEastUpSouthQuaternion());
+                ArCoreAlignment basis=ArCoreAlignment.fromHeading(forward[0],forward[2],heading,relative.tx(),relative.tz());
                 if(basis==null){candidate.detach();continue;}
                 anchor=candidate;plane=p;alignment=basis;alignedRoute=in.route;anchorProgress=in.progress;
-                reference=new RouteGeometry.Point(in.fix.getLatitude(),in.fix.getLongitude());
+                reference=geo==null?new RouteGeometry.Point(in.fix.getLatitude(),in.fix.getLongitude()):new RouteGeometry.Point(geo.getLatitude(),geo.getLongitude());
+                geoAligned=geo!=null;geoAccuracy=geo==null?Double.NaN:geo.getHorizontalAccuracy();
                 return;
             }
         }
@@ -169,20 +191,64 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         GLES20.glDrawArrays(outline?GLES20.GL_LINE_LOOP:GLES20.GL_TRIANGLES,0,outline?points.length:TRIANGLES.length);
         GLES20.glDisableVertexAttribArray(pos);
     }
-    private boolean arrow(Input in,double at,Pose anchorPose,boolean bright){
+    private boolean arrow(Frame frame,Camera camera,Input in,double at,Pose anchorPose,boolean bright,boolean hasDepth){
         RouteGeometry.Point point=ArMath.at(in.route.points,in.route.lengths,at);
         double e=ArMath.east(reference,point),n=ArMath.north(reference,point);
         double[] tangent=ArMath.tangent(in.route.points,in.route.lengths,at);
-        float[][] points=new float[SHAPE.length][];
+        float[][] points=new float[SHAPE.length][];boolean inside=true;
         for(int i=0;i<points.length;i++){
             double side=SHAPE[i][0],forward=SHAPE[i][1];
             points[i]=alignment.point(e+tangent[0]*forward+tangent[1]*side,n+tangent[1]*forward-tangent[0]*side,.025f);
             // Do not draw outside the detected ground polygon or far from the anchor.
-            if(!ArCoreAlignment.withinAnchor(points[i])||!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(points[i][0],0,points[i][2]))))return false;
+            if(!ArCoreAlignment.withinAnchor(points[i]))return false;
+            if(!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(points[i][0],0,points[i][2]))))inside=false;
         }
+        if(!inside)return hasDepth&&surfaceArrow(frame,camera,at,anchorPose,e,n,tangent,bright);
+        paintArrow(points,bright);return true;
+    }
+    private void paintArrow(float[][] points,boolean bright){
         mesh(points,false,.07f,.38f,.33f,1,0);
-        mesh(points,false,.25f,bright?.88f:.72f,bright?.77f:.66f,1,.025f);
+        float pulse=bright?(float)(.78+.09*Math.sin(SystemClock.uptimeMillis()/520.0)):.72f;
+        mesh(points,false,.25f,pulse,pulse*.89f,1,.025f);
         mesh(points,true,.78f,1f,.95f,1,.027f);
+    }
+    /** Extend only to independently observed nearby upward surfaces, not an infinite flat plane. */
+    private boolean surfaceArrow(Frame frame,Camera camera,double at,Pose base,double e,double n,double[] tangent,boolean bright){
+        long key=Math.round(at*100);
+        Anchor extra=surfaceAnchors.get(key);
+        if(extra!=null&&extra.getTrackingState()==TrackingState.STOPPED){extra.detach();surfaceAnchors.remove(key);extra=null;}
+        float[] center=alignment.point(e,n,0);
+        float[] expected=base.transformPoint(center);
+        if(extra==null){
+            if(surfaceAnchors.size()>=4||SystemClock.uptimeMillis()-lastSlopeAttempt<200)return false;
+            float[] clip=new float[4];Matrix.multiplyMV(clip,0,mvp,0,new float[]{center[0],0,center[2],1},0);
+            if(clip[3]<1)return false;
+            float sx=(clip[0]/clip[3]+1)*width/2,sy=(1-clip[1]/clip[3])*height/2;
+            if(sx<10||sx>width-10||sy<height*.40||sy>height-10)return false;
+            lastSlopeAttempt=SystemClock.uptimeMillis();
+            for(HitResult hit:frame.hitTest(sx,sy)){
+                Trackable t=hit.getTrackable();Pose hp=hit.getHitPose();
+                boolean surface=t instanceof Plane&&((Plane)t).getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&((Plane)t).isPoseInPolygon(hp)
+                    ||t instanceof Point&&((Point)t).getOrientationMode()==Point.OrientationMode.ESTIMATED_SURFACE_NORMAL;
+                if(!surface||t.getTrackingState()!=TrackingState.TRACKING)continue;
+                float[] up=hp.getTransformedAxis(1,1);
+                float heightDiff=camera.getPose().ty()-hp.ty();
+                if(up[1]<.85f||heightDiff<.45f||heightDiff>2.4f||Math.hypot(hp.tx()-expected[0],hp.tz()-expected[2])>.45||Math.abs(hp.ty()-expected[1])>.75)continue;
+                extra=hit.createAnchor();surfaceAnchors.put(key,extra);break;
+            }
+        }
+        if(extra==null||extra.getTrackingState()!=TrackingState.TRACKING)return false;
+        Pose p=extra.getPose();
+        if(Math.hypot(p.tx()-expected[0],p.tz()-expected[2])>.65||Math.abs(p.ty()-expected[1])>1)return false;
+        float[] world=base.rotateVector(new float[]{(float)(alignment.ex*tangent[0]+alignment.nx*tangent[1]),0,(float)(alignment.ez*tangent[0]+alignment.nz*tangent[1])});
+        float[] local=p.inverse().rotateVector(world);double len=Math.hypot(local[0],local[2]);if(len<.3)return false;
+        float fx=(float)(local[0]/len),fz=(float)(local[2]/len);
+        float[][] mesh=new float[SHAPE.length][];
+        for(int i=0;i<mesh.length;i++)mesh[i]=new float[]{(float)(SHAPE[i][1]*fx-SHAPE[i][0]*fz),.035f,(float)(SHAPE[i][1]*fz+SHAPE[i][0]*fx)};
+        p.toMatrix(surfaceModel,0);Matrix.multiplyMM(surfaceMvp,0,vp,0,surfaceModel,0);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,surfaceMvp,0);
+        paintArrow(mesh,bright);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,mvp,0);
         return true;
     }
     private void cardinals(Pose relative){
@@ -205,19 +271,24 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         try{
             int rotation=host.getWindowManager().getDefaultDisplay().getRotation();
             if(rotation!=displayRotation){session.setDisplayGeometry(rotation,width,height);displayRotation=rotation;}
+            if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
             Frame frame=session.update();background(frame);Camera camera=frame.getCamera();
             locked=false;markers=EMPTY;
-            if(camera.getTrackingState()!=TrackingState.TRACKING){status="ARCore · gerakkan perlahan";return;}
+            if(camera.getTrackingState()!=TrackingState.TRACKING){
+                status="ARCore · gerakkan perlahan";return;
+            }
+            boolean hasDepth=depth.update(frame);
+            GeospatialPose geo=bestGeo();
             Input in=input;
             if(in==null||!in.valid()){status="ARCore · GPS/kompas belum stabil";return;}
             if(anchor!=null){
                 Plane merged=plane.getSubsumedBy();if(merged!=null)plane=merged;
                 Pose relative=anchor.getPose().inverse().compose(camera.getPose());
                 if(anchor.getTrackingState()==TrackingState.STOPPED||plane.getTrackingState()==TrackingState.STOPPED||
-                    alignedRoute!=in.route||Math.hypot(relative.tx()-alignment.originX,relative.tz()-alignment.originZ)>5||
+                    alignedRoute!=in.route||geoAligned&&geo==null||!geoAligned&&geo!=null||Math.hypot(relative.tx()-alignment.originX,relative.tz()-alignment.originZ)>5||
                     Math.abs(in.progress-anchorProgress)>8)clearAnchor();
             }
-            if(anchor==null)acquire(frame,camera,in);
+            if(anchor==null)acquire(frame,camera,in,geo);
             if(anchor==null){status="ARCore · arahkan kamera ke tanah";return;}
             if(anchor.getTrackingState()!=TrackingState.TRACKING||plane.getTrackingState()!=TrackingState.TRACKING){status="ARCore · melacak kembali bidang";return;}
             Pose anchorPose=anchor.getPose(),relative=anchorPose.inverse().compose(camera.getPose());
@@ -225,13 +296,15 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             anchorPose.toMatrix(model,0);Matrix.multiplyMM(mvp,0,vp,0,model,0);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glUseProgram(meshProgram);
-            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,mvp,0);
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,mvp,0);depth.bind(meshProgram,width,height);
             int count=0;double total=in.route.lengths[in.route.lengths.length-1];
             // Fixed route-distance intervals avoid sliding geometry when GPS updates.
             double first=Math.ceil((in.progress+2)/2.5)*2.5;
-            for(double at=first;at<=Math.min(total,in.progress+14);at+=2.5)if(arrow(in,at,anchorPose,count==0))count++;
+            Iterator<Map.Entry<Long,Anchor>> iter=surfaceAnchors.entrySet().iterator();
+            while(iter.hasNext()){Map.Entry<Long,Anchor> entry=iter.next();if(entry.getKey()/100.0<first-1){entry.getValue().detach();iter.remove();}}
+            for(double at=first;at<=Math.min(total,in.progress+14);at+=2.5)if(arrow(frame,camera,in,at,anchorPose,count==0,hasDepth))count++;
             cardinals(relative);locked=count>0;
-            status=count>0?"ARCore · bidang terlacak · GPS ±"+Math.round(in.fix.getAccuracy())+" m":"ARCore · rute di luar bidang";
+            status=count>0?(geoAligned?"Geo AR ±"+Math.round(geoAccuracy)+" m":"ARCore · GPS ±"+Math.round(in.fix.getAccuracy())+" m")+(hasDepth?" · Depth":""):"ARCore · rute di luar bidang";
         }catch(Exception|LinkageError e){fail();}
     }
 }
