@@ -12,7 +12,7 @@ final class DepthOcclusion {
     static final String UNIFORMS="uniform sampler2D uDepth;uniform float uDepthReady;uniform vec2 uViewport;uniform vec2 uD0;uniform vec2 uDx;uniform vec2 uDy;varying float vDepth;";
     static final String TEST="if(uDepthReady>.5){vec2 p=gl_FragCoord.xy/uViewport;vec2 uv=uD0+uDx*p.x+uDy*p.y;if(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.)))){vec4 d=texture2D(uDepth,uv);float real=(d.r*255.+d.a*65280.)*.001;if(real>.15&&real+.20<vDepth)discard;}}";
     private final boolean supported;
-    private int texture;
+    private int texture,textureWidth,textureHeight;
     private boolean ready;
     private ByteBuffer packed;
     private final FloatBuffer ndc=make(-1,-1,1,-1,-1,1),uv=make(0,0,0,0,0,0);
@@ -21,7 +21,7 @@ final class DepthOcclusion {
         FloatBuffer b=ByteBuffer.allocateDirect(values.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();b.put(values).position(0);return b;
     }
     void create(){
-        int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);texture=ids[0];
+        int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);texture=ids[0];textureWidth=textureHeight=0;
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -47,7 +47,10 @@ final class DepthOcclusion {
             ndc.position(0);uv.position(0);frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,ndc,Coordinates2d.TEXTURE_NORMALIZED,uv);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
             GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT,1);
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_LUMINANCE_ALPHA,w,h,0,GLES20.GL_LUMINANCE_ALPHA,GLES20.GL_UNSIGNED_BYTE,packed);
+            if(textureWidth!=w||textureHeight!=h){
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_LUMINANCE_ALPHA,w,h,0,GLES20.GL_LUMINANCE_ALPHA,GLES20.GL_UNSIGNED_BYTE,packed);
+                textureWidth=w;textureHeight=h;
+            }else GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D,0,0,0,w,h,GLES20.GL_LUMINANCE_ALPHA,GLES20.GL_UNSIGNED_BYTE,packed);
             GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT,4);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             ready=true;
         }catch(Exception ignored){ready=false;}

@@ -586,7 +586,7 @@ public class MainActivity extends Activity implements LocationListener {
           {"id":"gps-dot","type":"circle","source":"gps","paint":{"circle-radius":8,"circle-color":"#176DFF","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}},
           {"id":"destination-dot","type":"circle","source":"destination","paint":{"circle-radius":9,"circle-color":"#c74134","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}}
         ]}
-        """.formatted(dark?"\"raster-saturation\":-0.92,\"raster-brightness-min\":0.04,\"raster-brightness-max\":0.61,\"raster-contrast\":0.19":"\"raster-opacity\":1");
+        """.replace("%s",dark?"\"raster-saturation\":-0.92,\"raster-brightness-min\":0.04,\"raster-brightness-max\":0.61,\"raster-contrast\":0.19":"\"raster-opacity\":1");
     }
     private String pointJSON(RouteGeometry.Point p){
         return p==null?"{\"type\":\"FeatureCollection\",\"features\":[]}":String.format(Locale.US,
@@ -681,7 +681,12 @@ public class MainActivity extends Activity implements LocationListener {
                     &&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
                     &&worldSession.isGeospatialModeSupported(com.google.ar.core.Config.GeospatialMode.ENABLED))
                     config.setGeospatialMode(com.google.ar.core.Config.GeospatialMode.ENABLED);
-                worldSession.configure(config);
+                try{worldSession.configure(config);}catch(com.google.ar.core.exceptions.UnsupportedConfigurationException ex){
+                    // Keep core motion tracking if optional capabilities cannot coexist on this device.
+                    config.setGeospatialMode(com.google.ar.core.Config.GeospatialMode.DISABLED);
+                    config.setDepthMode(com.google.ar.core.Config.DepthMode.DISABLED);
+                    worldSession.configure(config);
+                }
             }
         } catch(Exception | LinkageError ex){
             if(worldSession!=null){worldSession.close();worldSession=null;}
