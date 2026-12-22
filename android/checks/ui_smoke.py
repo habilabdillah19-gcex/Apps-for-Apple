@@ -12,9 +12,17 @@ def adb(*args,check=True,timeout=25,input=None):
     return p.stdout
 def sh(*args,check=True,timeout=25):return adb("shell",*args,check=check,timeout=timeout)
 def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=15))
+gps_seq=0
 def gps():
-    adb("emu","geo","fix","106.7903","-6.5950",check=False,timeout=5)
-    time.sleep(.5)
+    # Explicit Android test provider yields a fresh location with accuracy and monotonic time.
+    # Emulator console geo fix sometimes reports no usable accuracy or goes stale.
+    global gps_seq
+    gps_seq+=1
+    lon=106.79030+(gps_seq%2)*.000018
+    adb("emu","geo","fix",str(lon),"-6.5950",check=False,timeout=5)
+    sh("cmd","location","providers","set-test-provider-location","gps","--location",f"-6.5950,{lon}","--accuracy","8",check=False,timeout=5)
+    time.sleep(1)
+
 def nodes():
     try:
         sh("uiautomator","dump","--compressed","/sdcard/mapar-ui.xml",timeout=9)
@@ -22,10 +30,10 @@ def nodes():
         (out/"latest.xml").write_bytes(raw)
         return list(ET.fromstring(raw).iter("node"))
     except Exception:return []
-def find(label,exact=True):
+def find(label,exact=True,enabled=True):
     for n in nodes():
         text=n.get("text","");desc=n.get("content-desc","")
-        if (label.casefold() in (text.casefold(),desc.casefold()) if exact else label.casefold() in (text+" "+desc).casefold()) and n.get("enabled")=="true":
+        if (label.casefold() in (text.casefold(),desc.casefold()) if exact else label.casefold() in (text+" "+desc).casefold()) and (not enabled or n.get("enabled")=="true"):
             v=re.findall(r"\d+",n.get("bounds",""))
             if len(v)==4:
                 x,y,X,Y=map(int,v)
@@ -51,6 +59,10 @@ for setting in ("window_animation_scale","transition_animation_scale","animator_
 sh("settings","put","global","hide_error_dialogs","1",check=False)
 sh("settings","put","secure","location_mode","3",check=False)
 sh("input","keyevent","82",check=False)
+sh("appops","set","com.android.shell","android:mock_location","allow",check=False)
+sh("cmd","location","providers","add-test-provider","gps","--requiresSatellite","--accuracy","1",check=False)
+sh("cmd","location","providers","set-test-provider-enabled","gps","true",check=False)
+
 adb("install","-g","-r",str(apk),timeout=120)
 # Seed only a test fixture through run-as on the debug emulator. No test privilege in production source.
 # Synthetic walking path with the first point at the emulator location, not represented as verified routing.
@@ -73,7 +85,12 @@ try:
     click("Pengaturan");shot("04-settings-dark");click("Kembali")
     click("Rute & perjalanan");shot("05-route-library")
     click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
-    require("route_loaded",find("Mulai navigasi") is not None)
+    require("route_loaded",find("Mulai navigasi",enabled=False) is not None)
+    for _ in range(4):
+        gps()
+        if find("Mulai navigasi") is not None:break
+    (out/"location-state.txt").write_bytes(sh("dumpsys","location",check=False))
+    require("usable_test_fix",find("Mulai navigasi") is not None)
     click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
     # UI tree may be non-idle during camera/map navigation; motion disabled above and GPS injected only once.
     require("navigation_active",find("Akhiri navigasi") is not None)
