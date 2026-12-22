@@ -59,9 +59,15 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private double progress,offRoute=Double.POSITIVE_INFINITY,declination;
     private double hfov=48,vfov=65;
     private boolean portrait=true;
+    private final boolean practice;
+    private boolean practiceDone;
+    private double practiceRemaining;
 
     ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark,boolean azimuth){
-        super(host);activity=host;audioEnabled=audio;hapticEnabled=haptic;landmarkEnabled=landmark;azimuthEnabled=azimuth;
+        this(host,onMap,worldSession,audio,haptic,landmark,azimuth,false);
+    }
+    ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark,boolean azimuth,boolean practice){
+        super(host);this.practice=practice;activity=host;audioEnabled=audio;hapticEnabled=haptic;landmarkEnabled=landmark;azimuthEnabled=azimuth;
         motion=Build.VERSION.SDK_INT>=26?android.animation.ValueAnimator.areAnimatorsEnabled():
             android.provider.Settings.Global.getFloat(host.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f;
         setBackgroundColor(0xff132725);
@@ -83,7 +89,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
 
         topHud=column();topHud.setGravity(Gravity.START);
         LinearLayout titleRow=new LinearLayout(host);titleRow.setOrientation(LinearLayout.HORIZONTAL);titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        title=label("JALAN KAKI",11,MINT,true);
+        title=label(practice?"SIMULASI · BUKAN NAVIGASI":"JALAN KAKI",11,MINT,true);
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         tracking=label("Menyiapkan AR",10,WHITE,true);tracking.setGravity(Gravity.END);titleRow.addView(tracking);
         topHud.addView(titleRow);
@@ -98,14 +104,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         remaining=label("Memeriksa rute…",16,WHITE,true);remaining.setMaxLines(2);summary.addView(remaining);
         status=label("Menyiapkan kamera…",11,MINT,true);status.setMaxLines(2);summary.addView(status);
         bottomRow.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
-        Button map=new Button(host);map.setText("Peta");map.setContentDescription("Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
+        Button map=new Button(host);map.setText(practice?"Kembali":"Peta");map.setContentDescription(practice?"Kembali ke latihan":"Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
         map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));map.setTextColor(0xff103A33);map.setStateListAnimator(null);
         map.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
         map.setMinHeight(dp(48));map.setMinimumHeight(dp(48));map.setMinWidth(dp(64));map.setMinimumWidth(dp(64));
         map.setPadding(dp(10),0,dp(10),0);map.setOnClickListener(v->onMap.run());
         LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(68),dp(48));m.leftMargin=dp(10);bottomRow.addView(map,m);
         bottomHud.addView(bottomRow);
-        caution=label("AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
+        caution=label(practice?"Panah ilustrasi · tidak terikat permukaan nyata.":"AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
         LayoutParams bottomParams=new LayoutParams(-1,-2,Gravity.BOTTOM);bottomParams.setMargins(dp(16),0,dp(16),dp(12));addView(bottomHud,bottomParams);
         sensors=(SensorManager)host.getSystemService(Context.SENSOR_SERVICE);
         rotationSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
@@ -122,8 +128,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     void start(){
         if(running)return;running=true;
-        if(rotationSensor!=null)sensors.registerListener(this,rotationSensor,SensorManager.SENSOR_DELAY_GAME);
-        else setStatus("Kompas tidak tersedia · gunakan peta",true);
+        if(!practice&&rotationSensor!=null)sensors.registerListener(this,rotationSensor,SensorManager.SENSOR_DELAY_GAME);
+        else if(!practice)setStatus("Kompas tidak tersedia · gunakan peta",true);
         if(scene!=null){if(!scene.start())fallbackToCamera();}
         else if(camera.isAvailable())startCamera(camera.getWidth(),camera.getHeight());
         refresh.run();
@@ -193,7 +199,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private void setStatus(String text,boolean caution){
         if(!text.contentEquals(status.getText()))status.setText(text);
         trackingCaution=caution;
-        String quality=caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor";
+        String quality=practice?"Latihan kamera":caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor";
         if(!quality.contentEquals(tracking.getText()))tracking.setText(quality);
         
     }
@@ -228,6 +234,13 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         adaptHud(title,1);adaptHud(tracking,trackingCaution?2:1);adaptHud(distance,0);adaptHud(instruction,0);
         adaptHud(remaining,0);adaptHud(status,trackingCaution?2:1);adaptHud(caution,0);
     }
+    void updatePractice(String direction,double left,boolean done){
+        if(!practice)return;
+        practiceDone=done;practiceRemaining=left;
+        String value=left>=1000?String.format(Locale.US,"%.1f km",left/1000):Math.round(left)+" m";
+        distance.setText(value);instruction.setText(direction);remaining.setText(done?"Latihan selesai":"Sisa simulasi "+value);
+        overlay.invalidate();
+    }
     private String blocker(){
         if(!cameraProblem.isEmpty())return cameraProblem;
         if(!previewReady)return "Menunggu kamera…";
@@ -242,6 +255,10 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private final Runnable refresh=new Runnable(){public void run(){
         if(!running)return;
+        if(practice){
+            setStatus(!cameraProblem.isEmpty()?cameraProblem:previewReady?"Kamera langsung · posisi simulasi":"Menunggu kamera…",true);
+            updateSceneContrast();overlay.invalidate();main.postDelayed(this,120);return;
+        }
         feedScene();
         boolean good;
         if(scene!=null){good=scene.locked();setStatus(scene.status(),!good);}
@@ -401,6 +418,22 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
             landmarkHit.setEmpty();landmarkPin.setEmpty();if(!running)return;
+            if(practice){
+                if(!previewReady||practiceDone)return;
+                float top=topHud.getBottom(),bottom=bottomHud.getTop();
+                float available=Math.max(0,bottom-top);
+                if(available<dp(48))return;
+                p.setStyle(Paint.Style.FILL);
+                for(int i=0;i<4;i++){
+                    float z=i/3f,x=getWidth()*.5f,y=top+available*(.40f+.48f*z*z);
+                    float w=dp(16+24*z),h=w*.42f;
+                    float wave=motion?(float)(.5+.5*Math.sin(SystemClock.uptimeMillis()/420.0-i*.85)):1;
+                    p.setColor(Color.argb((int)(140+95*wave),57,225,198));
+                    Path chevron=new Path();chevron.moveTo(x-w,y+h);chevron.lineTo(x,y-h);chevron.lineTo(x+w,y+h);chevron.lineTo(x+w,y+h*.25f);chevron.lineTo(x,y-h*1.8f);chevron.lineTo(x-w,y+h*.25f);chevron.close();
+                    canvas.drawPath(chevron,p);
+                }
+                return;
+            }
             if(scene!=null){
                 ArCoreScene.Marker[] markers=scene.markers();
                 for(ArCoreScene.Marker marker:markers)if(marker.landmark)drawLandmark(canvas,marker.name,marker.x*getWidth(),marker.y*getHeight());

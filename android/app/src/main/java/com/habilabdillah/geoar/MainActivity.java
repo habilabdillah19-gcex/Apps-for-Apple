@@ -406,6 +406,7 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(files,button("Tujuan tersimpan",false,()->open(Panel.SAVED)),1,true);
         weighted(files,button("Rute & perjalanan",false,()->open(Panel.ROUTES)),1,false);append(sheetBody,files,8);
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",true,this::resumeSavedNavigation),8);
+        append(footer,button("Latihan tanpa GPS",false,()->PracticeActivity.launch(this,null,null,null,true)),8);
         append(sheetBody,text("Cari alamat atau tekan lama titik pada peta.",13,MUTED,false),8);
     }
     private void loadingPanel(String h,String subtitle){
@@ -441,6 +442,18 @@ public class MainActivity extends Activity implements LocationListener {
             if(preview){weighted(secondary,button("Petunjuk",false,()->open(Panel.STEPS)),1,false);weighted(secondary,button("Hitung ulang",false,()->calculate(false)),1,false);}
             else weighted(secondary,button("Ganti tujuan",false,this::clearDestination),1,false);
             append(sheetBody,secondary,8);
+            append(sheetBody,button(preview?"Latihan rute ini":"Latihan rute dari pusat peta",false,()->{
+                if(preview){PracticeActivity.launch(this,route,null,null,walking);return;}
+                if(map==null||map.getCameraPosition().target==null){toast("Peta belum siap.");return;}
+                LatLng start=map.getCameraPosition().target;
+                if(RouteGeometry.distance(new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination.point)<15){
+                    toast("Geser peta agar lokasi awal berada di tengah, berbeda dari tujuan.");return;
+                }
+                new AlertDialog.Builder(this).setTitle("Titik awal latihan")
+                    .setMessage(String.format(Locale.US,"Pusat peta: %.5f, %.5f. Rute online ini hanya untuk latihan, bukan posisi aktual.",start.getLatitude(),start.getLongitude()))
+                    .setPositiveButton("Hitung rute latihan",(dialog,i)->PracticeActivity.launch(this,null,new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination,walking))
+                    .setNegativeButton("Batal",null).show();
+            }),8);
             if(journeyLeg<0)append(sheetBody,button("Tambah tujuan ke perjalanan",false,this::addJourneyStop),8);
             else append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+(route!=null&&route.offline?"perlu hitung ulang":"perjalanan"),12,MUTED,true),4);
         }
@@ -540,6 +553,7 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(themes,button("Terang",theme.equals("light"),()->changeTheme("light")),1,false);
         weighted(themes,button("Gelap",theme.equals("dark"),()->changeTheme("dark")),1,false);
         append(sheetBody,themes,8);
+        append(sheetBody,placeRow("Kompatibilitas perangkat",()->new AlertDialog.Builder(this).setTitle("Kompatibilitas perangkat").setMessage(DeviceCapabilities.report(this)).setPositiveButton("Tutup",null).show()),8);
         option("Hitung ulang rute otomatis","autoReroute",true);
         option("Rekam perjalanan (lokal)","recordTrip",false);
         option("Depth / occlusion bila tersedia","depth",true);
@@ -724,24 +738,21 @@ public class MainActivity extends Activity implements LocationListener {
     @android.annotation.SuppressLint("MissingPermission")
     private void startGPS(){
         if(!hasLocation()){updateGPS();return;}
-        try{
-            for(String provider:Arrays.asList(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
+        for(String provider:Arrays.asList(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
+            try{
                 if(locationManager.isProviderEnabled(provider)){
                     locationManager.requestLocationUpdates(provider,1000,0,this);
                     Location last=locationManager.getLastKnownLocation(provider);if(last!=null)onLocationChanged(last);
                 }
-            }
-        }catch(SecurityException|IllegalArgumentException e){updateGPS();}
+            }catch(SecurityException|IllegalArgumentException ignored){}
+        }
+        updateGPS();
     }
-    private boolean usable(){
-        if(fix==null||!fix.hasAccuracy()||fix.getAccuracy()>80||fix.getAccuracy()<0)return false;
-        long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
-        return age>=0&&age<30_000_000_000L;
-    }
+    private boolean usable(){return hasLocation()&&DeviceCapabilities.realFix(fix,80,30_000_000_000L);}
     @Override public void onLocationChanged(Location location){
+        if(!DeviceCapabilities.realFix(location,80,30_000_000_000L))return;
         if(fix!=null&&location.getElapsedRealtimeNanos()<fix.getElapsedRealtimeNanos())return;
-        if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>80)return;
-        if(fix!=null&&usable()&&location.hasAccuracy()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
+        if(fix!=null&&usable()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
         fix=location;
         boolean moved=lastDrawnFix==null||lastDrawnFix.distanceTo(fix)>=1.5f;
         if(arView==null&&moved)draw();
@@ -833,7 +844,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(gps==null)return;
         if(!hasLocation()){gps.setText("GPS: izin belum diberikan");gps.setTextColor(AMBER);}
         else if(usable()){gps.setText("GPS aktif · ±"+Math.round(fix.getAccuracy())+" m");gps.setTextColor(GREEN);}
-        else{gps.setText("GPS: menunggu posisi akurat");gps.setTextColor(AMBER);}
+        else{gps.setText(DeviceCapabilities.gps(this)?"GPS: menunggu posisi akurat":"GNSS internal tidak terdeteksi · latihan tersedia");gps.setTextColor(AMBER);}
         updateActions();
     }
     private final Runnable tick=new Runnable(){public void run(){

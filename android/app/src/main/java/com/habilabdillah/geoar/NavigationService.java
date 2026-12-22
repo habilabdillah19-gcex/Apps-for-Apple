@@ -44,7 +44,7 @@ public final class NavigationService extends Service implements LocationListener
             startForeground(ID,notification("Map.AR · navigasi aktif","Ketuk untuk membuka peta"));
             active=true;reload();
             if(tts==null)tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){int lang=tts.setLanguage(new Locale("id","ID"));if(lang<TextToSpeech.LANG_AVAILABLE)lang=tts.setLanguage(Locale.US);voiceReady=lang>=TextToSpeech.LANG_AVAILABLE;}});
-            for(String provider:new String[]{LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER})
+            for(String provider:new String[]{LocationManager.GPS_PROVIDER})
                 if(manager.isProviderEnabled(provider))manager.requestLocationUpdates(provider,2000,0,this);
             main.removeCallbacks(tick);main.postDelayed(tick,5000);
         }catch(Exception e){active=false;NavCheckpoint.state(this,"paused");stopSelf();}
@@ -71,7 +71,7 @@ public final class NavigationService extends Service implements LocationListener
         try{
             reload();
             long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
-            if(age<0||age>15_000_000_000L||!fix.hasAccuracy()||fix.getAccuracy()<0||fix.getAccuracy()>35){arrival.reset();notifyText("Map.AR · GPS belum stabil","Panduan suara dijeda.");return;}
+            if(!DeviceCapabilities.realFix(fix,35,15_000_000_000L)){arrival.reset();notifyText("Map.AR · GPS belum stabil","Panduan suara dijeda.");return;}
             long now=SystemClock.elapsedRealtime();lastFix=now;
             RouteGeometry.Point p=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
             double limit=NavigationPolicy.advanceLimit(walking,(now-lastMatch)/1000.,fix.getAccuracy());lastMatch=now;

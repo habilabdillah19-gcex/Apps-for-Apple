@@ -29,6 +29,10 @@ jobs:
           mkdir -p /tmp/geoar-checks
           javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/RouteGeometry.java checks/RouteGeometryChecks.java
           java -cp /tmp/geoar-checks com.habilabdillah.geoar.RouteGeometryChecks
+      - name: Test independent practice progress
+        run: |
+          javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/PracticeProgress.java checks/PracticeChecks.java
+          java -cp /tmp/geoar-checks com.habilabdillah.geoar.PracticeChecks
       - name: Test navigation UI states
         run: |
           javac -d /tmp/geoar-checks app/src/main/java/com/habilabdillah/geoar/UiState.java checks/UiStateChecks.java
@@ -58,13 +62,13 @@ jobs:
       - name: Verify APK signature and package
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Map.AR-v1.16.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Map.AR-v1.16.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Map.AR-v1.16.0.apk
-          (cd dist && sha256sum Map.AR-v1.16.0.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Map.AR-v1.17.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Map.AR-v1.17.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Map.AR-v1.17.0.apk
+          (cd dist && sha256sum Map.AR-v1.17.0.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Map.AR-Android-v1.16.0
+          name: Map.AR-Android-v1.17.0
           path: android/dist/
           if-no-files-found: error
           retention-days: 30
@@ -76,7 +80,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Map.AR-Android-v1.16.0
+          name: Map.AR-Android-v1.17.0
           path: smoke-input
       - name: Enable emulator acceleration
         run: |
@@ -92,11 +96,11 @@ jobs:
           profile: pixel_2
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front none
-          script: python3 android/checks/ui_smoke.py smoke-input/Map.AR-v1.16.0.apk smoke-output
+          script: python3 android/checks/ui_smoke.py smoke-input/Map.AR-v1.17.0.apk smoke-output
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Map.AR-Android-v1.16.0-UI-Smoke
+          name: Map.AR-Android-v1.17.0-UI-Smoke
           path: smoke-output/
           if-no-files-found: error
           retention-days: 30
