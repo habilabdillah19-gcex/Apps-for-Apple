@@ -108,3 +108,13 @@ Coordinates are [longitude,latitude]. Edge fields are [from node index,to node i
 
 ### V1.13.0 RC2 — POI landmark correction
 The user-selected POI latitude/longitude, not the snapped route endpoint, is projected by both ARCore and sensor fallback. The route still follows its road geometry; no straight-line extension to a POI in a median/closed area. Optional mapped metric `height` from Nominatim extratags is retained in local place metadata; if absent, the geographic pin is near estimated ground. The location/height is approximate, not object segmentation or visual identification. Only text can move within the viewport to avoid clipping; a leader links it to the unchanged projected pin. No marker shown when out of view, tracking uncertain, or outside the nearby range. Overlapping cardinal labels yield to the POI. Reaching the road endpoint while the POI remains farther away shows a separate access advisory, not an invented finish or instruction to cross. Arrival still requires independent accurate fixes near both route endpoint and destination.
+
+## V1.13.0 RC3 — online-only routing
+
+- Public-road route calculation, automatic/manual recalculation, and preparation of new journey segments use the configured online routing service exclusively.
+- No road-network import or offline routing switch. Existing offline graph files are not deleted, but the legacy preference is removed on startup and legacy graph-derived routes require online recalculation before navigation (including resumed sessions).
+- Previously calculated routes may be reopened; they are stored historical geometry, not current road conditions. Imported GeoJSON remains a separately identified, unverified walking path.
+- Saving a small map area is for map display only, not route calculation.
+- Loss of internet or server failure reports an error; no fabricated fallback route is generated. When off route without internet, AR guidance remains uncertain and requests connectivity.
+- AR out-of-view heading cue uses compact chevrons without duplicate turn text. Actual route maneuvers remain in navigation instructions.
+- Debug APK artifact: `Map.AR-Android-v1.13.0-rc3`. Real-device walking, GPS, ARCore and live service availability still require field tests.

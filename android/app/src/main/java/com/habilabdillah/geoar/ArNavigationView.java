@@ -440,10 +440,15 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             float x=left?dp(20):getWidth()-dp(20),y=getHeight()*.53f;
             p.setStyle(Paint.Style.FILL);
             c.save();c.translate(x,y);c.rotate(left?-90:90);
-            path.reset();path.moveTo(0,-dp(13));path.lineTo(dp(10),dp(7));path.lineTo(0,dp(2));path.lineTo(-dp(10),dp(7));path.close();
-            p.setColor(MINT);p.setShadowLayer(dp(2),0,dp(1),0x66000000);c.drawPath(path,p);p.clearShadowLayer();c.restore();
-            p.setColor(WHITE);p.setTextAlign(left?Paint.Align.LEFT:Paint.Align.RIGHT);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(dp(11));
-            p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);c.drawText(left?"Putar kiri":"Putar kanan",x,y+dp(26),p);p.clearShadowLayer();
+            // Two compact chevrons, matching the AR ground markers, without a redundant text label.
+            for(int i=0;i<2;i++){
+                float shift=dp(i*11);
+                path.reset();path.moveTo(0,-dp(9)+shift);path.lineTo(dp(9),shift);
+                path.lineTo(dp(9),dp(5)+shift);path.lineTo(0,-dp(4)+shift);
+                path.lineTo(-dp(9),dp(5)+shift);path.lineTo(-dp(9),shift);path.close();
+                p.setColor(i==0?MINT:0x9955D4BE);c.drawPath(path,p);
+            }
+            c.restore();
         }
     }
 }

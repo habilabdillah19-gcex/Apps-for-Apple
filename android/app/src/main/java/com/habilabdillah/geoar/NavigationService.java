@@ -53,7 +53,7 @@ public final class NavigationService extends Service implements LocationListener
     private void reload()throws Exception{
         long v=NavCheckpoint.prefs(this).getLong("revision",0);
         if(v==revision)return;
-        RouteFiles.Loaded l=NavCheckpoint.load(this);route=l.route;destination=l.destination;walking=l.walking;progress=NavCheckpoint.prefs(this).getFloat("progress",0);
+        RouteFiles.Loaded l=NavCheckpoint.load(this);if(l.route.offline)throw new IllegalStateException("Legacy route requires online recalculation");route=l.route;destination=l.destination;walking=l.walking;progress=NavCheckpoint.prefs(this).getFloat("progress",0);
         revision=v;lastMatch=SystemClock.elapsedRealtime();arrival.reset();spoken=-1;
     }
     private boolean voice(){return getSharedPreferences("geoar",MODE_PRIVATE).getBoolean("voice",false);}

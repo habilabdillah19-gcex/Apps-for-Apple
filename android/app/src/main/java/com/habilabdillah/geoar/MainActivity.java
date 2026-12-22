@@ -16,6 +16,8 @@ import android.text.TextUtils;
 import android.view.animation.DecelerateInterpolator;
 import android.location.*;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.*;
 import android.speech.tts.TextToSpeech;
 import android.view.*;
@@ -43,7 +45,7 @@ public class MainActivity extends Activity implements LocationListener {
         SURFACE=0xffffffff, PRIMARY_TEXT=0xffffffff, DISABLED=0xffE7ECE9, DISABLED_TEXT=0xff62736E,
         ERROR_SURFACE=0xffFBEDEB, ERROR_LINE=0xffE9C3C0;
     private boolean dark=false;
-    private enum Panel { MAIN, RESULTS, SAVED, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY, ROADPACK }
+    private enum Panel { MAIN, RESULTS, SAVED, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY }
     private enum Request { NONE, SEARCH, ROUTE }
     private Panel panel=Panel.MAIN;
     private Request request=Request.NONE;
@@ -93,7 +95,7 @@ public class MainActivity extends Activity implements LocationListener {
     private Style lastRouteStyle;
     private long lastRouteWindow=Long.MIN_VALUE;
     private String journeyOverview=null;
-    private final int IMPORT_PACK=44,IMPORT_JOURNEY=45;
+    private final int IMPORT_JOURNEY=45;
 
     private double progress=0;
     private long lastMatchTime=0;
@@ -107,6 +109,8 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override public void onCreate(Bundle state){
         prefs=getSharedPreferences("geoar",MODE_PRIVATE);
+        // Retire the legacy road-network routing switch; retain saved files for migration.
+        prefs.edit().remove("offlineRouting").apply();
         journey=new JourneyStore(getFilesDir());
         String theme=prefs.getString("theme","system");
         dark=theme.equals("dark")||theme.equals("system")&&(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -139,10 +143,11 @@ public class MainActivity extends Activity implements LocationListener {
         }}catch(Exception ignored){}}
         if(NavigationService.active&&NavCheckpoint.resumable(this)){
             try{RouteFiles.Loaded l=NavCheckpoint.load(this);
-                destination=l.destination;route=l.route;walking=l.walking;alternatives=Collections.singletonList(route);
+                if(l.route.offline){NavCheckpoint.state(this,"paused");stopService(new Intent(this,NavigationService.class));applyLoaded(l);}
+                else {destination=l.destination;route=l.route;walking=l.walking;alternatives=Collections.singletonList(route);
                 progress=NavCheckpoint.prefs(this).getFloat("progress",0);journeyLeg=NavCheckpoint.prefs(this).getInt("journey",-1);
                 journeyEpoch=journey.epoch;navigating=true;following=true;backgrounded=true;checkpointEnabled=true;
-                search.setText(destination.name);lastMatchTime=SystemClock.elapsedRealtime();render(false);
+                search.setText(destination.name);lastMatchTime=SystemClock.elapsedRealtime();render(false);}
             }catch(Exception ignored){}
         }
         // Warm availability asynchronously, avoiding a spurious sensor fallback when AR is first opened.
@@ -316,7 +321,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void handlePanel(){
         if(request!=Request.NONE){cancelRequest();return;}
-        if(panel==Panel.SERVERS||panel==Panel.OFFLINE||panel==Panel.ROADPACK){hideKeyboard();panel=Panel.SETTINGS;render(true);return;}
+        if(panel==Panel.SERVERS||panel==Panel.OFFLINE){hideKeyboard();panel=Panel.SETTINGS;render(true);return;}
         if(panel!=Panel.MAIN){hideKeyboard();journeyOverview=null;draw();panel=Panel.MAIN;render(true);return;}
         if(!navigating){collapsed=!collapsed;render(true);}
     }
@@ -360,7 +365,6 @@ public class MainActivity extends Activity implements LocationListener {
             case ROUTES:routesPanel();break;
             case OFFLINE:offlinePanel();break;
             case JOURNEY:journeyPanel();break;
-            case ROADPACK:roadPackPanel();break;
             default:break;
         }
         if(sheetBody.getChildCount()==0)bodyScroll.setVisibility(View.GONE);
@@ -425,15 +429,15 @@ public class MainActivity extends Activity implements LocationListener {
             else weighted(secondary,button("Ganti tujuan",false,this::clearDestination),1,false);
             append(sheetBody,secondary,8);
             if(journeyLeg<0)append(sheetBody,button("Tambah tujuan ke perjalanan",false,this::addJourneyStop),8);
-            else append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+(route!=null&&route.offline?"offline":"perjalanan"),12,MUTED,true),4);
+            else append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+(route!=null&&route.offline?"perlu hitung ulang":"perjalanan"),12,MUTED,true),4);
         }
-        primaryButton=button(preview?"Mulai navigasi":"Hitung rute",true,preview?this::toggleNavigation:()->calculate(false));
+        primaryButton=button(preview&&route.offline?"Hitung ulang online":preview?"Mulai navigasi":"Hitung rute",true,preview&&!route.offline?this::toggleNavigation:()->calculate(false));
         append(footer,primaryButton,8);
-        if(!collapsed&&preview)append(footer,text(route.imported?"Jalur impor · belum diverifikasi · jalan kaki":route.offline?"Jaringan offline · periksa akses dan data jalan":"Estimasi perjalanan · navigasi beta",11,MUTED,false),4);
+        if(!collapsed&&preview)append(footer,text(route.imported?"Jalur impor · belum diverifikasi · jalan kaki":route.offline?"Rute lama · hitung ulang online sebelum navigasi":"Estimasi perjalanan · navigasi beta",11,MUTED,false),4);
     }
     private void navigationPanel(){
         heading.setText("Navigasi aktif");
-        if(journeyLeg>=0)append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+journey.prepared()+" siap offline",12,MUTED,true),4);
+        if(journeyLeg>=0)append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+journey.prepared()+" tersimpan",12,MUTED,true),4);
         navRemaining=text(remainingLabel.isEmpty()?"Memeriksa posisi…":remainingLabel,19,INK,true);append(sheetBody,navRemaining,0);
         TextView dest=text(destination.name,13,MUTED,false);dest.setMaxLines(1);dest.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,dest,4);
         LinearLayout secondary=row();
@@ -535,8 +539,7 @@ public class MainActivity extends Activity implements LocationListener {
         option("Utamakan rute tanpa feri","avoidFerries",false);
         if(BuildConfig.GEOSPATIAL_CONFIGURED)option("Geospatial AR (layanan Google)","geospatial",false);
         else append(sheetBody,text("Geospatial AR: belum dikonfigurasi pada build ini.",12,MUTED,false),8);
-        append(sheetBody,placeRow("Peta offline",()->open(Panel.OFFLINE)),8);
-        append(sheetBody,placeRow("Jaringan jalan offline",()->open(Panel.ROADPACK)),8);
+        append(sheetBody,placeRow("Simpan area peta",()->open(Panel.OFFLINE)),8);
         CheckBox history=new CheckBox(this);history.setText("Simpan riwayat navigasi");history.setTextSize(14);history.setTextColor(INK);history.setMinHeight(dp(48));
         history.setChecked(prefs.getBoolean("historyEnabled",false));history.setOnCheckedChangeListener((v,on)->{
             SharedPreferences.Editor edit=prefs.edit().putBoolean("historyEnabled",on);if(!on)edit.remove("history");edit.apply();
@@ -596,8 +599,8 @@ public class MainActivity extends Activity implements LocationListener {
         }},12000);
     }
     private void offlinePanel(){
-        heading.setText("Peta offline");
-        append(sheetBody,text("Simpan area sekitar posisi peta (±1 km, zoom 12–16) dari OpenFreeMap. Unduhan dibatasi; pilih ulang tema untuk mengunduh style yang berbeda bila diperlukan.",13,MUTED,false),0);
+        heading.setText("Simpan area peta");
+        append(sheetBody,text("Hanya tampilan peta, bukan penghitungan rute. Simpan area sekitar posisi peta (±1 km, zoom 12–16) dari OpenFreeMap. Unduhan dibatasi; pilih ulang tema untuk mengunduh style yang berbeda bila diperlukan.",13,MUTED,false),0);
         EditText url=new EditText(this);url.setText(prefs.getString("offlineStyle",""));url.setSingleLine(true);url.setHint("URL style HTTPS berlisensi");url.setTextSize(13);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         append(sheetBody,url,8);
         CheckBox permit=new CheckBox(this);permit.setText("Penyedia saya mengizinkan penggunaan offline dan penyimpanan tile");permit.setTextColor(INK);append(sheetBody,permit,8);
@@ -624,7 +627,7 @@ public class MainActivity extends Activity implements LocationListener {
             offlineMaps.download(style,new LatLng(p.lat,p.lon),state::setText);
         }),8);
         append(sheetBody,button("Hentikan unduhan",false,()->{offlineMaps.stop();state.setText("Unduhan dihentikan.");}),8);
-        append(sheetBody,button("Hapus area offline",false,()->offlineMaps.clear(state::setText)),8);
+        append(sheetBody,button("Hapus area tersimpan",false,()->offlineMaps.clear(state::setText)),8);
         append(sheetBody,button("Kembali ke peta standar",false,()->{offlineMaps.stop();prefs.edit().remove("offlineStyle").apply();loadMapStyle();render(false);}),8);
     }
     private String mapStyle(){
@@ -839,13 +842,17 @@ public class MainActivity extends Activity implements LocationListener {
         generation++;route=null;alternatives=new ArrayList<>();routeIndex=0;progress=0;message="";messageError=false;draw();
         if(recalc&&usable())calculate(false);else render(true);
     }
-    private File roadPackFile(){return new File(getFilesDir(),"roadpack.json");}
+    private boolean internetAvailable(){
+        ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        NetworkCapabilities caps=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
+        return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+    private String routingError(){
+        return internetAvailable()?"Rute belum tersedia dari server. Coba lagi atau pilih titik singgah.":"Tidak ada internet. Sambungkan untuk menghitung rute.";
+    }
     private List<Network.Route> requestRoutes(String endpoint,RouteGeometry.Point from,RouteGeometry.Point to,boolean mode,boolean alternatives)throws Exception{
         boolean toll=prefs.getBoolean("avoidTolls",false),ferry=prefs.getBoolean("avoidFerries",false);
-        if(prefs.getBoolean("offlineRouting",false)){
-            RoadPack pack=RoadPack.parse(RoadPack.load(roadPackFile(),RoadPack.LIMIT));
-            return Collections.singletonList(pack.route(from,to,mode,toll,ferry));
-        }
+        if(!internetAvailable())throw new IOException("Internet unavailable");
         return Network.alternatives(endpoint,from,to,mode,alternatives,toll,ferry);
     }
     private void calculate(boolean resume){
@@ -863,7 +870,7 @@ public class MainActivity extends Activity implements LocationListener {
                 runOnUiThread(()->{if(!valid(token))return;
                     request=Request.NONE;alternatives=result;routeIndex=0;route=result.get(0);cacheRoute();draw();render(true);fitRoute();if(resume&&usable())toggleNavigation();
                 });
-            }catch(Exception e){fail(token,prefs.getBoolean("offlineRouting",false)?"Rute offline tidak tersedia. Periksa cakupan, arah jalan, dan paket jaringan.":"Rute tidak tersedia. Untuk jarak jauh, tambahkan titik singgah dan siapkan segmen.");}
+            }catch(Exception e){fail(token,routingError());}
         });
     }
     private String eta(Network.Route r){return JourneyMath.duration(r.seconds);}
@@ -901,7 +908,7 @@ public class MainActivity extends Activity implements LocationListener {
                     route=result;alternatives=Collections.singletonList(result);routeIndex=0;progress=0;arArrival.reset();arArrived=false;spoken=-1;offCount=0;lastMatchTime=SystemClock.elapsedRealtime();
                     cacheRoute();saveCheckpoint();draw();render(false);updateProgress();
                 });
-            }catch(Exception e){runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;updateActions();showGuidance("Rute baru gagal · ikuti peta atau coba lagi",true,remainingLabel);});}
+            }catch(Exception e){runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;updateActions();showGuidance(routingError(),true,remainingLabel);});}
         });
     }
     private void cacheRoute(){
@@ -920,17 +927,6 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void pickFile(int code){
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),code);
-    }
-    private void roadPackPanel(){
-        heading.setText("Jaringan jalan offline");
-        boolean exists=roadPackFile().isFile();
-        append(sheetBody,text(exists?prefs.getString("roadPackName","Paket jaringan tersedia"):"Belum ada paket jaringan",16,INK,true),0);
-        if(exists){append(sheetBody,text(prefs.getString("roadPackSource","")+" · "+String.format(Locale.US,"%.1f MB",roadPackFile().length()/1048576.),12,MUTED,false),4);
-            option("Gunakan routing offline","offlineRouting",false);}
-        append(sheetBody,text("Rute baru offline memerlukan paket mapar-roadpack-1 yang berisi simpul, jalan berarah, akses moda dan pembatasan belokan. Peta offline dan paket jalan adalah data terpisah. Periksa cakupan dan izin akses.",13,MUTED,false),12);
-        append(sheetBody,button("Impor paket jaringan",true,()->pickFile(IMPORT_PACK)),8);
-        if(exists)append(sheetBody,button("Hapus paket jaringan",false,()->new AlertDialog.Builder(this).setMessage("Hapus jaringan jalan offline? Rute yang sudah disimpan tetap tersedia.")
-          .setPositiveButton("Hapus",(d,i)->{new android.util.AtomicFile(roadPackFile()).delete();prefs.edit().remove("roadPackName").remove("roadPackSource").remove("offlineRouting").apply();render(false);}).setNegativeButton("Batal",null).show()),8);
     }
     private void addJourneyStop(){
         if(destination==null||journeyBusy||navigating)return;
@@ -963,7 +959,7 @@ public class MainActivity extends Activity implements LocationListener {
         Button exp=button("Ekspor rencana",false,()->{try{exportFile("MapAR-journey.json",journey.plan());}catch(Exception e){toast("Ekspor gagal");}});exp.setEnabled(total>0&&!journeyBusy);append(sheetBody,exp,8);
         Button remove=button("Hapus titik terakhir",false,()->{try{journey.removeLast();journeyOverview=null;journeyLeg=-1;draw();render(false);}catch(Exception e){toast("Gagal menghapus");}});remove.setEnabled(total>0&&!journeyBusy);append(sheetBody,remove,8);
         Button clear=button("Hapus perjalanan",false,()->new AlertDialog.Builder(this).setMessage("Hapus semua titik singgah dan segmen tersimpan?").setPositiveButton("Hapus",(d,i)->{try{journey.clear();journeyLeg=-1;journeyOverview=null;draw();render(false);}catch(Exception e){toast("Gagal menghapus");}}).setNegativeButton("Batal",null).show());clear.setEnabled(total>0&&!journeyBusy);append(sheetBody,clear,8);
-        append(sheetBody,text("Siapkan tiap segmen ketika terhubung. Segmen tersimpan dapat dinavigasi offline. Waktu total adalah waktu tempuh estimasi, tidak termasuk berhenti.",12,MUTED,false),12);
+        append(sheetBody,text("Hitung tiap segmen melalui internet. Segmen tersimpan tidak diperbarui tanpa internet. Waktu total adalah waktu tempuh estimasi, tidak termasuk berhenti.",12,MUTED,false),12);
     }
     private void journeyMode(boolean walking){
         if(journeyBusy||journey.walking==walking)return;
@@ -995,7 +991,7 @@ public class MainActivity extends Activity implements LocationListener {
         final Network.Place from=i==0?journey.origin:journey.stops.get(i-1),to=journey.stops.get(i);
         if(from==null)return;
         final String endpoint=prefs.getString("route",Network.DEFAULT_ROUTE);journeyBusy=true;render(false);
-        worker.submit(()->{String err=null;try{Network.Route r=requestRoutes(endpoint,from.point,to.point,mode,false).get(0);journey.save(index,r,to,mode,epoch);}catch(Exception e){err="Segmen belum tersedia. Coba titik singgah lebih dekat atau periksa paket jaringan.";}
+        worker.submit(()->{String err=null;try{Network.Route r=requestRoutes(endpoint,from.point,to.point,mode,false).get(0);journey.save(index,r,to,mode,epoch);}catch(Exception e){err=routingError();}
             final String problem=err;runOnUiThread(()->{journeyBusy=false;if(destroyed)return;toast(problem==null?"Segmen "+(index+1)+" siap":problem);if(panel==Panel.JOURNEY)render(false);});});
     }
     private void showJourneyOverview(){
@@ -1010,14 +1006,13 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void routesPanel(){
         heading.setText("Rute & perjalanan");
-        append(sheetBody,text("Simpan rute untuk dipakai kembali saat offline. Impor mendukung satu LineString GeoJSON WGS84 untuk jalan kaki.",13,MUTED,false),0);
+        append(sheetBody,text("Rute baru dan hitung ulang memerlukan internet. Rute tersimpan tidak diperbarui otomatis tanpa internet. Impor GeoJSON adalah jalur yang belum diverifikasi.",13,MUTED,false),0);
         
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",false,this::resumeSavedNavigation),8);
         option("Simpan rute terakhir di perangkat","saveLocalRoute",true);
         boolean saved=prefs.contains("lastRoute");
         Button load=button("Buka rute tersimpan",true,()->{try{applyLoaded(RouteFiles.parse(prefs.getString("lastRoute",""),true));}catch(Exception e){toast("Rute tersimpan tidak valid.");}});load.setEnabled(saved);append(sheetBody,load,8);
         append(sheetBody,button("Kelola perjalanan jauh",true,()->open(Panel.JOURNEY)),8);
-        append(sheetBody,button("Jaringan jalan offline",false,()->open(Panel.ROADPACK)),8);
         append(sheetBody,button("Impor GeoJSON",false,()->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,IMPORT_ROUTE);
         }),8);
@@ -1029,7 +1024,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void applyLoaded(RouteFiles.Loaded loaded){
         generation++;stopNav();journeyLeg=-1;journeyEpoch=-1;journeyOverview=null;resumePending=false;destination=loaded.destination;route=loaded.route;walking=loaded.walking;alternatives=Collections.singletonList(route);routeIndex=0;progress=0;
-        search.setText(destination.name);panel=Panel.MAIN;collapsed=false;message=route.imported?"Jalur impor · pastikan kondisi jalan secara langsung.":"Rute tersimpan · kondisi jalan mungkin berubah.";messageError=false;
+        search.setText(destination.name);panel=Panel.MAIN;collapsed=false;message=route.offline?"Rute lama · hitung ulang online sebelum navigasi.":route.imported?"Jalur impor · pastikan kondisi jalan secara langsung.":"Rute tersimpan · kondisi jalan mungkin berubah.";messageError=false;
         cacheRoute();draw();render(true);fitRoute();
     }
     private void exportFile(String name,String value){
@@ -1046,14 +1041,12 @@ public class MainActivity extends Activity implements LocationListener {
                 RouteFiles.Loaded loaded=RouteFiles.parse(RouteFiles.read(getContentResolver().openInputStream(uri)),false);
                 runOnUiThread(()->{if(!destroyed)applyLoaded(loaded);});
             }catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Impor gagal. Gunakan satu LineString WGS84 (maks. 5 MB).");});}});
-        }else if(code==IMPORT_PACK||code==IMPORT_JOURNEY){
+        }else if(code==IMPORT_JOURNEY){
             Uri uri=data.getData();
             worker.submit(()->{try{
-                String value=RoadPack.read(getContentResolver().openInputStream(uri),code==IMPORT_PACK?RoadPack.LIMIT:256*1024);
-                if(code==IMPORT_PACK){RoadPack pack=RoadPack.parse(value);RoadPack.write(roadPackFile(),value);
-                    prefs.edit().putString("roadPackName",pack.name).putString("roadPackSource",pack.source+" · "+pack.date).apply();}
-                else journey.importPlan(value);
-                runOnUiThread(()->{if(!destroyed){toast(code==IMPORT_PACK?"Paket jaringan dimuat":"Rencana perjalanan dimuat");open(code==IMPORT_PACK?Panel.ROADPACK:Panel.JOURNEY);}});
+                String value=RoadPack.read(getContentResolver().openInputStream(uri),256*1024);
+                journey.importPlan(value);
+                runOnUiThread(()->{if(!destroyed){toast("Rencana perjalanan dimuat");open(Panel.JOURNEY);}});
             }catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Impor tidak valid. Periksa format dan batas ukuran.");});}});
         }else if(code==EXPORT_FILE&&pendingExport!=null){
             String value=pendingExport;pendingExport=null;Uri uri=data.getData();
@@ -1065,6 +1058,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void toggleNavigation(){
         if(navigating){generation++;stopNav();message="";messageError=false;panel=Panel.MAIN;render(true);fitRoute();return;}
+        if(route!=null&&route.offline){toast("Hitung ulang online sebelum navigasi.");return;}
         if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan GPS akurat");return;}
         navigating=true;following=true;progress=resumePending?Math.min(resumeProgress,route.lengths[route.lengths.length-1]):0;resumePending=false;arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
@@ -1093,7 +1087,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void resumeSavedNavigation(){
         try{RouteFiles.Loaded l=NavCheckpoint.load(this);float saved=NavCheckpoint.prefs(this).getFloat("progress",0);int index=NavCheckpoint.prefs(this).getInt("journey",-1);
-            applyLoaded(l);resumePending=true;resumeProgress=saved;
+            applyLoaded(l);if(l.route.offline)return;resumePending=true;resumeProgress=saved;
             if(index>=0&&index==journey.active&&index<journey.stops.size()&&l.destination.same(journey.stops.get(index))){journeyLeg=index;journeyEpoch=journey.epoch;}
             message="Posisi terakhir tersimpan · pastikan GPS dan mulai kembali";render(false);
         }catch(Exception e){toast("Sesi tersimpan tidak tersedia.");}
@@ -1127,7 +1121,7 @@ public class MainActivity extends Activity implements LocationListener {
             arArrival.reset();arArrived=false;
             if(offCount++==0)offSince=now;
             if(NavigationPolicy.reroute(prefs.getBoolean("autoReroute",true),route.imported,rerouting,offCount,now-offSince,now-lastReroute,fix.getAccuracy()))reroute(false);
-            showGuidance(rerouting?"Menghitung ulang rute…":route.imported?"Di luar jalur impor · periksa peta":"Di luar rute atau GPS tidak pasti",true,remainingLabel);
+            showGuidance(rerouting?"Menghitung ulang rute…":route.imported?"Di luar jalur impor · periksa peta":!internetAvailable()?"Di luar rute · sambungkan internet":"Di luar rute atau GPS tidak pasti",true,remainingLabel);
             return;
         }
         offCount=0;offSince=0;progress=m.meters;

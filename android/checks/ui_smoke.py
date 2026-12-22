@@ -42,7 +42,7 @@ def find(label,exact=True,enabled=True):
     return None
 def click(label,exact=True,required=True):
     p=find(label,exact) or find(label,exact)
-    if not p and label in ("Kelola perjalanan jauh","Jaringan jalan offline","Buka rute tersimpan","Hitung ulang","Gunakan routing offline"):
+    if not p and label in ("Kelola perjalanan jauh","Buka rute tersimpan","Hitung ulang"):
         sh("input","swipe","270","1000","270","760","300");time.sleep(.5);p=find(label,exact)
     if not p:
         if required:raise AssertionError("Missing control: "+label)
@@ -71,7 +71,7 @@ adb("install","-g","-r",str(apk),timeout=120)
 # Synthetic walking path with the first point at the emulator location, not represented as verified routing.
 coords=[[106.80380,-6.60125],[106.80410,-6.60125],[106.80437,-6.60124],[106.80455,-6.60117],[106.80480,-6.60117],[106.80510,-6.60125],[106.80535,-6.60129]]
 route={"type":"Feature","properties":{"name":"Tugu Kujang · rute uji","mapar":1,"destination":{"name":"Tugu Kujang · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.17,"seconds":145,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":135}]},"geometry":{"type":"LineString","coordinates":coords}}
-xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><boolean name="backgroundNav" value="true"/><string name="roadPackName">Jaringan uji lokal</string><string name="roadPackSource">Fixture sintetis CI</string><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
+xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><boolean name="backgroundNav" value="true"/><boolean name="offlineRouting" value="true"/><string name="roadPackName">Jaringan uji lokal</string><string name="roadPackSource">Fixture sintetis CI</string><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
 tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
 adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/geoar.xml'",input=xml.encode("utf-8"))
 # Seed a test-only itinerary and offline road network, not production map data.
@@ -97,14 +97,12 @@ try:
     click("Kelola perjalanan jauh");shot("10-journey")
     require("journey_manager",find("Perjalanan jauh") is not None)
     click("Kembali");click("Rute & perjalanan")
-    click("Jaringan jalan offline");shot("11-roadpack")
-    require("offline_pack_available",find("Jaringan uji lokal") is not None)
-    click("Gunakan routing offline");shot("11-roadpack");click("Kembali");click("Kembali");click("Rute & perjalanan")
+    require("legacy_offline_switch_removed", "offlineRouting" not in pref)
+    require("offline_pack_hidden",find("Jaringan jalan offline",enabled=False) is None)
+    shot("11-online-policy")
     click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
     require("route_loaded",find("Mulai navigasi",enabled=False) is not None)
-    click("Hitung ulang");time.sleep(3);gps()
-    require("offline_route_calculated",find("Mulai navigasi",enabled=False) is not None and find("Hitung ulang",enabled=False) is not None)
-    shot("12-offline-route")
+    shot("12-saved-route")
     for _ in range(4):
         gps()
         if find("Mulai navigasi") is not None:break
