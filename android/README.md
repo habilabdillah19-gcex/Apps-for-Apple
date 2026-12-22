@@ -81,3 +81,12 @@ The Android V1 roadmap is integrated into a single release candidate. Existing a
 - **Build:** private debug-signed release candidate, no Apple account, no Samsung firmware required. Actual Galaxy S26 frame and 2340:1080 proportions simulated for demo; physical Samsung + ARCore Depth and geospatial tests remain mandatory before a public release. CI uses an Android emulator with synthetic fixture coordinates. The public Valhalla and Nominatim services are best-effort and need production service capacity/contract before broad distribution.
 
 Build/test: `gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`. In Actions download the `Map.AR-Android-v1.8.0-rc2` artifact. Do not embed an unrestricted key or publish a debug signing key. Signed store release and privacy/compliance review are separate production gates.
+
+## Map.AR 1.9.0 — Immersive AR navigation (RC1)
+
+- World-anchored waypoints remain on fixed route-distance grid; fade near/far and staggered luminance pulse respect Android reduced-motion settings. Route tangents orient them at bends. Sensor mode also uses a fixed grid, not a traveling ribbon.
+- HUD separates the next maneuver from total distance and eliminates repeated destination distance. Upper-right tracking indicator, compact edge directions with hysteresis, no text outline/cards/dial.
+- Optional label for **selected route destination only**: projected from the route endpoint (not recognition of the real physical landmark), shown near the end, without a card. No arbitrary nearby POIs and no claim of precision.
+- Optional stereo directional audio panning (left/right), cooldown and haptic waypoint feedback; stereo audio defaults off, haptics obey system settings. This is stereo cueing, not a binaural spatial audio engine.
+- Arrival confidence requires three independent accurate fixes close to both the destination and route endpoint; only a confident tracked plane may display the short ground ring. Sensor fallback shows text, not an asserted surface ring. Arrival remains visible until user returns to map; never confirm access or safe crossing.
+- Test geometry, animation policy, turn cues and arrival logic in pure Java. API 34 emulator smoke uses synthetic coordinates and an explicit test location provider where available. Physical ARCore visual tracking and geographic accuracy still require a supported phone and field verification.

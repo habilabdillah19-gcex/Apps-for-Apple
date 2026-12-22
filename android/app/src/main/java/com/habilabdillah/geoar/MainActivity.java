@@ -84,6 +84,8 @@ public class MainActivity extends Activity implements LocationListener {
     private int generation=0, spoken=-1, offCount=0;
     private double progress=0;
     private long lastMatchTime=0;
+    private final ArExperience.Arrival arArrival=new ArExperience.Arrival();
+    private boolean arArrived=false;
     private String message="", guidance="Menentukan posisi pada rute…", remainingLabel="";
     private boolean messageError=false;
     private SharedPreferences prefs;
@@ -496,6 +498,9 @@ public class MainActivity extends Activity implements LocationListener {
         option("Hitung ulang rute otomatis","autoReroute",true);
         option("Rekam perjalanan (lokal)","recordTrip",false);
         option("Depth / occlusion bila tersedia","depth",true);
+        option("Label tujuan AR","arLandmark",true);
+        option("Suara arah AR (stereo)","arAudio",false);
+        option("Getaran waypoint AR","arHaptic",true);
         if(BuildConfig.GEOSPATIAL_CONFIGURED)option("Geospatial AR (layanan Google)","geospatial",false);
         else append(sheetBody,text("Geospatial AR: belum dikonfigurasi pada build ini.",12,MUTED,false),8);
         append(sheetBody,placeRow("Peta offline",()->open(Panel.OFFLINE)),8);
@@ -702,14 +707,15 @@ public class MainActivity extends Activity implements LocationListener {
         }
         arInstallPending=false;
         if(worldSession==null)toast("Mode AR sensor · tanpa pelacakan permukaan");
-        arView=new ArNavigationView(this,this::closeAR,worldSession);
+        arArrival.reset();arArrived=false;
+        arView=new ArNavigationView(this,this::closeAR,worldSession,prefs.getBoolean("arAudio",false),prefs.getBoolean("arHaptic",true),prefs.getBoolean("arLandmark",true));
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.setVisibility(View.INVISIBLE);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));
         updateAR();arView.start();
     }
     private void updateAR(){
-        if(arView!=null)arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable());
+        if(arView!=null)arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination==null?"":destination.name,arArrived);
     }
     private void closeAR(){
         if(arView==null)return;
@@ -727,7 +733,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(destroyed)return;updateGPS();
-        if(navigating&&!usable())showGuidance("GPS lemah — menunggu posisi terbaru",true,remainingLabel);
+        if(navigating&&!usable()){arArrival.reset();arArrived=false;showGuidance("GPS lemah — menunggu posisi terbaru",true,remainingLabel);}
         clock.postDelayed(this,3000);
     }};
     private void camera(org.maplibre.android.camera.CameraUpdate update,int millis){
@@ -823,7 +829,7 @@ public class MainActivity extends Activity implements LocationListener {
             try{
                 Network.Route result=Network.alternatives(endpoint,origin,dest.point,mode,false).get(0);
                 runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;
-                    route=result;alternatives=Collections.singletonList(result);routeIndex=0;progress=0;spoken=-1;offCount=0;lastMatchTime=SystemClock.elapsedRealtime();
+                    route=result;alternatives=Collections.singletonList(result);routeIndex=0;progress=0;arArrival.reset();arArrived=false;spoken=-1;offCount=0;lastMatchTime=SystemClock.elapsedRealtime();
                     cacheRoute();draw();render(false);updateProgress();
                 });
             }catch(Exception e){runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;updateActions();showGuidance("Rute baru gagal · ikuti peta atau coba lagi",true,remainingLabel);});}
@@ -888,7 +894,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void toggleNavigation(){
         if(navigating){generation++;stopNav();message="";messageError=false;panel=Panel.MAIN;render(true);fitRoute();return;}
         if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan GPS akurat");return;}
-        navigating=true;following=true;progress=0;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
+        navigating=true;following=true;progress=0;arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();render(true);recenter(false);updateProgress();
     }
@@ -915,6 +921,7 @@ public class MainActivity extends Activity implements LocationListener {
         RouteGeometry.Match m=RouteGeometry.match(route.points,route.lengths,pos,progress,allowed);
         lastMatchTime=now;arOffRoute=m.offRoute;
         if(m.offRoute>NavigationPolicy.threshold(walking,fix.getAccuracy())){
+            arArrival.reset();arArrived=false;
             if(offCount++==0)offSince=now;
             if(NavigationPolicy.reroute(prefs.getBoolean("autoReroute",true),route.imported,rerouting,offCount,now-offSince,now-lastReroute,fix.getAccuracy()))reroute(false);
             showGuidance(rerouting?"Menghitung ulang rute…":route.imported?"Di luar jalur impor · periksa peta":"Di luar rute atau GPS tidak pasti",true,remainingLabel);
@@ -922,7 +929,12 @@ public class MainActivity extends Activity implements LocationListener {
         }
         offCount=0;offSince=0;progress=m.meters;
         double total=route.lengths[route.lengths.length-1], remaining=Math.max(0,total-progress);
-        if(remaining<25&&fix.getAccuracy()<=25&&RouteGeometry.distance(pos,destination.point)<Math.max(18,fix.getAccuracy()*1.5)){
+        double goalDistance=RouteGeometry.distance(pos,destination.point);
+        double endDistance=RouteGeometry.distance(pos,route.points.get(route.points.size()-1));
+        if(arView!=null){
+            arArrived=arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12&&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L);
+            if(arArrived){showGuidance("Di sekitar tujuan",false,"Tujuan dekat · periksa lingkungan");return;}
+        }else if(remaining<25&&fix.getAccuracy()<=25&&goalDistance<Math.max(18,fix.getAccuracy()*1.5)){
             stopNav();message="Anda tiba di sekitar tujuan.";messageError=false;render(true);return;
         }
         int i=0;while(i+1<route.steps.size()&&route.lengths[route.steps.get(i+1).index]<=progress+12)i++;

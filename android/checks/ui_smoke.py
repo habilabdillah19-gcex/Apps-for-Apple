@@ -18,9 +18,10 @@ def gps():
     # Emulator console geo fix sometimes reports no usable accuracy or goes stale.
     global gps_seq
     gps_seq+=1
-    lon=106.79030+(gps_seq%2)*.000018
-    adb("emu","geo","fix",str(lon),"-6.5950",check=False,timeout=5)
-    sh("cmd","location","providers","set-test-provider-location","gps","--location",f"-6.5950,{lon}","--accuracy","8",check=False,timeout=5)
+    lon=106.80380+(gps_seq%2)*.000018
+    # API 34 test provider takes real elapsedRealtimeNanos on the device.
+    # Never relax the application age/accuracy filter merely for CI.
+    sh("cmd","location","providers","set-test-provider-location","gps","--location",f"-6.60125,{lon}","--accuracy","8",check=False,timeout=5)
     time.sleep(1)
 
 def nodes():
@@ -60,14 +61,14 @@ sh("settings","put","global","hide_error_dialogs","1",check=False)
 sh("settings","put","secure","location_mode","3",check=False)
 sh("input","keyevent","82",check=False)
 sh("appops","set","com.android.shell","android:mock_location","allow",check=False)
-sh("cmd","location","providers","add-test-provider","gps","--requiresSatellite","--accuracy","1",check=False)
-sh("cmd","location","providers","set-test-provider-enabled","gps","true",check=False)
+sh("cmd","location","providers","add-test-provider","gps","--requiresSatellite","--accuracy","1",check=True)
+sh("cmd","location","providers","set-test-provider-enabled","gps","true",check=True)
 
 adb("install","-g","-r",str(apk),timeout=120)
 # Seed only a test fixture through run-as on the debug emulator. No test privilege in production source.
 # Synthetic walking path with the first point at the emulator location, not represented as verified routing.
-coords=[[106.7903,-6.5950],[106.7904,-6.5947],[106.7910,-6.5943],[106.7922,-6.5941],[106.7935,-6.5940],[106.7948,-6.5937],[106.7975,-6.5930]]
-route={"type":"Feature","properties":{"name":"Lapangan Sempur · rute uji","mapar":1,"destination":{"name":"Lapangan Sempur · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.92,"seconds":740,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":800}]},"geometry":{"type":"LineString","coordinates":coords}}
+coords=[[106.80380,-6.60125],[106.80410,-6.60125],[106.80437,-6.60124],[106.80455,-6.60117],[106.80480,-6.60117],[106.80510,-6.60125],[106.80535,-6.60129]]
+route={"type":"Feature","properties":{"name":"Tugu Kujang · rute uji","mapar":1,"destination":{"name":"Tugu Kujang · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.17,"seconds":145,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":135}]},"geometry":{"type":"LineString","coordinates":coords}}
 xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
 tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
 adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/geoar.xml'",input=xml.encode("utf-8"))
@@ -91,7 +92,7 @@ try:
         if find("Mulai navigasi") is not None:break
     (out/"location-state.txt").write_bytes(sh("dumpsys","location",check=False))
     require("usable_test_fix",find("Mulai navigasi") is not None)
-    click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
+    shot("06-route-fixture");click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
     # UI tree may be non-idle during camera/map navigation; motion disabled above and GPS injected only once.
     require("navigation_active",find("Akhiri navigasi") is not None)
     click("Buka kamera AR");time.sleep(5);shot("08-ar")
