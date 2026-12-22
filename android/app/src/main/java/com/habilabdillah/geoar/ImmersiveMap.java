@@ -60,10 +60,10 @@ final class ImmersiveMap {
     void apply(Style style,int mode){
         if(style==null)return;
         Layer hill=style.getLayer(HILLS);
-        if(hill!=null)hill.setProperties(visibility(MapPresentation.relief(mode)?"visible":"none"));
+        if(hill!=null)hill.setProperties(visibility(MapPresentation.relief(mode)?Property.VISIBLE:Property.NONE));
         for(String id:buildingLayers){
             Layer layer=style.getLayer(id);
-            if(layer!=null)layer.setProperties(visibility(MapPresentation.buildings(mode)?"visible":"none"));
+            if(layer!=null)layer.setProperties(visibility(MapPresentation.buildings(mode)?Property.VISIBLE:Property.NONE));
         }
     }
 }
