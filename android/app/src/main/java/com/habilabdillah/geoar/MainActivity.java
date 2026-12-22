@@ -27,6 +27,7 @@ import org.json.*;
 import org.maplibre.android.MapLibre;
 import org.maplibre.android.maps.*;
 import org.maplibre.android.camera.CameraUpdateFactory;
+import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.geometry.*;
 import org.maplibre.android.style.sources.GeoJsonSource;
 import org.maplibre.android.style.layers.CircleLayer;
@@ -58,6 +59,9 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean cameraPermissionPending=false,openCameraAfterPermission=false,guidanceWarning=true;
     private double arOffRoute=Double.POSITIVE_INFINITY;
     private MapLibreMap map;
+    private final ImmersiveMap immersiveMap=new ImmersiveMap();
+    private Button mapModeButton;
+    private int mapMode=MapPresentation.RELIEF;
     private Style style;
     private LinearLayout root, topOverlay, searchOverlay, guideOverlay, sheet, sheetBody, footer;
     private BoundedScroll bodyScroll;
@@ -109,6 +113,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override public void onCreate(Bundle state){
         prefs=getSharedPreferences("geoar",MODE_PRIVATE);
+        mapMode=MapPresentation.normalize(prefs.getInt("mapPresentation",MapPresentation.RELIEF));
         // Retire the legacy road-network routing switch; retain saved files for migration.
         prefs.edit().remove("offlineRouting").apply();
         journey=new JourneyStore(getFilesDir());
@@ -266,8 +271,15 @@ public class MainActivity extends Activity implements LocationListener {
         locationButton.setElevation(dp(4));
         FrameLayout.LayoutParams loc=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
         loc.setMargins(0,0,dp(16),dp(16));mapRegion.addView(locationButton,loc);
+        mapModeButton=button(MapPresentation.label(mapMode),false,this::cycleMapMode);
+        mapModeButton.setMinHeight(dp(48));mapModeButton.setMinWidth(dp(64));
+        mapModeButton.setPadding(dp(8),0,dp(8),0);mapModeButton.setElevation(dp(3));
+        FrameLayout.LayoutParams modePos=new FrameLayout.LayoutParams(dp(72),dp(48),Gravity.BOTTOM|Gravity.END);
+        modePos.setMargins(0,0,dp(12),dp(72));mapRegion.addView(mapModeButton,modePos);
+        updateMapModeButton();
         mapCredit=text("© OpenStreetMap contributors  ·  MapLibre  ·  Valhalla",11,MUTED,false);
-        mapCredit.setPadding(dp(16),dp(2),dp(16),dp(2));mapCredit.setBackgroundColor(BG);root.addView(mapCredit);
+        mapCredit.setPadding(dp(16),dp(2),dp(16),dp(2));
+        mapCredit.setOnClickListener(v->{if(MapPresentation.relief(mapMode))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(ImmersiveMap.ATTRIBUTION)));});mapCredit.setBackgroundColor(BG);root.addView(mapCredit);
 
         sheet=column();sheet.setBackground(sheetShape());sheet.setElevation(dp(6));
         sheet.setPadding(dp(12),dp(4),dp(12),dp(6));
@@ -304,6 +316,7 @@ public class MainActivity extends Activity implements LocationListener {
         render(false);
         mapView.getMapAsync(m->{
             map=m;map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(-2.5,118),4.5));
+            applyMapMode(false);
             loadMapStyle();
             map.addOnCameraMoveStartedListener(reason->{if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)following=false;});
             map.addOnMapLongClickListener(p->{
@@ -577,6 +590,40 @@ public class MainActivity extends Activity implements LocationListener {
             edit.apply();
         });append(sheetBody,cb,0);
     }
+    private void updateMapModeButton(){
+        if(mapModeButton==null)return;
+        mapModeButton.setText(MapPresentation.label(mapMode));
+        mapModeButton.setContentDescription("Tampilan peta: "+MapPresentation.label(mapMode));
+        mapModeButton.setSelected(mapMode!=MapPresentation.FLAT);
+    }
+    private void updateMapAttribution(){
+        if(mapCredit==null||style==null)return;
+        String base=style.getSource("osm")!=null?"© OpenStreetMap contributors · MapLibre":
+            prefs.getString("offlineStyle","").isEmpty()?"OpenFreeMap © OpenMapTiles · OpenStreetMap":"MapLibre · atribusi penyedia pada peta";
+        mapCredit.setText(base+(MapPresentation.relief(mapMode)&&immersiveMap.hasRelief?" · DEM Mapzen (atribusi)":""));
+    }
+    private void applyMapMode(boolean animate){
+        updateMapModeButton();
+        if(map==null)return;
+        if(style!=null)immersiveMap.apply(style,mapMode);
+        map.getUiSettings().setTiltGesturesEnabled(MapPresentation.buildings(mapMode));
+        map.getUiSettings().setRotateGesturesEnabled(true);
+        CameraPosition old=map.getCameraPosition();
+        double pitch=MapPresentation.pitch(mapMode,old.tilt);
+        if(Math.abs(pitch-old.tilt)>.1){
+            org.maplibre.android.camera.CameraUpdate update=CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(old).tilt(pitch).build());
+            if(animate)camera(update,380);else map.moveCamera(update);
+        }
+        updateMapAttribution();
+    }
+    private void cycleMapMode(){
+        mapMode=MapPresentation.next(mapMode);prefs.edit().putInt("mapPresentation",mapMode).apply();
+        applyMapMode(true);
+        if(MapPresentation.buildings(mapMode)){
+            if(style!=null&&!immersiveMap.hasBuildings)toast("Bangunan 3D belum tersedia pada peta ini.");
+            else if(map!=null&&map.getCameraPosition().zoom<MapPresentation.BUILDING_MIN_ZOOM)toast("Perbesar peta untuk melihat bangunan 3D.");
+        }else if(MapPresentation.relief(mapMode)&&style!=null&&!immersiveMap.hasRelief)toast("Relief belum tersedia · peta tetap dapat digunakan.");
+    }
     private void loadMapStyle(){
         if(map==null)return;style=null;
         String custom=prefs.getString("offlineStyle","");
@@ -585,17 +632,18 @@ public class MainActivity extends Activity implements LocationListener {
         mapCredit.setText(custom.isEmpty()?"OpenFreeMap © OpenMapTiles · data OpenStreetMap":"MapLibre · atribusi penyedia pada peta");
         map.setStyle(new Style.Builder().fromUri(url),loaded->{
                 if(destroyed||token!=styleGeneration)return;
+                immersiveMap.install(loaded,dark);immersiveMap.apply(loaded,mapMode);
                 loaded.addSource(new GeoJsonSource("mapar-route"));loaded.addSource(new GeoJsonSource("mapar-gps"));loaded.addSource(new GeoJsonSource("mapar-destination"));
                 loaded.addLayer(new LineLayer("mapar-route-outline","mapar-route").withProperties(lineColor(dark?0xff182528:0xffffffff),lineWidth(9f)));
                 loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(0xff1789dc),lineWidth(6f)));
                 loaded.addLayer(new CircleLayer("mapar-gps-dot","mapar-gps").withProperties(circleRadius(8f),circleColor(0xff176dff),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
                 loaded.addLayer(new CircleLayer("mapar-dest-dot","mapar-destination").withProperties(circleRadius(9f),circleColor(0xffc74134),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
-                style=loaded;draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);
+                style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);
         });
         // External style unavailable: preserve a route/location overlay with the OSM raster fallback.
         clock.postDelayed(()->{if(!destroyed&&token==styleGeneration&&style==null){
             ++styleGeneration;mapCredit.setText("© OpenStreetMap contributors · MapLibre · Valhalla");
-            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;style=loaded;draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);});
+            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;immersiveMap.install(loaded,dark);style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);});
         }},12000);
     }
     private void offlinePanel(){
@@ -801,7 +849,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void recenter(boolean requested){
         if(!hasLocation()){if(requested)requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},4);return;}
         if(!usable()){if(requested){toast("Menunggu posisi GPS yang akurat");startGPS();}return;}
-        if(map!=null){centered=true;following=navigating;camera(CameraUpdateFactory.newLatLngZoom(new LatLng(fix.getLatitude(),fix.getLongitude()),16),250);}
+        if(map!=null){centered=true;following=navigating;camera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(fix.getLatitude(),fix.getLongitude())).zoom(16).tilt(MapPresentation.pitch(mapMode,map.getCameraPosition().tilt)).build()),250);}
     }
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void search(){
@@ -883,7 +931,8 @@ public class MainActivity extends Activity implements LocationListener {
             LatLngBounds.Builder bounds=new LatLngBounds.Builder();for(RouteGeometry.Point p:expected.points)bounds.include(new LatLng(p.lat,p.lon));
             int top=Math.min(dp(112),Math.max(dp(16),mapView.getHeight()/3));
             int bottom=Math.min(dp(24),Math.max(dp(8),mapView.getHeight()/8));
-            try{camera(CameraUpdateFactory.newLatLngBounds(bounds.build(),dp(24),top,dp(24),bottom),300);}
+            try{camera(CameraUpdateFactory.newLatLngBounds(bounds.build(),dp(24),top,dp(24),bottom),300);
+                if(MapPresentation.buildings(mapMode))mapView.postDelayed(()->{if(!destroyed&&route==expected&&MapPresentation.buildings(mapMode))applyMapMode(true);},360);}
             catch(RuntimeException ignored){}
         },100);
     }
