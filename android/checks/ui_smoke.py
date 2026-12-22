@@ -11,7 +11,13 @@ def adb(*args,check=True,timeout=25,input=None):
     if check and p.returncode:raise RuntimeError(p.stderr.decode(errors="replace"))
     return p.stdout
 def sh(*args,check=True,timeout=25):return adb("shell",*args,check=check,timeout=timeout)
-def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=15))
+record_started=None;record_events=[]
+def event(kind,**fields):
+    if record_started is not None:record_events.append({"t":round(time.monotonic()-record_started,3),"kind":kind,**fields})
+def shot(name):
+    (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=15))
+    event("screen",name=name)
+
 gps_seq=0
 def gps():
     # Explicit Android test provider yields a fresh location with accuracy and monotonic time.
@@ -43,11 +49,11 @@ def find(label,exact=True,enabled=True):
 def click(label,exact=True,required=True):
     p=find(label,exact) or find(label,exact)
     if not p and label in ("Kelola perjalanan jauh","Buka rute tersimpan","Hitung ulang"):
-        sh("input","swipe","270","1000","270","760","300");time.sleep(.5);p=find(label,exact)
+        event("swipe",x=270,y=1000,x2=270,y2=760,duration=.3);sh("input","swipe","270","1000","270","760","300");time.sleep(.5);p=find(label,exact)
     if not p:
         if required:raise AssertionError("Missing control: "+label)
         return False
-    sh("input","tap",str(p[0]),str(p[1]));time.sleep(.8);return True
+    event("tap",label=label,x=p[0],y=p[1]);sh("input","tap",str(p[0]),str(p[1]));time.sleep(.8);return True
 def resumed():
     raw=sh("dumpsys","activity","activities").decode(errors="replace")
     return any(pkg in line for line in raw.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line)
@@ -82,6 +88,16 @@ seed("journey-v1/journey.json",{"format":"mapar-journey-1","walking":True,"activ
 seed("roadpack.json",{"format":"mapar-roadpack-1","directed":True,"name":"Jaringan uji lokal","source":"fixture sintetis CI","date":"2026-12-22","nodes":coords,"edges":[[i,i+1,3,25,False,False] for i in range(len(coords)-1)],"forbiddenTurns":[]})
 sh("pm","grant",pkg,"android.permission.POST_NOTIFICATIONS",check=False)
 gps()
+# Capture real emulator interactions separately from the test verdict.
+# Recording failure does not change the smoke assertions.
+rec=None
+try:
+    sh("settings","put","system","show_touches","1",check=False)
+    sh("rm","-f","/sdcard/mapar-smoke.mp4",check=False)
+    rec=subprocess.Popen(["adb","shell","screenrecord","--size","540x1170","--bit-rate","2500000","--time-limit","180","/sdcard/mapar-smoke.mp4"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    record_started=time.monotonic()
+    time.sleep(1)
+except Exception as e:print("Optional recording:",e,flush=True)
 try:
     sh("am","start","-n",pkg+"/.MainActivity");time.sleep(14);gps();shot("01-home-light")
     require("launch",resumed())
@@ -127,6 +143,16 @@ try:
 except Exception as e:
     status["error"]=str(e);shot("99-failure");raise
 finally:
+    (out/"touch-events.json").write_text(json.dumps(record_events,indent=2))
+    if rec is not None:
+        try:
+            sh("pkill","-INT","screenrecord",check=False,timeout=8)
+            rec.wait(timeout=12)
+            adb("pull","/sdcard/mapar-smoke.mp4",str(out/"emulator-interactions.mp4"),check=False,timeout=35)
+        except Exception as e:
+            print("Optional recording export:",e,flush=True)
+            if rec.poll() is None:rec.terminate()
+        sh("settings","put","system","show_touches","0",check=False)
     (out/"status.json").write_text(json.dumps(status,indent=2))
     (out/"logcat.txt").write_bytes(adb("logcat","-d","-t","350",check=False))
     print(status,flush=True)

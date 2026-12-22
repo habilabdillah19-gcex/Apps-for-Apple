@@ -56,6 +56,13 @@ public class ArMathChecks {
         float[] label=LandmarkMath.label(395,150,120,410,70,700,15,17);
         check(label!=null&&label[0]+60<=395&&label[0]<395&&label[1]<150,"edge label moves, pin stays");
         check(LandmarkMath.label(420,150,120,410,70,700,15,17)==null,"outside pin never pinned to edge");
+        float[] closeMarker=LandmarkMath.markerSize(5,0,false),farMarker=LandmarkMath.markerSize(65,0,false);
+        check(closeMarker[0]>farMarker[0]&&closeMarker[1]>farMarker[1],"marker shrinks with POI distance");
+        check(Arrays.equals(LandmarkMath.markerSize(25,0,false),LandmarkMath.markerSize(25,550,false)),"reduced motion marker stable");
+        check(LandmarkMath.markerSize(25,550,true)[0]>LandmarkMath.markerSize(25,0,true)[0],"gentle pulse changes body size only");
+        check(LandmarkMath.markerFit(391,150,410,70,700,20,25,5)>0,"edge marker shrinks without moving tip");
+        check(LandmarkMath.markerFit(409,150,410,70,700,20,25,5)==0,"offscreen marker hidden rather than moved");
+        check(LandmarkMath.markerFit(200,78,410,70,700,20,25,5)==0,"marker never overlaps top HUD");
         System.out.println("AR projection, alignment and POI landmark checks passed");
     }
 }

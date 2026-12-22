@@ -412,18 +412,41 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 RectF.intersects(landmarkPin,new RectF(x-dp(20),y-dp(25),x+dp(20),y+dp(16)));
         }
         private void drawLandmark(Canvas c,String name,float x,float y){
-            if(name==null||name.isEmpty())return;
-            p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(14));
+            if(name==null||name.isEmpty()||arrived||warning||position==null||landmarkPlace==null)return;
+            double metres=RouteGeometry.distance(positionPoint(),landmarkPlace.point);
+            if(route==null||!position.hasAccuracy()||!LandmarkMath.near(positionPoint(),landmarkPlace.point,
+                route.lengths[route.lengths.length-1]-progress,position.getAccuracy()))return;
+            float[] size=LandmarkMath.markerSize(metres,SystemClock.uptimeMillis(),motion);
+            float half=dp(size[0]),height=dp(size[1]),top=topHud.getBottom()+dp(8),bottom=bottomHud.getTop()-dp(8);
+            float fit=LandmarkMath.markerFit(x,y,getWidth(),top,bottom,half,height,dp(5));
+            if(fit==0)return;
+            half*=fit;height*=fit;
+            // The tip is the world projection; never move it to make room for text.
+            path.reset();path.moveTo(x-half,y-height);path.lineTo(x+half,y-height);path.lineTo(x,y);path.close();
+            p.clearShadowLayer();p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
+            p.setColor(0x1847D8C2);p.setStrokeWidth(dp(9));c.drawPath(path,p);
+            p.setColor(0x3547D8C2);p.setStrokeWidth(dp(5));c.drawPath(path,p);
+            p.setColor(0x6547D8C2);p.setStrokeWidth(dp(2.8f));c.drawPath(path,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(0x6947D8C2);c.drawPath(path,p);
+            p.setStyle(Paint.Style.STROKE);p.setColor(0xffA0FFED);p.setStrokeWidth(dp(1.4f));c.drawPath(path,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawCircle(x,y,dp(1.5f),p);
+            // No card, leader line or duplicate distance. The label is optional if it cannot fit.
+            p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(13));
             String label=android.text.TextUtils.ellipsize("≈ "+name,new android.text.TextPaint(p),getWidth()-dp(32),android.text.TextUtils.TruncateAt.END).toString();
-            float textWidth=p.measureText(label),textHeight=dp(17);
-            float[] q=LandmarkMath.label(x,y,textWidth,getWidth(),topHud.getBottom()+dp(8),bottomHud.getTop()-dp(8),dp(15),textHeight);
-            if(q==null)return;
-            // Keep the pin fixed; only the label's layout is adjusted.
-            p.setColor(MINT);p.setStrokeWidth(dp(1));c.drawLine(x,y,q[0],q[1]<y?q[1]+dp(4):q[1]-textHeight-dp(3),p);
-            c.drawCircle(x,y,dp(3),p);p.setColor(WHITE);p.setShadowLayer(dp(1.1f),0,dp(1),0x66000000);
-            c.drawText(label,q[0],q[1],p);p.clearShadowLayer();
-            landmarkPin.set(x-dp(24),y-dp(24),x+dp(24),y+dp(24));
-            landmarkHit.set(q[0]-textWidth/2-dp(8),q[1]-dp(25),q[0]+textWidth/2+dp(8),q[1]+dp(12));
+            float textWidth=p.measureText(label),textHeight=dp(16);
+            float[] q=LandmarkMath.label(x,y-height-dp(3),textWidth,getWidth(),top,bottom,dp(10),textHeight);
+            if(q!=null&&q[1]>y-height-dp(5))q=null;
+            // If the label cannot fit above the triangle, use the space beneath its tip.
+            if(q==null&&y+dp(23)<bottom){
+                float tx=Math.max(dp(12)+textWidth/2,Math.min(getWidth()-dp(12)-textWidth/2,x));
+                q=new float[]{tx,y+dp(21)};
+            }
+            if(q!=null){
+                p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1),0x66000000);
+                c.drawText(label,q[0],q[1],p);p.clearShadowLayer();
+                landmarkHit.set(q[0]-textWidth/2-dp(8),q[1]-dp(19),q[0]+textWidth/2+dp(8),q[1]+dp(8));
+            }
+            landmarkPin.set(x-Math.max(dp(24),half+dp(5)),y-height-dp(5),x+Math.max(dp(24),half+dp(5)),y+dp(10));
         }
         @Override public boolean onTouchEvent(android.view.MotionEvent e){
             if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)return landmarkHit.contains(e.getX(),e.getY())||landmarkPin.contains(e.getX(),e.getY());

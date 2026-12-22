@@ -26,6 +26,22 @@ final class LandmarkMath {
     static boolean inFrame(double x,double y,double depth){
         return Double.isFinite(x)&&Double.isFinite(y)&&Double.isFinite(depth)&&depth>1&&Math.abs(x)<.97&&Math.abs(y)<.97;
     }
+    /** Screen-size cue for a geographically projected POI. Distances use the POI, not the route endpoint.
+     * Its tip is immovable; the body can breathe slightly without shifting the geographical reference.
+     * Return half width and height in dp. Reduced motion uses a fixed size. */
+    static float[] markerSize(double metres,long elapsed,boolean motion){
+        double d=Double.isFinite(metres)?Math.max(3,Math.min(65,metres)):65;
+        double base=11+9*(1-(d-3)/62);
+        double pulse=motion?1+.055*Math.sin((elapsed%2200)*Math.PI*2/2200):1;
+        float half=(float)(base*pulse);
+        return new float[]{half,half*1.25f};
+    }
+    /** Fit a triangle without moving its tip. Hide instead of pinning it to a screen edge. */
+    static float markerFit(float x,float y,float width,float top,float bottom,float half,float height,float glow){
+        if(!Float.isFinite(x)||!Float.isFinite(y)||half<=0||height<=0||x<=glow||x>=width-glow||y>=bottom-glow)return 0;
+        float fit=Math.min(1,Math.min((Math.min(x,width-x)-glow)/half,(y-top-glow)/height));
+        return fit>=.62f?fit:0;
+    }
     /** Return a text centre and baseline; pin remains unchanged. Text moves left/right or
      * below the pin to avoid clipping, and a leader preserves the geographic reference. */
     static float[] label(float pinX,float pinY,float textWidth,float width,float top,float bottom,float margin,float textHeight){

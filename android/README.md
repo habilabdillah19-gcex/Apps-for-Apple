@@ -118,3 +118,7 @@ The user-selected POI latitude/longitude, not the snapped route endpoint, is pro
 - Loss of internet or server failure reports an error; no fabricated fallback route is generated. When off route without internet, AR guidance remains uncertain and requests connectivity.
 - AR out-of-view heading cue uses compact chevrons without duplicate turn text. Actual route maneuvers remain in navigation instructions.
 - Debug APK artifact: `Map.AR-Android-v1.13.0-rc3`. Real-device walking, GPS, ARCore and live service availability still require field tests.
+
+## V1.14.0 — Immersive AR
+
+Landmark rendering uses an original turquoise downward triangle with an in-place, distance-scaled breathing animation and layered glow. The tip remains fixed to the projected geographic POI, separately from the road route endpoint. When the marker does not fit the usable camera area it is hidden, not relocated. The plain text label is optional, with no card or duplicated distance. Reduced-motion settings disable marker animation. Offscreen hints and ground path chevrons remain separate; GPS quality gates still apply. Landmark position is approximate, and the marker itself is a screen-projected AR annotation, not an occlusion-tested 3D object. Ground markers retain the existing ARCore depth/plane support. Online-only route calculation remains unchanged.
