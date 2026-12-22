@@ -5,13 +5,14 @@ import org.maplibre.android.offline.*;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
-/** Only explicitly licensed, user-specified style URLs. No OSM public tile prefetch. */
+/** OpenFreeMap permits small, user-triggered native offline packs. Other styles need explicit provider permission. */
 final class OfflineMaps {
     private final OfflineManager manager;
     private OfflineRegion active;
     private boolean creating;
     private int epoch;
     OfflineMaps(Context context){manager=OfflineManager.getInstance(context.getApplicationContext());}
+    static String defaultStyle(boolean dark){return "https://tiles.openfreemap.org/styles/"+(dark?"dark":"liberty");}
     static boolean allowedStyle(String value){
         try{
             java.net.URI uri=new java.net.URI(value);
@@ -29,7 +30,7 @@ final class OfflineMaps {
         double west=center.getLongitude()-dlon,east=center.getLongitude()+dlon;
         if(south>=north||west<-180||east>180){status.accept("Area ini tidak didukung.");return;}
         LatLngBounds bounds=new LatLngBounds.Builder().include(new LatLng(south,west)).include(new LatLng(north,east)).build();
-        OfflineTilePyramidRegionDefinition definition=new OfflineTilePyramidRegionDefinition(style,bounds,12,16,1f);
+        OfflineTilePyramidRegionDefinition definition=new OfflineTilePyramidRegionDefinition(style,bounds,12,16,1f,false);
         int token=++epoch;creating=true;status.accept("Menyiapkan area offline…");
         manager.createOfflineRegion(definition,"Map.AR local region".getBytes(StandardCharsets.UTF_8),new OfflineManager.CreateOfflineRegionCallback(){
             public void onCreate(OfflineRegion region){
@@ -40,7 +41,7 @@ final class OfflineMaps {
                     public void onStatusChanged(OfflineRegionStatus s){
                         if(token!=epoch)return;
                         status.accept(s.isComplete()?"Area offline tersimpan.":"Mengunduh "+s.getCompletedResourceCount()+"/"+s.getRequiredResourceCount()+" resource");
-                        if(s.isComplete()||s.getCompletedResourceCount()>3000||s.getCompletedResourceSize()>100L*1024*1024){
+                        if(s.isComplete()||s.getCompletedResourceCount()>=2500||s.getCompletedResourceSize()>=45L*1024*1024){
                             if(!s.isComplete())status.accept("Batas ukuran tercapai; area belum lengkap.");
                             stop();
                         }

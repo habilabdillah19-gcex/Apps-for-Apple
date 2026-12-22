@@ -58,17 +58,15 @@ coords=[[106.7903,-6.5950],[106.7904,-6.5947],[106.7910,-6.5943],[106.7922,-6.59
 route={"type":"Feature","properties":{"name":"Lapangan Sempur · rute uji","mapar":1,"destination":{"name":"Lapangan Sempur · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.92,"seconds":740,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":800}]},"geometry":{"type":"LineString","coordinates":coords}}
 xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
 tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
-adb("push",str(tmp),"/data/local/tmp/mapar-fixture.xml");sh("chmod","644","/data/local/tmp/mapar-fixture.xml")
-sh("run-as",pkg,"mkdir","-p","shared_prefs")
-sh("run-as",pkg,"cp","/data/local/tmp/mapar-fixture.xml","shared_prefs/geoar.xml")
+adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/geoar.xml'",input=xml.encode("utf-8"))
 gps()
 try:
-    sh("am","start","-n",pkg+"/.MainActivity");time.sleep(7);gps();shot("01-home-light")
+    sh("am","start","-n",pkg+"/.MainActivity");time.sleep(14);gps();shot("01-home-light")
     require("launch",resumed())
     require("home_light",find("Mau ke mana?") is not None)
     click("Pengaturan");shot("02-settings-light")
     require("theme_controls",find("Gelap") is not None)
-    click("Gelap");time.sleep(5);gps();shot("03-home-dark")
+    click("Gelap");time.sleep(14);gps();shot("03-home-dark")
     require("dark_theme_recreation",resumed())
     pref=sh("run-as",pkg,"cat","shared_prefs/geoar.xml").decode("utf-8")
     require("dark_theme_persisted",">dark</string>" in pref)

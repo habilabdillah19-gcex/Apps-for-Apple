@@ -75,6 +75,7 @@ public class MainActivity extends Activity implements LocationListener {
     private String pendingExport;
     private OfflineMaps offlineMaps;
     private TextView mapCredit;
+    private int styleGeneration;
     private final int IMPORT_ROUTE=42,EXPORT_FILE=43;
     private List<Network.Place> results=new ArrayList<>();
     private TextToSpeech tts;
@@ -503,7 +504,7 @@ public class MainActivity extends Activity implements LocationListener {
             SharedPreferences.Editor edit=prefs.edit().putBoolean("historyEnabled",on);if(!on)edit.remove("history");edit.apply();
         });append(sheetBody,history,0);
         append(sheetBody,placeRow("Server pencarian dan rute",()->open(Panel.SERVERS)),8);
-        append(sheetBody,placeRow("Sumber peta dan atribusi",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.openstreetmap.org/copyright")))),8);
+        append(sheetBody,placeRow("Sumber peta dan atribusi",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://openfreemap.org/quick_start/")))),8);
         append(sheetBody,placeRow("Hapus semua tujuan tersimpan",()->new AlertDialog.Builder(this).setMessage("Hapus Rumah, Kantor, favorit, dan riwayat?")
             .setPositiveButton("Hapus",(d,i)->{prefs.edit().remove("home").remove("work").remove("favorites").remove("history").apply();toast("Tujuan tersimpan dihapus");})
             .setNegativeButton("Batal",null).show()),8);
@@ -537,31 +538,39 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void loadMapStyle(){
         if(map==null)return;style=null;
-        String url=prefs.getString("offlineStyle","");
-        if(!url.isEmpty()&&OfflineMaps.allowedStyle(url)){
-            mapCredit.setText("MapLibre · Valhalla · atribusi penyedia pada peta");
-            map.setStyle(new Style.Builder().fromUri(url),loaded->{
-                if(destroyed)return;
+        String custom=prefs.getString("offlineStyle","");
+        String url=OfflineMaps.allowedStyle(custom)?custom:OfflineMaps.defaultStyle(dark);
+        final int token=++styleGeneration;
+        mapCredit.setText(custom.isEmpty()?"OpenFreeMap © OpenMapTiles · data OpenStreetMap":"MapLibre · atribusi penyedia pada peta");
+        map.setStyle(new Style.Builder().fromUri(url),loaded->{
+                if(destroyed||token!=styleGeneration)return;
                 loaded.addSource(new GeoJsonSource("mapar-route"));loaded.addSource(new GeoJsonSource("mapar-gps"));loaded.addSource(new GeoJsonSource("mapar-destination"));
                 loaded.addLayer(new LineLayer("mapar-route-outline","mapar-route").withProperties(lineColor(dark?0xff182528:0xffffffff),lineWidth(9f)));
                 loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(0xff1789dc),lineWidth(6f)));
                 loaded.addLayer(new CircleLayer("mapar-gps-dot","mapar-gps").withProperties(circleRadius(8f),circleColor(0xff176dff),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
                 loaded.addLayer(new CircleLayer("mapar-dest-dot","mapar-destination").withProperties(circleRadius(9f),circleColor(0xffc74134),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
-                style=loaded;draw();if(usable())recenter(false);
-            });
-        }else{
-            mapCredit.setText("© OpenStreetMap contributors  ·  MapLibre  ·  Valhalla");
-            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;style=loaded;draw();if(usable())recenter(false);});
-        }
+                style=loaded;draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);
+        });
+        // External style unavailable: preserve a route/location overlay with the OSM raster fallback.
+        clock.postDelayed(()->{if(!destroyed&&token==styleGeneration&&style==null){
+            ++styleGeneration;mapCredit.setText("© OpenStreetMap contributors · MapLibre · Valhalla");
+            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;style=loaded;draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);});
+        }},12000);
     }
     private void offlinePanel(){
         heading.setText("Peta offline");
-        append(sheetBody,text("Simpan area sekitar posisi peta (±1 km, zoom 12–16) dari style HTTPS yang secara eksplisit mengizinkan unduhan offline. Tile publik OpenStreetMap tidak didukung untuk unduhan.",13,MUTED,false),0);
+        append(sheetBody,text("Simpan area sekitar posisi peta (±1 km, zoom 12–16) dari OpenFreeMap. Unduhan dibatasi; pilih ulang tema untuk mengunduh style yang berbeda bila diperlukan.",13,MUTED,false),0);
         EditText url=new EditText(this);url.setText(prefs.getString("offlineStyle",""));url.setSingleLine(true);url.setHint("URL style HTTPS berlisensi");url.setTextSize(13);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         append(sheetBody,url,8);
         CheckBox permit=new CheckBox(this);permit.setText("Penyedia saya mengizinkan penggunaan offline dan penyimpanan tile");permit.setTextColor(INK);append(sheetBody,permit,8);
-        TextView state=text("Tidak ada unduhan aktif.",12,MUTED,false);append(sheetBody,state,8);
-        append(sheetBody,button("Gunakan style & unduh area",true,()->{
+        TextView state=text("Tidak ada unduhan aktif.",12,MUTED,false);
+        Button download=button("Unduh area ini",true,()->{
+            if(map==null||map.getCameraPosition().target==null){toast("Peta belum siap.");return;}
+            String current=OfflineMaps.defaultStyle(dark);LatLng center=map.getCameraPosition().target;
+            if(!prefs.getString("offlineStyle","").isEmpty()){prefs.edit().remove("offlineStyle").apply();loadMapStyle();}
+            offlineMaps.download(current,center,state::setText);
+        });sheetBody.addView(download,1);append(sheetBody,state,8);
+        append(sheetBody,button("Gunakan style khusus & unduh area",false,()->{
             String value=url.getText().toString().trim();
             if(!permit.isChecked()||!OfflineMaps.allowedStyle(value)||map==null){toast("Masukkan style HTTPS berlisensi dan konfirmasi hak offline.");return;}
             LatLng center=map.getCameraPosition().target;if(center==null)return;
