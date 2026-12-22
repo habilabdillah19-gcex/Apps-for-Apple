@@ -46,6 +46,29 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private volatile Marker[] markers=EMPTY;
     private volatile double edgeAngle=Double.NaN;
     private volatile boolean tracking=false;
+    private volatile SceneContrast contrast;
+    private long lastContrast;
+    private final float[] viewSamples=SceneContrast.viewPoints(),imageSamples=new float[SceneContrast.COUNT*2];
+    SceneContrast contrast(){return contrast;}
+    private void sampleContrast(Frame frame){
+        long now=SystemClock.uptimeMillis();
+        if(frame.getTimestamp()==0||now-lastContrast<250)return;
+        lastContrast=now;
+        // Acquire only the CPU luma plane and release it immediately. Failure must not interrupt AR.
+        try(android.media.Image image=frame.acquireCameraImage()){
+            frame.transformCoordinates2d(Coordinates2d.VIEW_NORMALIZED,viewSamples,Coordinates2d.IMAGE_PIXELS,imageSamples);
+            android.media.Image.Plane plane=image.getPlanes()[0];
+            ByteBuffer bytes=plane.getBuffer();int base=bytes.position(),limit=bytes.limit();
+            float[] values=new float[SceneContrast.COUNT];
+            for(int i=0;i<values.length;i++){
+                int x=Math.max(0,Math.min(image.getWidth()-1,(int)imageSamples[2*i]));
+                int y=Math.max(0,Math.min(image.getHeight()-1,(int)imageSamples[2*i+1]));
+                int offset=base+y*plane.getRowStride()+x*plane.getPixelStride();
+                values[i]=offset>=base&&offset<limit?SceneContrast.cameraY(bytes.get(offset)&255):.35f;
+            }
+            contrast=new SceneContrast(values,contrast,now);
+        }catch(Exception|LinkageError unavailable){/* retain the last sample until it expires */}
+    }
     private Network.Route arrivalRoute;
     private long arrivalStarted=-1;
     private volatile Input input;
@@ -309,7 +332,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             int rotation=host.getWindowManager().getDefaultDisplay().getRotation();
             if(rotation!=displayRotation){session.setDisplayGeometry(rotation,width,height);displayRotation=rotation;}
             if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
-            Frame frame=session.update();background(frame);Camera camera=frame.getCamera();
+            Frame frame=session.update();background(frame);sampleContrast(frame);Camera camera=frame.getCamera();
             locked=false;tracking=false;edgeAngle=Double.NaN;markers=EMPTY;
             if(camera.getTrackingState()!=TrackingState.TRACKING){
                 status="ARCore · gerakkan perlahan";return;

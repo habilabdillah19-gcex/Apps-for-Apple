@@ -29,7 +29,9 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final TextureView camera;
     private ArCoreScene scene;
     private final Overlay overlay;
-    private final TextView instruction,distance,remaining,status,tracking;
+    private final TextView instruction,distance,remaining,status,tracking,title,caution;
+    private SceneContrast sensorContrast;
+    private boolean trackingCaution=true;
     private final LinearLayout topHud,bottomHud;
     private double lastWaypoint=-1;
     private long lastFeedbackFix=-1,lastCueAt=-10000,lastSensorFrame=0;
@@ -71,17 +73,17 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         addView(scene==null?camera:scene,new LayoutParams(-1,-1));
         // Full-width edge fades preserve legibility. No rounded explanatory panels or compass widget.
         View upperFade=new View(host);
-        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xD0071715,0x00071715}));
+        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x20071715,0x00071715}));
         addView(upperFade,new LayoutParams(-1,dp(134),Gravity.TOP));
         View lowerFade=new View(host);
-        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xDB081817,0x00081817}));
+        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0x24081817,0x00081817}));
         addView(lowerFade,new LayoutParams(-1,dp(112),Gravity.BOTTOM));
         overlay=new Overlay(host);overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(overlay,new LayoutParams(-1,-1));
 
         topHud=column();topHud.setGravity(Gravity.START);
         LinearLayout titleRow=new LinearLayout(host);titleRow.setOrientation(LinearLayout.HORIZONTAL);titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=label("JALAN KAKI",11,MINT,true);
+        title=label("JALAN KAKI",11,MINT,true);
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         tracking=label("Menyiapkan AR",10,WHITE,true);tracking.setGravity(Gravity.END);titleRow.addView(tracking);
         topHud.addView(titleRow);
@@ -103,7 +105,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         map.setPadding(dp(10),0,dp(10),0);map.setOnClickListener(v->onMap.run());
         LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(68),dp(48));m.leftMargin=dp(10);bottomRow.addView(map,m);
         bottomHud.addView(bottomRow);
-        TextView caution=label("AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
+        caution=label("AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
         LayoutParams bottomParams=new LayoutParams(-1,-2,Gravity.BOTTOM);bottomParams.setMargins(dp(16),0,dp(16),dp(12));addView(bottomHud,bottomParams);
         sensors=(SensorManager)host.getSystemService(Context.SENSOR_SERVICE);
         rotationSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
@@ -190,10 +192,41 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private void setStatus(String text,boolean caution){
         if(!text.contentEquals(status.getText()))status.setText(text);
-        int color=caution?0xffffD28C:MINT;if(status.getCurrentTextColor()!=color)status.setTextColor(color);
+        trackingCaution=caution;
         String quality=caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor";
         if(!quality.contentEquals(tracking.getText()))tracking.setText(quality);
-        tracking.setTextColor(caution?0xffffD28C:MINT);
+        
+    }
+    private SceneContrast sceneContrast(){return scene!=null?scene.contrast():sensorContrast;}
+    private boolean darkInk(float left,float top,float right,float bottom){
+        SceneContrast sample=sceneContrast();
+        return sample!=null&&getWidth()>0&&getHeight()>0&&sample.darkInk(left/getWidth(),top/getHeight(),right/getWidth(),bottom/getHeight(),SystemClock.uptimeMillis());
+    }
+    private void adaptHud(TextView text,int kind){
+        if(text.getVisibility()!=View.VISIBLE||text.getWidth()==0)return;
+        Rect bounds=new Rect(0,0,text.getWidth(),text.getHeight());offsetDescendantRectToMyCoords(text,bounds);
+        android.text.Layout layout=text.getLayout();
+        float left=0,right=text.getWidth();
+        if(layout!=null&&layout.getLineCount()>0){
+            left=Float.MAX_VALUE;right=0;
+            for(int i=0;i<layout.getLineCount();i++){left=Math.min(left,layout.getLineLeft(i));right=Math.max(right,layout.getLineRight(i));}
+        }
+        boolean dark=darkInk(bounds.left+left,bounds.top,bounds.left+right,bounds.bottom);
+        int ink=SceneContrast.ink(dark,kind);
+        if(text.getCurrentTextColor()!=ink){text.setTextColor(ink);text.setShadowLayer(dp(2.5f),0,0,dark?0xb0e4fff7:0x88091f1b);}
+    }
+    private void updateSceneContrast(){
+        if(scene==null&&previewReady&&camera.isAvailable()){
+            Bitmap bitmap=null;
+            try{
+                bitmap=camera.getBitmap(SceneContrast.COLS,SceneContrast.ROWS);
+                if(bitmap!=null){int[] pixels=new int[SceneContrast.COUNT];bitmap.getPixels(pixels,0,SceneContrast.COLS,0,0,SceneContrast.COLS,SceneContrast.ROWS);
+                    float[] samples=new float[pixels.length];for(int i=0;i<samples.length;i++)samples[i]=SceneContrast.rgb(pixels[i]);
+                    sensorContrast=new SceneContrast(samples,sensorContrast,SystemClock.uptimeMillis());}
+            }catch(RuntimeException ignored){}finally{if(bitmap!=null)bitmap.recycle();}
+        }
+        adaptHud(title,1);adaptHud(tracking,trackingCaution?2:1);adaptHud(distance,0);adaptHud(instruction,0);
+        adaptHud(remaining,0);adaptHud(status,trackingCaution?2:1);adaptHud(caution,0);
     }
     private String blocker(){
         if(!cameraProblem.isEmpty())return cameraProblem;
@@ -213,6 +246,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         boolean good;
         if(scene!=null){good=scene.locked();setStatus(scene.status(),!good);}
         else{String why=blocker();good=why.isEmpty();setStatus(good?"GPS ±"+Math.round(position.getAccuracy())+" m · AR sensor":why,!good);}
+        updateSceneContrast();
         double angle=arrived?Double.NaN:scene!=null?scene.edgeAngle():good?targetAngle():Double.NaN;
         int side=ArExperience.edge(angle,scene!=null?35:Math.max(26,hfov*.55),edgeDirection);
         if(side!=0&&side!=edgeDirection&&SystemClock.uptimeMillis()-lastCueAt>2200){
@@ -360,7 +394,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20)||landmarkCollision(x,y))continue;
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xD9CCFBEF);c.drawLine(x,y+dp(5),x,y+dp(12),p);
                 p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
+                p.setTextSize(dp(i%2==0?17:13));boolean dark=darkInk(x-dp(18),y-dp(25),x+dp(18),y+dp(4));p.setColor(SceneContrast.ink(dark,0));p.setShadowLayer(dp(2.2f),0,0,dark?0xb0e4fff7:0x88091f1b);
                 c.drawText(names[i],x,y,p);if(azimuthEnabled){p.setTextSize(dp(10));c.drawText(String.format(Locale.US,"%03d°",i*45),x,y-dp(19),p);}p.clearShadowLayer();
             }
         }
@@ -375,7 +409,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                     float x=marker.x*getWidth(),y=marker.y*getHeight();
                     if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20)||landmarkCollision(x,y))continue;
                     p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                    p.setTextSize(dp(marker.name.length()==1?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
+                    p.setTextSize(dp(marker.name.length()==1?17:13));boolean dark=darkInk(x-dp(18),y-dp(25),x+dp(18),y+dp(4));p.setColor(SceneContrast.ink(dark,0));p.setShadowLayer(dp(2.2f),0,0,dark?0xb0e4fff7:0x88091f1b);
                     canvas.drawText(marker.name,x,y,p);
                     if(azimuthEnabled){int idx=Arrays.asList("N","NE","E","SE","S","SW","W","NW").indexOf(marker.name);if(idx>=0){p.setTextSize(dp(10));canvas.drawText(String.format(Locale.US,"%03d°",idx*45),x,y-dp(19),p);}}
                     p.clearShadowLayer();
@@ -432,7 +466,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawCircle(x,y,dp(1.5f),p);
             // No card, leader line or duplicate distance. The label is optional if it cannot fit.
             p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(13));
-            String label=android.text.TextUtils.ellipsize("≈ "+name,new android.text.TextPaint(p),getWidth()-dp(32),android.text.TextUtils.TruncateAt.END).toString();
+            String label=android.text.TextUtils.ellipsize(name,new android.text.TextPaint(p),getWidth()-dp(32),android.text.TextUtils.TruncateAt.END).toString();
             float textWidth=p.measureText(label),textHeight=dp(16);
             float[] q=LandmarkMath.label(x,y-height-dp(3),textWidth,getWidth(),top,bottom,dp(10),textHeight);
             if(q!=null&&q[1]>y-height-dp(5))q=null;
@@ -442,7 +476,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 q=new float[]{tx,y+dp(21)};
             }
             if(q!=null){
-                p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1),0x66000000);
+                boolean dark=darkInk(q[0]-textWidth/2,q[1]-textHeight,q[0]+textWidth/2,q[1]);
+                p.setColor(SceneContrast.ink(dark,1));p.setShadowLayer(dp(3.5f),0,0,dark?0xb0b6ffeb:0xcc47d8c2);
                 c.drawText(label,q[0],q[1],p);p.clearShadowLayer();
                 landmarkHit.set(q[0]-textWidth/2-dp(8),q[1]-dp(19),q[0]+textWidth/2+dp(8),q[1]+dp(8));
             }
