@@ -340,7 +340,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             while(iter.hasNext()){Map.Entry<Long,Anchor> entry=iter.next();if(entry.getKey()/100.0<first-1){entry.getValue().detach();iter.remove();}}
             for(double at=Math.floor(Math.min(total-.8,in.progress+14)/ArExperience.WORLD_INTERVAL)*ArExperience.WORLD_INTERVAL;at>=first&&!in.arrived;at-=ArExperience.WORLD_INTERVAL){
                 float opacity=ArExperience.opacity(at-in.progress,1.6,14.5);
-                if(opacity>.03f&&arrow(frame,camera,in,at,anchorPose,opacity,ArExperience.pulse(at,ArExperience.WORLD_INTERVAL,now,motion),hasDepth))count++;
+                if(opacity>.03f&&arrow(frame,camera,in,at,anchorPose,opacity,ArExperience.pulse(at,ArExperience.WORLD_INTERVAL,now,motion,in.fix.hasSpeed()?in.fix.getSpeed():0),hasDepth))count++;
             }
             arrivalRing(in,anchorPose,now);
             cardinals(relative,in);locked=count>0;tracking=true;

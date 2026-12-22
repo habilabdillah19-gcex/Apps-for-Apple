@@ -24,7 +24,7 @@ final class RouteFiles {
     static JSONObject saved(Network.Route r,Network.Place destination,boolean walking) throws JSONException {
         JSONObject f=feature(r.points,destination.name),props=f.getJSONObject("properties");
         JSONArray steps=new JSONArray();for(Network.Step s:r.steps)steps.put(new JSONObject().put("index",s.index).put("instruction",s.instruction).put("length",s.length));
-        props.put("mapar",1).put("destination",destination.json()).put("walking",walking).put("imported",r.imported)
+        props.put("mapar",1).put("destination",destination.json()).put("walking",walking).put("imported",r.imported).put("offline",r.offline)
             .put("km",r.km).put("seconds",r.seconds).put("steps",steps);
         return f;
     }
@@ -52,11 +52,11 @@ final class RouteFiles {
         }
         if(points.size()<2)throw new IOException("Duplicate points");
         double[] cum=RouteGeometry.cumulative(points);double distance=cum[cum.length-1];
-        if(distance<2||distance>2000000)throw new IOException("Invalid geographic length");
+        if(distance<2||distance>(trustedLocal?12000000:2000000))throw new IOException("Invalid geographic length");
         JSONObject props=f.optJSONObject("properties");if(props==null)props=new JSONObject();
         RouteGeometry.Point last=points.get(points.size()-1);
         String name=props.optString("name","Rute impor");if(name.length()>200)name=name.substring(0,200);
-        Network.Place dest=new Network.Place(name,last.lat,last.lon);boolean walking=true;boolean imported=true;
+        Network.Place dest=new Network.Place(name,last.lat,last.lon);boolean walking=true;boolean imported=true;boolean offline=false;
         List<Network.Step> steps=new ArrayList<>();
         double km=distance/1000,seconds=distance/1.25;
         if(trustedLocal&&props.optInt("mapar")==1){
@@ -68,7 +68,7 @@ final class RouteFiles {
                 prev=index;steps.add(new Network.Step(index,step.getString("instruction"),Math.max(0,step.getDouble("length"))));
             }
             km=props.getDouble("km");seconds=props.getDouble("seconds");
-            dest=Network.Place.from(props.getJSONObject("destination"));walking=props.getBoolean("walking");imported=props.optBoolean("imported",true);
+            dest=Network.Place.from(props.getJSONObject("destination"));walking=props.getBoolean("walking");imported=props.optBoolean("imported",true);offline=props.optBoolean("offline",false);
         }else{
             steps.add(new Network.Step(0,"Ikuti jalur impor (perkiraan)",0));int lastStep=0;
             for(int i=1;i<points.size()-1;i++){
@@ -79,6 +79,6 @@ final class RouteFiles {
             }
             steps.add(new Network.Step(points.size()-1,"Menuju akhir jalur impor",distance-cum[lastStep]));
         }
-        return new Loaded(new Network.Route(points,steps,km,seconds,imported),dest,walking);
+        return new Loaded(new Network.Route(points,steps,km,seconds,imported,offline),dest,walking);
     }
 }

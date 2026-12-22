@@ -69,9 +69,16 @@ adb("install","-g","-r",str(apk),timeout=120)
 # Synthetic walking path with the first point at the emulator location, not represented as verified routing.
 coords=[[106.80380,-6.60125],[106.80410,-6.60125],[106.80437,-6.60124],[106.80455,-6.60117],[106.80480,-6.60117],[106.80510,-6.60125],[106.80535,-6.60129]]
 route={"type":"Feature","properties":{"name":"Tugu Kujang · rute uji","mapar":1,"destination":{"name":"Tugu Kujang · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.17,"seconds":145,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":135}]},"geometry":{"type":"LineString","coordinates":coords}}
-xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
+xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><boolean name="backgroundNav" value="true"/><string name="roadPackName">Jaringan uji lokal</string><string name="roadPackSource">Fixture sintetis CI</string><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
 tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
 adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/geoar.xml'",input=xml.encode("utf-8"))
+# Seed a test-only itinerary and offline road network, not production map data.
+def seed(path, obj):
+    adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p files/journey-v1 && cat > files/{path}'",input=json.dumps(obj).encode())
+seed("journey-v1/leg-0.geojson",route)
+seed("journey-v1/journey.json",{"format":"mapar-journey-1","walking":True,"active":0,"epoch":1,"stops":[route["properties"]["destination"],{"name":"Titik singgah uji 2","lat":-6.600,"lon":106.806}],"legs":[[.17,145],[0,0]],"origin":{"name":"Lokasi awal uji","lat":coords[0][1],"lon":coords[0][0]}})
+seed("roadpack.json",{"format":"mapar-roadpack-1","directed":True,"name":"Jaringan uji lokal","source":"fixture sintetis CI","date":"2026-12-22","nodes":coords,"edges":[[i,i+1,3,25,False,False] for i in range(len(coords)-1)],"forbiddenTurns":[]})
+sh("pm","grant",pkg,"android.permission.POST_NOTIFICATIONS",check=False)
 gps()
 try:
     sh("am","start","-n",pkg+"/.MainActivity");time.sleep(14);gps();shot("01-home-light")
@@ -85,8 +92,17 @@ try:
     require("dark_theme_persisted",">dark</string>" in pref)
     click("Pengaturan");shot("04-settings-dark");click("Kembali")
     click("Rute & perjalanan");shot("05-route-library")
+    click("Kelola perjalanan jauh");shot("10-journey")
+    require("journey_manager",find("Perjalanan jauh") is not None)
+    click("Kembali");click("Rute & perjalanan")
+    click("Jaringan jalan offline");shot("11-roadpack")
+    require("offline_pack_available",find("Jaringan uji lokal") is not None)
+    click("Gunakan routing offline");click("Kembali");click("Kembali");click("Rute & perjalanan")
     click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
     require("route_loaded",find("Mulai navigasi",enabled=False) is not None)
+    click("Hitung ulang");time.sleep(3);gps()
+    require("offline_route_calculated",find("Mulai navigasi",enabled=False) is not None and find("Hitung ulang",enabled=False) is not None)
+    shot("12-offline-route")
     for _ in range(4):
         gps()
         if find("Mulai navigasi") is not None:break
@@ -95,6 +111,12 @@ try:
     shot("06-route-fixture");click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
     # UI tree may be non-idle during camera/map navigation; motion disabled above and GPS injected only once.
     require("navigation_active",find("Akhiri navigasi") is not None)
+    svc=sh("dumpsys","activity","services",pkg).decode(errors="replace")
+    (out/"background-service.txt").write_text(svc)
+    require("foreground_location_service","NavigationService" in svc and "isForeground=true" in svc)
+    sh("input","keyevent","HOME");gps();sh("cmd","statusbar","expand-notifications",check=False);time.sleep(2);shot("13-background")
+    sh("cmd","statusbar","collapse",check=False);sh("am","start","-n",pkg+"/.MainActivity");gps()
+    require("resume_navigation",find("Akhiri navigasi") is not None)
     click("Buka kamera AR");time.sleep(5);shot("08-ar")
     require("ar_entry",find("Kembali ke peta") is not None)
     (out/"camera-service.txt").write_bytes(sh("dumpsys","media.camera",check=False))

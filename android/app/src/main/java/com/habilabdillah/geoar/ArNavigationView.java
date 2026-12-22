@@ -32,11 +32,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final TextView instruction,distance,remaining,status,tracking;
     private final LinearLayout topHud,bottomHud;
     private double lastWaypoint=-1;
-    private long lastFeedbackFix=-1,lastCueAt=-10000;
+    private long lastFeedbackFix=-1,lastCueAt=-10000,lastSensorFrame=0;
     private int edgeDirection=0;
     private double lastTurnCue=-1;
     private boolean arrivalAnnounced=false,arrived=false;
-    private final boolean audioEnabled,hapticEnabled,landmarkEnabled,motion;
+    private final boolean audioEnabled,hapticEnabled,landmarkEnabled,motion,azimuthEnabled;
     private final ArFeedback feedback=new ArFeedback();
     private String landmark="";
 
@@ -57,8 +57,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private double hfov=48,vfov=65;
     private boolean portrait=true;
 
-    ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark){
-        super(host);activity=host;audioEnabled=audio;hapticEnabled=haptic;landmarkEnabled=landmark;
+    ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark,boolean azimuth){
+        super(host);activity=host;audioEnabled=audio;hapticEnabled=haptic;landmarkEnabled=landmark;azimuthEnabled=azimuth;
         motion=Build.VERSION.SDK_INT>=26?android.animation.ValueAnimator.areAnimatorsEnabled():
             android.provider.Settings.Global.getFloat(host.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f;
         setBackgroundColor(0xff132725);
@@ -182,7 +182,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     @Override public void onSensorChanged(SensorEvent event){
         if(!running||event.sensor.getType()!=Sensor.TYPE_ROTATION_VECTOR)return;
         SensorManager.getRotationMatrixFromVector(rotation,event.values);
-        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;feedScene();overlay.invalidate();
+        orientationReady=true;orientationReliable=event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;long now=SystemClock.uptimeMillis();if(now-lastSensorFrame>=33){lastSensorFrame=now;feedScene();overlay.invalidate();}
     }
     @Override public void onAccuracyChanged(Sensor sensor,int accuracy){
         orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;feedScene();overlay.invalidate();
@@ -303,9 +303,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private Waypoint nextWaypoint(){
         if(route==null||route.lengths.length==0)return null;
         double total=route.lengths[route.lengths.length-1];
-        int i=0;
-        while(i+1<route.steps.size()&&route.lengths[route.steps.get(i+1).index]<=progress+12)i++;
-        Network.Step step=route.steps.get(Math.min(i+1,route.steps.size()-1));
+        Network.Step step=route.steps.get(route.nextStep(progress));
         double at=route.lengths[step.index];
         return new Waypoint(at,total-at<6);
     }
@@ -318,6 +316,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final class Overlay extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path=new Path();
+        private final RectF landmarkHit=new RectF();
         Overlay(Context context){super(context);}
 
         private float[] point(RouteGeometry.Point from,RouteGeometry.Point centre,double e,double n,double z){
@@ -361,19 +360,22 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xD9CCFBEF);c.drawLine(x,y+dp(5),x,y+dp(12),p);
                 p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
                 p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
-                c.drawText(names[i],x,y,p);p.clearShadowLayer();
+                c.drawText(names[i],x,y,p);if(azimuthEnabled){p.setTextSize(dp(10));c.drawText(String.format(Locale.US,"%03d°",i*45),x,y-dp(19),p);}p.clearShadowLayer();
             }
         }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
-            if(!running)return;
+            landmarkHit.setEmpty();if(!running)return;
             if(scene!=null){
                 for(ArCoreScene.Marker marker:scene.markers()){
                     float x=marker.x*getWidth(),y=marker.y*getHeight();
                     if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
                     p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
                     p.setTextSize(dp(marker.landmark?14:marker.name.length()==1?17:13));p.setColor(marker.landmark?MINT:WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
-                    canvas.drawText(marker.name,x,y,p);p.clearShadowLayer();
+                    canvas.drawText(marker.name,x,y,p);
+                    if(marker.landmark)markHit(x,y,p.measureText(marker.name));
+                    else if(azimuthEnabled){int idx=Arrays.asList("N","NE","E","SE","S","SW","W","NW").indexOf(marker.name);if(idx>=0){p.setTextSize(dp(10));canvas.drawText(String.format(Locale.US,"%03d°",idx*45),x,y-dp(19),p);}}
+                    p.clearShadowLayer();
                 }
                 if(edgeDirection!=0&&!arrived)cue(canvas,edgeDirection);
                 postInvalidateDelayed(33);return;
@@ -390,7 +392,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 double at=first+i*ArExperience.SENSOR_INTERVAL;
                 if(at>=total-1)continue;
                 float opacity=ArExperience.opacity(at-progress,look,look+36);
-                if(opacity>.03f)arrow(canvas,from,at,opacity,ArExperience.pulse(at,ArExperience.SENSOR_INTERVAL,time,anim));
+                if(opacity>.03f)arrow(canvas,from,at,opacity,ArExperience.pulse(at,ArExperience.SENSOR_INTERVAL,time,anim,position.hasSpeed()?position.getSpeed():0));
             }
             if(landmarkEnabled&&!landmark.isEmpty()&&total-progress<35&&!arrived){
                 RouteGeometry.Point dest=route.points.get(route.points.size()-1);
@@ -405,7 +407,17 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         }
         private void circularLabel(Canvas c,float[] q){
             p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
-            c.drawText("Menuju "+landmark,q[0],q[1],p);p.clearShadowLayer();
+            c.drawText("Menuju "+landmark,q[0],q[1],p);markHit(q[0],q[1],p.measureText("Menuju "+landmark));p.clearShadowLayer();
+        }
+        private void markHit(float x,float y,float width){landmarkHit.set(x-Math.max(dp(24),width/2+dp(8)),y-dp(24),x+Math.max(dp(24),width/2+dp(8)),y+dp(24));}
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)return landmarkHit.contains(e.getX(),e.getY());
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP&&landmarkHit.contains(e.getX(),e.getY())){
+                if(position!=null&&position.hasSpeed()&&position.getSpeed()<=.7f&&SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()<5_000_000_000L&&!warning){
+                    new android.app.AlertDialog.Builder(activity).setTitle(landmark).setMessage(remaining.getText()+"\nPosisi berdasarkan rute dan GPS. Periksa akses secara langsung.").setPositiveButton("Tutup",null).show();
+                }else Toast.makeText(activity,"Berhenti sejenak sebelum membuka detail.",Toast.LENGTH_SHORT).show();
+                return true;
+            }return true;
         }
         private void cue(Canvas c,int side){
             if(side==0)return;

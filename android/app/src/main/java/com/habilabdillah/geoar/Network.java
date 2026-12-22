@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Network {
-    static final String AGENT = "Map.AR-Android/1.8.0-rc2 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
+    static final String AGENT = "Map.AR-Android/1.13.0-rc1 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
     static final String DEFAULT_SEARCH = "https://nominatim.openstreetmap.org/search";
     static final String DEFAULT_ROUTE = "https://valhalla1.openstreetmap.de/route";
     static final class Place {
@@ -25,16 +25,22 @@ final class Network {
     static final class Route {
         final List<RouteGeometry.Point> points;
         final List<Step> steps;
-        final double[] lengths;
-        final double km,seconds;final boolean imported;
+        final double[] lengths;final int[] stepIndices;
+        final double km,seconds;final boolean imported,offline;
         Route(List<RouteGeometry.Point> points,List<Step> steps,double km,double seconds) {
             this(points,steps,km,seconds,false);
         }
         Route(List<RouteGeometry.Point> points,List<Step> steps,double km,double seconds,boolean imported) {
+            this(points,steps,km,seconds,imported,false);
+        }
+        Route(List<RouteGeometry.Point> points,List<Step> steps,double km,double seconds,boolean imported,boolean offline) {
             if(points.size()<2||points.size()>50000||steps.isEmpty()||!Double.isFinite(km)||km<=0||!Double.isFinite(seconds)||seconds<=0)throw new IllegalArgumentException("Invalid route");
             this.points=Collections.unmodifiableList(new ArrayList<>(points));this.steps=Collections.unmodifiableList(new ArrayList<>(steps));this.km=km;this.seconds=seconds;
-            this.lengths=RouteGeometry.cumulative(points);this.imported=imported;
+            this.lengths=RouteGeometry.cumulative(points);this.imported=imported;this.offline=offline;
+            stepIndices=new int[steps.size()];int previous=-1;
+            for(int i=0;i<steps.size();i++){int index=steps.get(i).index;if(index<previous||index<0||index>=points.size())throw new IllegalArgumentException("Invalid maneuver");stepIndices[i]=index;previous=index;}
         }
+        int nextStep(double progress){return JourneyMath.nextStep(lengths,stepIndices,progress);}
     }
     private static long lastGeocode;
     private static final Map<String,List<Place>> cache=new LinkedHashMap<String,List<Place>>(32,.75f,true) {
@@ -59,10 +65,19 @@ final class Network {
         return places;
     }
     static List<Route> alternatives(String endpoint,RouteGeometry.Point from,RouteGeometry.Point to,boolean walking,boolean alternate) throws Exception {
+        return alternatives(endpoint,from,to,walking,alternate,false,false);
+    }
+    static List<Route> alternatives(String endpoint,RouteGeometry.Point from,RouteGeometry.Point to,boolean walking,boolean alternate,boolean avoidTolls,boolean avoidFerries)throws Exception {
         JSONObject query=new JSONObject().put("locations",new JSONArray()
                 .put(new JSONObject().put("lat",from.lat).put("lon",from.lon))
                 .put(new JSONObject().put("lat",to.lat).put("lon",to.lon)))
                 .put("costing",walking?"pedestrian":"auto").put("units","kilometers").put("language","id-ID").put("alternates",alternate?2:0);
+        if(!walking){
+            JSONObject auto=new JSONObject();
+            if(avoidTolls)auto.put("use_tolls",0.0);
+            if(avoidFerries)auto.put("use_ferry",0.0);
+            if(auto.length()>0)query.put("costing_options",new JSONObject().put("auto",auto));
+        }
         JSONObject response=new JSONObject(request(Uri.parse(endpoint).buildUpon()
                 .appendQueryParameter("json",query.toString()).build().toString()));
         List<Route> routes=new ArrayList<>();routes.add(parseTrip(response.getJSONObject("trip")));
@@ -73,14 +88,21 @@ final class Network {
         return routes;
     }
     private static Route parseTrip(JSONObject trip) throws Exception {
-        JSONObject leg=trip.getJSONArray("legs").getJSONObject(0);
-        List<RouteGeometry.Point> points=RouteGeometry.decode(leg.getString("shape"));
-        List<Step> steps=new ArrayList<>();
-        JSONArray m=leg.getJSONArray("maneuvers");
-        for(int i=0;i<m.length();i++){
-            JSONObject s=m.getJSONObject(i);
-            int index=s.getInt("begin_shape_index");
-            if(index>=0 && index<points.size()) steps.add(new Step(index,s.getString("instruction"),s.optDouble("length",0)*1000));
+        JSONArray legs=trip.getJSONArray("legs");List<RouteGeometry.Point> points=new ArrayList<>();List<Step> steps=new ArrayList<>();
+        for(int k=0;k<legs.length();k++){
+            JSONObject leg=legs.getJSONObject(k);
+            List<RouteGeometry.Point> part=RouteGeometry.decode(leg.getString("shape"));
+            int offset=points.size();
+            if(offset>0){
+                if(RouteGeometry.distance(points.get(offset-1),part.get(0))>2)throw new IOException("Disconnected route legs");
+                offset--;points.addAll(part.subList(1,part.size()));
+            }else points.addAll(part);
+            if(points.size()>50000)throw new IOException("Too many points; plan smaller segments");
+            JSONArray m=leg.getJSONArray("maneuvers");
+            for(int i=0;i<m.length();i++){
+                JSONObject x=m.getJSONObject(i);int index=x.getInt("begin_shape_index");
+                if(index>=0&&index<part.size())steps.add(new Step(offset+index,x.getString("instruction"),x.optDouble("length",0)*1000));
+            }
         }
         if(steps.isEmpty()) throw new IOException("No route instructions");
         JSONObject summary=trip.getJSONObject("summary");

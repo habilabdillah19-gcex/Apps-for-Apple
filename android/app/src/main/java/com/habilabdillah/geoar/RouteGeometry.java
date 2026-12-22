@@ -19,6 +19,7 @@ final class RouteGeometry {
         while (pos[0] < encoded.length()) {
             lat += part(encoded, pos);
             lon += part(encoded, pos);
+            if(result.size()>=50000)throw new IllegalArgumentException("Too many points; split journey");
             result.add(new Point(lat / 1e6, lon / 1e6));
         }
         if (result.size() < 2) throw new IllegalArgumentException("Route has too few points");
@@ -53,10 +54,12 @@ final class RouteGeometry {
         final double meters, offRoute;
         Match(double meters, double offRoute) { this.meters=meters; this.offRoute=offRoute; }
     }
+    static int lowerBound(double[] a,double value){int l=0,h=a.length;while(l<h){int m=(l+h)>>>1;if(a[m]<value)l=m+1;else h=m;}return l;}
     static Match match(List<Point> path, double[] lengths, Point p, double previous, double advanceLimit) {
         double best = Double.POSITIVE_INFINITY, bestScore=Double.POSITIVE_INFINITY, at = previous;
-        for (int i=0;i+1<path.size();i++) {
-            if (lengths[i+1] < previous-70 || lengths[i] > previous+advanceLimit) continue;
+        int lo=Math.max(0,lowerBound(lengths,previous-70)-1);
+        for (int i=lo;i+1<path.size()&&lengths[i]<=previous+advanceLimit;i++) {
+            if (lengths[i+1] < previous-70) continue;
             Point a=path.get(i), b=path.get(i+1);
             double x=dx(a,b), y=(b.lat-a.lat)*111195;
             double px=dx(a,p), py=(p.lat-a.lat)*111195;

@@ -14,8 +14,11 @@ final class ArExperience {
         return (float)(ease((delta-near)/1.4)*ease((far-delta)/3));
     }
     static float pulse(double at,double spacing,long time,boolean motion){
+        return pulse(at,spacing,time,motion,0);
+    }
+    static float pulse(double at,double spacing,long time,boolean motion,double speed){
         if(!motion)return .78f;
-        return (float)(.76+.16*Math.sin(time/430.0-at/spacing*.84));
+        return (float)(.76+(.12+.04*clamp(speed/2))*Math.sin(time/430.0-at/spacing*.84));
     }
     static double targetAngle(List<RouteGeometry.Point> path,double[] lengths,RouteGeometry.Point from,double progress,double heading,double accuracy){
         if(!Double.isFinite(heading)||path.size()<2||!Double.isFinite(progress))return Double.NaN;
