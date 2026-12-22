@@ -8,14 +8,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Network {
-    static final String AGENT = "Map.AR-Android/1.13.0-rc1 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
+    static final String AGENT = "Map.AR-Android/1.13.0-rc2 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
     static final String DEFAULT_SEARCH = "https://nominatim.openstreetmap.org/search";
     static final String DEFAULT_ROUTE = "https://valhalla1.openstreetmap.de/route";
     static final class Place {
-        final String name; final RouteGeometry.Point point;
-        Place(String name, double lat, double lon) { this.name=name; this.point=new RouteGeometry.Point(lat,lon); }
-        JSONObject json() throws JSONException { return new JSONObject().put("name",name).put("lat",point.lat).put("lon",point.lon); }
-        static Place from(JSONObject j) throws JSONException { return new Place(j.getString("name"),j.getDouble("lat"),j.getDouble("lon")); }
+        final String name; final RouteGeometry.Point point; final double heightMeters;
+        Place(String name,double lat,double lon){this(name,lat,lon,Double.NaN);}
+        Place(String name,double lat,double lon,double height){this.name=name;this.point=new RouteGeometry.Point(lat,lon);this.heightMeters=LandmarkMath.validatedHeight(height);}
+        JSONObject json() throws JSONException {
+            JSONObject j=new JSONObject().put("name",name).put("lat",point.lat).put("lon",point.lon);
+            if(Double.isFinite(heightMeters))j.put("heightMeters",heightMeters);
+            return j;
+        }
+        static Place from(JSONObject j) throws JSONException {return new Place(j.getString("name"),j.getDouble("lat"),j.getDouble("lon"),j.optDouble("heightMeters",Double.NaN));}
         boolean same(Place p) { return p!=null && RouteGeometry.distance(point,p.point)<2; }
     }
     static final class Step {
@@ -53,13 +58,14 @@ final class Network {
         if(delay>0) Thread.sleep(delay);
         lastGeocode=android.os.SystemClock.elapsedRealtime();
         String url=Uri.parse(endpoint).buildUpon().appendQueryParameter("format","jsonv2")
-                .appendQueryParameter("limit","6").appendQueryParameter("accept-language","id,en")
+                .appendQueryParameter("extratags","1").appendQueryParameter("limit","6").appendQueryParameter("accept-language","id,en")
                 .appendQueryParameter("q",query).build().toString();
         JSONArray results=new JSONArray(request(url));
         List<Place> places=new ArrayList<>();
         for(int i=0;i<results.length();i++){
             JSONObject p=results.getJSONObject(i);
-            places.add(new Place(p.getString("display_name"),p.getDouble("lat"),p.getDouble("lon")));
+            JSONObject tags=p.optJSONObject("extratags");
+            places.add(new Place(p.getString("display_name"),p.getDouble("lat"),p.getDouble("lon"),tags==null?Double.NaN:LandmarkMath.height(tags.optString("height",""))));
         }
         cache.put(key,places);
         return places;

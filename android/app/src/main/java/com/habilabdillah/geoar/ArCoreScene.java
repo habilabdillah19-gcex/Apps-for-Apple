@@ -23,8 +23,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private static final Marker[] EMPTY=new Marker[0];
     private static final class Input {
         final Network.Route route;final Location fix;
-        final double progress,away,heading;final boolean unsafe,reliable,arrived;final String landmark;
-        Input(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,String landmark,boolean arrived){
+        final double progress,away,heading;final boolean unsafe,reliable,arrived;final Network.Place landmark;
+        Input(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived){
             route=r;fix=f==null?null:new Location(f);progress=p;away=a;heading=h;unsafe=u;this.reliable=reliable;this.landmark=landmark;this.arrived=arrived;
         }
         boolean valid(){
@@ -74,7 +74,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         setEGLConfigChooser(8,8,8,8,16,0);
         setRenderer(this);setRenderMode(RENDERMODE_CONTINUOUSLY);
     }
-    void feed(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,String landmark,boolean arrived){
+    void feed(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived){
         input=new Input(r,f,p,a,h,u,reliable,landmark,arrived);
     }
     String status(){return status;}
@@ -268,13 +268,14 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             if(Math.abs(sx)<.92f&&Math.abs(sy)<.92f)list.add(new Marker(names[i],(sx+1)/2,(1-sy)/2,false));
         }
         double total=in.route.lengths[in.route.lengths.length-1];
-        if(!in.arrived&&!in.landmark.isEmpty()&&total-in.progress<35){
-            RouteGeometry.Point end=in.route.points.get(in.route.points.size()-1);
-            float[] p=alignment.point(ArMath.east(reference,end),ArMath.north(reference,end),1.2f);
+        RouteGeometry.Point user=new RouteGeometry.Point(in.fix.getLatitude(),in.fix.getLongitude());
+        if(!in.arrived&&in.landmark!=null&&LandmarkMath.near(user,in.landmark.point,total-in.progress,in.fix.getAccuracy())){
+            // The road endpoint may be snapped to a different sidewalk/entrance.
+            RouteGeometry.Point poi=in.landmark.point;
+            float[] p=alignment.point(ArMath.east(reference,poi),ArMath.north(reference,poi),LandmarkMath.anchorHeight(in.landmark.heightMeters));
             float[] clip=new float[4];Matrix.multiplyMV(clip,0,mvp,0,new float[]{p[0],p[1],p[2],1},0);
-            if(clip[3]>2&&Math.abs(clip[0]/clip[3])<.75&&Math.abs(clip[1]/clip[3])<.75){
-                list.add(new Marker("Menuju "+in.landmark,(clip[0]/clip[3]+1)/2,(1-clip[1]/clip[3])/2,true));
-            }
+            if(clip[3]>.01&&LandmarkMath.inFrame(clip[0]/clip[3],clip[1]/clip[3],clip[3]))
+                list.add(new Marker(ArExperience.shortName(in.landmark.name),(clip[0]/clip[3]+1)/2,(1-clip[1]/clip[3])/2,true));
         }
         markers=list.toArray(new Marker[0]);
     }

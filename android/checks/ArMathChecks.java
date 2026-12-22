@@ -43,6 +43,19 @@ public class ArMathChecks {
         check(Math.abs(local[0]+3)<1e-6&&Math.abs(local[2])<1e-6,"heading aligns true north");
         check(ArCoreAlignment.fromHeading(0,0,0,0,0)==null,"vertical camera rejected");
         check(ArCoreAlignment.withinAnchor(new float[]{3,0,4})&&!ArCoreAlignment.withinAnchor(new float[]{6,0,6}),"anchor range bound");
-        System.out.println("AR projection and ARCore alignment checks passed");
+        // Regression: route ends straight ahead while the selected landmark is on the right.
+        RouteGeometry.Point user=new RouteGeometry.Point(0,0),endpoint=new RouteGeometry.Point(.0003,0),poi=new RouteGeometry.Point(.0003,.00015);
+        check(LandmarkMath.near(user,poi,20,5),"nearby POI eligible");
+        check(ArMath.project(ArMath.east(user,endpoint),ArMath.north(user,endpoint),0,0,north,70,75).x==0,"endpoint straight");
+        ArMath.Projection pin=ArMath.project(ArMath.east(user,poi),ArMath.north(user,poi),7,0,north,70,75);
+        check(LandmarkMath.inFrame(pin.x,pin.y,pin.depth)&&pin.x>0&&pin.y<0,"landmark projects right and above endpoint");
+        ArMath.Projection turned=ArMath.project(ArMath.east(user,poi),ArMath.north(user,poi),7,0,east,70,75);
+        check(!LandmarkMath.inFrame(turned.x,turned.y,turned.depth),"offscreen pin hidden, not clamped");
+        check(!LandmarkMath.near(user,poi,20,16),"uncertain GPS hides landmark");
+        check(LandmarkMath.anchorHeight(Double.NaN)==0&&LandmarkMath.height("14.5 m")==14.5&&Double.isNaN(LandmarkMath.height("15 ft"))&&Double.isNaN(LandmarkMath.height("3000")),"only valid mapped metric height; absent height stays ground");
+        float[] label=LandmarkMath.label(395,150,120,410,70,700,15,17);
+        check(label!=null&&label[0]+60<=395&&label[0]<395&&label[1]<150,"edge label moves, pin stays");
+        check(LandmarkMath.label(420,150,120,410,70,700,15,17)==null,"outside pin never pinned to edge");
+        System.out.println("AR projection, alignment and POI landmark checks passed");
     }
 }

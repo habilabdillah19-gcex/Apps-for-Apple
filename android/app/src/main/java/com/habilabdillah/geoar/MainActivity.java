@@ -769,7 +769,7 @@ public class MainActivity extends Activity implements LocationListener {
         updateAR();arView.start();
     }
     private void updateAR(){
-        if(arView!=null)arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination==null?"":destination.name,arArrived);
+        if(arView!=null)arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination,arArrived);
     }
     private void closeAR(){
         if(arView==null)return;
@@ -1139,6 +1139,9 @@ public class MainActivity extends Activity implements LocationListener {
         if(arView!=null){
             arArrived=arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12&&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L);
             if(arArrived){showGuidance("Di sekitar tujuan",false,"Tujuan dekat · periksa lingkungan");return;}
+            if(remaining<=12&&endDistance<=12&&fix.getAccuracy()<=10&&m.offRoute<=12&&goalDistance>12){
+                showGuidance("Akhir jalur · periksa akses tujuan",false,"POI "+distance(goalDistance)+" · periksa akses aman");return;
+            }
         }else if(remaining<25&&fix.getAccuracy()<=25&&goalDistance<Math.max(18,fix.getAccuracy()*1.5)){
             if(journeyLeg>=0&&!arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12))return;
             completeSegment();return;

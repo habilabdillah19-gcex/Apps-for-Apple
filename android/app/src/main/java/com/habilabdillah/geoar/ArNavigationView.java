@@ -39,6 +39,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final boolean audioEnabled,hapticEnabled,landmarkEnabled,motion,azimuthEnabled;
     private final ArFeedback feedback=new ArFeedback();
     private String landmark="";
+    private Network.Place landmarkPlace;
 
     private final SensorManager sensors;
     private final Sensor rotationSensor;
@@ -140,11 +141,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private void feedScene(){
         if(scene!=null)scene.feed(route,position,progress,offRoute,ArMath.heading(rotation,declination),warning,
-            orientationReady&&orientationReliable&&getHeight()>=getWidth(),landmarkEnabled?landmark:"",arrived);
+            orientationReady&&orientationReliable&&getHeight()>=getWidth(),landmarkEnabled?landmarkPlace:null,arrived);
     }
-    void update(Network.Route path,Location fix,double matched,double away,String next,String left,boolean unsafe,String destination,boolean reached){
+    void update(Network.Route path,Location fix,double matched,double away,String next,String left,boolean unsafe,Network.Place destination,boolean reached){
         if(route!=path){lastWaypoint=-1;lastFeedbackFix=-1;arrivalAnnounced=false;edgeDirection=0;lastTurnCue=-1;}
-        landmark=ArExperience.shortName(destination);arrived=reached&&!unsafe;
+        landmarkPlace=destination;landmark=ArExperience.shortName(destination==null?"":destination.name);arrived=reached&&!unsafe;
         route=path;position=fix==null?null:new Location(fix);progress=matched;offRoute=away;warning=unsafe;
         if(fix!=null){double alt=fix.hasAltitude()?fix.getAltitude():0;
             declination=new GeomagneticField((float)fix.getLatitude(),(float)fix.getLongitude(),(float)alt,System.currentTimeMillis()).getDeclination();}
@@ -316,7 +317,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private final class Overlay extends View{
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path=new Path();
-        private final RectF landmarkHit=new RectF();
+        private final RectF landmarkHit=new RectF(),landmarkPin=new RectF();
         Overlay(Context context){super(context);}
 
         private float[] point(RouteGeometry.Point from,RouteGeometry.Point centre,double e,double n,double z){
@@ -356,7 +357,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 ArMath.Projection a=ArMath.projectBearing(i*45.0,36,5.0,declination,rotation,hfov,vfov);
                 if(!a.inFrame())continue;
                 float x=(float)((a.x+1)*getWidth()/2),y=(float)((a.y+1)*getHeight()/2);
-                if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
+                if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20)||landmarkCollision(x,y))continue;
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xD9CCFBEF);c.drawLine(x,y+dp(5),x,y+dp(12),p);
                 p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
                 p.setTextSize(dp(i%2==0?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
@@ -365,16 +366,18 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
-            landmarkHit.setEmpty();if(!running)return;
+            landmarkHit.setEmpty();landmarkPin.setEmpty();if(!running)return;
             if(scene!=null){
-                for(ArCoreScene.Marker marker:scene.markers()){
+                ArCoreScene.Marker[] markers=scene.markers();
+                for(ArCoreScene.Marker marker:markers)if(marker.landmark)drawLandmark(canvas,marker.name,marker.x*getWidth(),marker.y*getHeight());
+                for(ArCoreScene.Marker marker:markers){
+                    if(marker.landmark)continue;
                     float x=marker.x*getWidth(),y=marker.y*getHeight();
-                    if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20))continue;
+                    if(x<dp(24)||x>getWidth()-dp(24)||y<topHud.getBottom()+dp(20)||y>bottomHud.getTop()-dp(20)||landmarkCollision(x,y))continue;
                     p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
-                    p.setTextSize(dp(marker.landmark?14:marker.name.length()==1?17:13));p.setColor(marker.landmark?MINT:WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
+                    p.setTextSize(dp(marker.name.length()==1?17:13));p.setColor(WHITE);p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
                     canvas.drawText(marker.name,x,y,p);
-                    if(marker.landmark)markHit(x,y,p.measureText(marker.name));
-                    else if(azimuthEnabled){int idx=Arrays.asList("N","NE","E","SE","S","SW","W","NW").indexOf(marker.name);if(idx>=0){p.setTextSize(dp(10));canvas.drawText(String.format(Locale.US,"%03d°",idx*45),x,y-dp(19),p);}}
+                    if(azimuthEnabled){int idx=Arrays.asList("N","NE","E","SE","S","SW","W","NW").indexOf(marker.name);if(idx>=0){p.setTextSize(dp(10));canvas.drawText(String.format(Locale.US,"%03d°",idx*45),x,y-dp(19),p);}}
                     p.clearShadowLayer();
                 }
                 if(edgeDirection!=0&&!arrived)cue(canvas,edgeDirection);
@@ -386,7 +389,6 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             boolean anim=motion;long time=SystemClock.uptimeMillis();
             canvas.save();
             canvas.clipRect(0,topHud.getBottom()+dp(4),getWidth(),bottomHud.getTop()-dp(4));
-            cardinalLabels(canvas);
             double first=ArExperience.first(progress,look,ArExperience.SENSOR_INTERVAL);
             for(int i=5;i>=0&&!arrived;i--){
                 double at=first+i*ArExperience.SENSOR_INTERVAL;
@@ -394,27 +396,40 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 float opacity=ArExperience.opacity(at-progress,look,look+36);
                 if(opacity>.03f)arrow(canvas,from,at,opacity,ArExperience.pulse(at,ArExperience.SENSOR_INTERVAL,time,anim,position.hasSpeed()?position.getSpeed():0));
             }
-            if(landmarkEnabled&&!landmark.isEmpty()&&total-progress<35&&!arrived){
-                RouteGeometry.Point dest=route.points.get(route.points.size()-1);
-                float[] q=point(from,dest,0,0,1.0);
-                if(q!=null&&q[0]>dp(48)&&q[0]<getWidth()-dp(48)&&q[1]>topHud.getBottom()+dp(24)&&q[1]<bottomHud.getTop()-dp(24)){
-                    p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(13));p.setColor(MINT);circularLabel(canvas,q);
-                }
+            if(landmarkEnabled&&landmarkPlace!=null&&!landmark.isEmpty()&&!arrived&&LandmarkMath.near(from,landmarkPlace.point,total-progress,position.getAccuracy())){
+                RouteGeometry.Point poi=landmarkPlace.point;
+                // Sensor fallback uses estimated camera height; no fabricated landmark elevation.
+                ArMath.Projection q=ArMath.project(ArMath.east(from,poi),ArMath.north(from,poi),LandmarkMath.anchorHeight(landmarkPlace.heightMeters)-1.5,declination,rotation,hfov,vfov);
+                if(LandmarkMath.inFrame(q.x,q.y,q.depth))drawLandmark(canvas,landmark,(float)((q.x+1)*getWidth()/2),(float)((q.y+1)*getHeight()/2));
             }
+            cardinalLabels(canvas);
             if(edgeDirection!=0&&!arrived)cue(canvas,edgeDirection);
             canvas.restore();
             if(anim)postInvalidateDelayed(33);
         }
-        private void circularLabel(Canvas c,float[] q){
-            p.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);
-            c.drawText("Menuju "+landmark,q[0],q[1],p);markHit(q[0],q[1],p.measureText("Menuju "+landmark));p.clearShadowLayer();
+        private boolean landmarkCollision(float x,float y){
+            return RectF.intersects(landmarkHit,new RectF(x-dp(20),y-dp(25),x+dp(20),y+dp(16)))||
+                RectF.intersects(landmarkPin,new RectF(x-dp(20),y-dp(25),x+dp(20),y+dp(16)));
         }
-        private void markHit(float x,float y,float width){landmarkHit.set(x-Math.max(dp(24),width/2+dp(8)),y-dp(24),x+Math.max(dp(24),width/2+dp(8)),y+dp(24));}
+        private void drawLandmark(Canvas c,String name,float x,float y){
+            if(name==null||name.isEmpty())return;
+            p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(14));
+            String label=android.text.TextUtils.ellipsize("≈ "+name,new android.text.TextPaint(p),getWidth()-dp(32),android.text.TextUtils.TruncateAt.END).toString();
+            float textWidth=p.measureText(label),textHeight=dp(17);
+            float[] q=LandmarkMath.label(x,y,textWidth,getWidth(),topHud.getBottom()+dp(8),bottomHud.getTop()-dp(8),dp(15),textHeight);
+            if(q==null)return;
+            // Keep the pin fixed; only the label's layout is adjusted.
+            p.setColor(MINT);p.setStrokeWidth(dp(1));c.drawLine(x,y,q[0],q[1]<y?q[1]+dp(4):q[1]-textHeight-dp(3),p);
+            c.drawCircle(x,y,dp(3),p);p.setColor(WHITE);p.setShadowLayer(dp(1.1f),0,dp(1),0x66000000);
+            c.drawText(label,q[0],q[1],p);p.clearShadowLayer();
+            landmarkPin.set(x-dp(24),y-dp(24),x+dp(24),y+dp(24));
+            landmarkHit.set(q[0]-textWidth/2-dp(8),q[1]-dp(25),q[0]+textWidth/2+dp(8),q[1]+dp(12));
+        }
         @Override public boolean onTouchEvent(android.view.MotionEvent e){
-            if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)return landmarkHit.contains(e.getX(),e.getY());
-            if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP&&landmarkHit.contains(e.getX(),e.getY())){
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)return landmarkHit.contains(e.getX(),e.getY())||landmarkPin.contains(e.getX(),e.getY());
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP&&(landmarkHit.contains(e.getX(),e.getY())||landmarkPin.contains(e.getX(),e.getY()))){
                 if(position!=null&&position.hasSpeed()&&position.getSpeed()<=.7f&&SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()<5_000_000_000L&&!warning){
-                    new android.app.AlertDialog.Builder(activity).setTitle(landmark).setMessage(remaining.getText()+"\nPosisi berdasarkan rute dan GPS. Periksa akses secara langsung.").setPositiveButton("Tutup",null).show();
+                    new android.app.AlertDialog.Builder(activity).setTitle(landmark).setMessage(remaining.getText()+"\nPosisi POI berdasarkan peta dan GPS. Tinggi bila tersedia merupakan estimasi peta. Periksa akses berjalan kaki.").setPositiveButton("Tutup",null).show();
                 }else Toast.makeText(activity,"Berhenti sejenak sebelum membuka detail.",Toast.LENGTH_SHORT).show();
                 return true;
             }return true;
