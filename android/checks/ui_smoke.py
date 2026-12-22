@@ -42,6 +42,8 @@ def find(label,exact=True,enabled=True):
     return None
 def click(label,exact=True,required=True):
     p=find(label,exact) or find(label,exact)
+    if not p and label in ("Kelola perjalanan jauh","Jaringan jalan offline","Buka rute tersimpan","Hitung ulang","Gunakan routing offline"):
+        sh("input","swipe","270","1000","270","760","300");time.sleep(.5);p=find(label,exact)
     if not p:
         if required:raise AssertionError("Missing control: "+label)
         return False
@@ -97,7 +99,7 @@ try:
     click("Kembali");click("Rute & perjalanan")
     click("Jaringan jalan offline");shot("11-roadpack")
     require("offline_pack_available",find("Jaringan uji lokal") is not None)
-    click("Gunakan routing offline");click("Kembali");click("Kembali");click("Rute & perjalanan")
+    click("Gunakan routing offline");shot("11-roadpack");click("Kembali");click("Kembali");click("Rute & perjalanan")
     click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
     require("route_loaded",find("Mulai navigasi",enabled=False) is not None)
     click("Hitung ulang");time.sleep(3);gps()

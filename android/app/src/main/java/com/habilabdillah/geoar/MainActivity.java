@@ -787,7 +787,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(destroyed)return;updateGPS();
-        if(navigating&&checkpointEnabled&&"stopped".equals(NavCheckpoint.prefs(this).getString("state",""))){stopNav();render(false);return;}
+        if(navigating&&checkpointEnabled&&"stopped".equals(NavCheckpoint.prefs(MainActivity.this).getString("state",""))){stopNav();render(false);return;}
         if(navigating&&!usable()){arArrival.reset();arArrived=false;showGuidance("GPS lemah — menunggu posisi terbaru",true,remainingLabel);}
         clock.postDelayed(this,3000);
     }};
