@@ -205,6 +205,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     /** Text and round buttons at the edges; the middle belongs to the street. */
     private void arrange(){
+        unclip(this);
         boolean side=wide();float narrow=Math.min(getResources().getConfiguration().screenWidthDp,getResources().getConfiguration().screenHeightDp);
         int gap=dp(narrow>=600?24:16),ring=dp(narrow>=600?140:side?96:112);
         instruction.setTextSize(narrow>=600?26:side?19:22);
@@ -214,6 +215,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         topHud.setLayoutParams(edge(-1,-2,Gravity.TOP,gap));bottomHud.setLayoutParams(edge(-1,-2,Gravity.BOTTOM,gap));
         arrivalTop.setLayoutParams(edge(-1,-2,Gravity.TOP,gap));arrivalBottom.setLayoutParams(edge(-1,-2,Gravity.BOTTOM,gap));
         actions.removeAllViews();updateDetail();
+    }
+    /** The wide shade behind text may leave the text's own box; cut off there it would show a straight edge. */
+    private static void unclip(ViewGroup group){
+        group.setClipChildren(false);group.setClipToPadding(false);
+        for(int i=0;i<group.getChildCount();i++)if(group.getChildAt(i) instanceof ViewGroup)unclip((ViewGroup)group.getChildAt(i));
     }
     private LayoutParams edge(int width,int height,int gravity,int gap){
         LayoutParams lp=new LayoutParams(width,height,gravity);lp.setMargins(gap+insetLeft,gap/2+insetTop,gap+insetRight,gap/2+insetBottom);return lp;
@@ -262,7 +268,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             Path tick=new Path();tick.moveTo(center-dp(8),dp(32));tick.lineTo(center,dp(27));tick.lineTo(center+dp(8),dp(32));c.drawPath(tick,paint);paint.setStyle(Paint.Style.FILL);
             if(landmarkPlace!=null&&position!=null&&!discovery&&!trackingCaution){
                 double delta=CyberHud.tickOffset(ArMath.bearing(positionPoint(),landmarkPlace.point),heading);
-                if(Math.abs(delta)<=52){float x=center+(float)delta*unit;paint.setColor(CyberHud.NAVY);c.drawCircle(x,dp(30),dp(6.5f),paint);paint.setColor(CyberHud.DESTINATION);c.drawCircle(x,dp(30),dp(4.5f),paint);}
+                if(Math.abs(delta)<=52){float x=center+(float)delta*unit;paint.setColor(WHITE);c.drawCircle(x,dp(30),dp(6.5f),paint);paint.setColor(CyberHud.DESTINATION);c.drawCircle(x,dp(30),dp(4.5f),paint);}
             }
             paint.clearShadowLayer();
         }
@@ -272,7 +278,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         static final int MAP=0,CLOSE=1,GO=2,DONE=3,PLAY=4,PAUSE=5,FILTER=6;
         private int icon;private boolean main;private final TextView text;private final View disc;
         Orb(Context c,int icon,String name,String description){
-            super(c);this.icon=icon;setOrientation(VERTICAL);setGravity(Gravity.CENTER_HORIZONTAL);setClickable(true);setFocusable(true);setMinimumWidth(dp(64));
+            super(c);this.icon=icon;setOrientation(VERTICAL);setGravity(Gravity.CENTER_HORIZONTAL);setClickable(true);setFocusable(true);setMinimumWidth(dp(64));setClipChildren(false);
             disc=new View(c){
                 private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);private final Path path=new Path();
                 @Override protected void onDraw(Canvas k){
