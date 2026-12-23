@@ -57,11 +57,10 @@ struct CompassTape: View {
             context.stroke(mark, with: .color(color), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
             if let destination {
                 let delta = ARGuide.wrap(destination - Double(heading))
-                if abs(delta) <= 52 {
-                    let dot = CGRect(x: middle + delta * unit - 5, y: 26, width: 10, height: 10)
-                    context.fill(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(Theme.ink))
-                    context.fill(Path(ellipseIn: dot), with: .color(Theme.arMagenta))
-                }
+                // Outside the strip the dot waits at the edge on the shorter side to turn to.
+                let dot = CGRect(x: middle + max(-52, min(52, delta)) * unit - 5, y: 26, width: 10, height: 10)
+                context.fill(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(Theme.ink))
+                context.fill(Path(ellipseIn: dot), with: .color(Theme.arMagenta))
             }
         }
         .frame(height: 40)
@@ -69,7 +68,14 @@ struct CompassTape: View {
         .overStreet()
         .accessibilityElement()
         .accessibilityLabel("Kompas")
-        .accessibilityValue("\(heading) derajat, \(Self.names[((heading + 22) / 45) % 8])")
+        .accessibilityValue(value)
+    }
+
+    private var value: String {
+        let facing = "\(heading) derajat, \(Self.names[((heading + 22) / 45) % 8])"
+        guard let destination else { return facing }
+        let delta = Int(ARGuide.wrap(destination - Double(heading)).rounded())
+        return facing + (abs(delta) < 10 ? ", tujuan lurus di depan" : ", tujuan \(abs(delta)) derajat ke \(delta < 0 ? "kiri" : "kanan")")
     }
 }
 
@@ -214,7 +220,7 @@ struct ARHud: View {
         VStack(spacing: 6) {
             if let heading = controller.heading {
                 CompassTape(heading: heading, color: certain ? Theme.arMint : Theme.yellow,
-                            destination: certain ? trip.position.map { ARGuide.bearing($0, trip.destination) } : nil)
+                            destination: navigation.phase == .guiding ? trip.position.map { ARGuide.bearing($0, trip.destination) } : nil)
             }
             VStack(spacing: 4) {
                 Text(navigation.phase == .guiding ? navigation.nextInstruction ?? "Menuju tujuan" : navigation.instruction)

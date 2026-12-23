@@ -188,6 +188,29 @@ final class GeoARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
     }
 
+    /// The camera also guides toward a destination that is kilometers away.
+    func testFarDestination() async throws {
+        let home = CLLocationCoordinate2D(latitude: -0.4560, longitude: 117.1560)
+        let points = try await walkingRoute(to: home)
+        let app = await MainActor.run { launch(home: home) }
+        await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Jalan kaki"].tap()
+            XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
+            app.buttons["Mulai jalan"].tap()
+            app.buttons["Buka kamera AR"].tap()
+            let compass = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Kompas' AND value CONTAINS 'tujuan'")).firstMatch
+            for (index, point) in points.prefix(24).enumerated() {
+                move(to: point)
+                usleep(900_000)
+                if index % 6 == 5 { snap("23-jauh-\(index)") }
+            }
+            XCTAssertTrue(compass.waitForExistence(timeout: 5), "Arah tujuan jauh tidak tampil")
+        }
+    }
+
     /// Every card must stay reachable on a phone held sideways, in the light theme too.
     func testLightAndLandscape() {
         defer { XCUIDevice.shared.orientation = .portrait }

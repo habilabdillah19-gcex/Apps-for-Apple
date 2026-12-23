@@ -47,6 +47,8 @@ struct ARLabel: Identifiable, Equatable {
     let meters: Double
     let x: CGFloat
     let y: CGFloat
+    /// The distance is a straight line, because the place itself is out of sight.
+    var isFar = false
 
     static let destination = "destination"
     var isDestination: Bool { id == Self.destination }
@@ -94,6 +96,8 @@ final class ARRouteController: ObservableObject {
     private let sign: ARTurnSign
     private let pin = ARPin()
     private let feet: ARFeet
+    private let beacon = ARBeacon()
+    private var beaconPlace: SIMD3<Float>?
 
     private static let ribbonLength = 25.0
     /// Arrows start in front of the feet and stay within a distance that is easy to follow.
@@ -101,6 +105,8 @@ final class ARRouteController: ObservableObject {
     private static let arrowRange = 2.0...18.8
     static let turnRange = 45.0
     static let destinationRange = 60.0
+    /// Farther away, a light beam marks the direction of the destination.
+    static let beaconRange = 10_000.0
 
     init(color: UIColor) {
         let look = ARLook(color)
@@ -210,6 +216,7 @@ final class ARRouteController: ObservableObject {
         let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
         content.isEnabled = visible
         drawFeet(trip, camera)
+        drawBeacon(trip, camera)
         #if targetEnvironment(simulator)
         showStreet(trip, camera)
         #endif
@@ -339,7 +346,9 @@ final class ARRouteController: ObservableObject {
         let groundFound = below.map { $0 >= 0.6 && $0 <= 2.4 } ?? false && clock - groundSeen < 20
         let conditions = ARConditions(onRoute: trip.guiding || trip.arrived || trip.exploring, accuracy: fresh ? trip.accuracy : nil,
                                       headingAccuracy: trip.headingAccuracy, cameraReady: camera != nil,
-                                      trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound || trip.exploring)
+                                      trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound || trip.exploring,
+                                      tooHot: ProcessInfo.processInfo.thermalState == .critical)
+        saveHeat()
         gate.update(conditions.mode, at: clock)
         if mode != gate.mode { mode = gate.mode }
 
@@ -354,6 +363,17 @@ final class ARRouteController: ObservableObject {
         if approximateAngle != angle { approximateAngle = angle }
     }
 
+    /// On a long walk the phone warms up. Leaving out the outline of pedestrians keeps the rest running longer.
+    private func saveHeat() {
+        #if !targetEnvironment(simulator)
+        guard ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue,
+              let configuration = view.session.configuration as? ARWorldTrackingConfiguration,
+              configuration.frameSemantics.contains(.personSegmentationWithDepth) else { return }
+        configuration.frameSemantics.remove(.personSegmentationWithDepth)
+        view.session.run(configuration)
+        #endif
+    }
+
     private func zip<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
         guard let a, let b else { return nil }
         return (a, b)
@@ -361,7 +381,14 @@ final class ARRouteController: ObservableObject {
 
     /// Nearest places in view. Names that would overlap stack upward, and the rest are left out.
     private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
-        guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return [] }
+        var result: [ARLabel] = []
+        if let beaconPlace, let position = trip.position, let spot = view.project(beaconPlace),
+           dot(beaconPlace - camera.position, camera.forward) > 1, view.bounds.insetBy(dx: 60, dy: 0).contains(CGPoint(x: spot.x, y: view.bounds.midY)) {
+            let y = min(max(spot.y - 40, view.bounds.height * 0.3), view.bounds.height * (mode == .full ? 0.5 : 0.3))
+            result.append(ARLabel(id: ARLabel.destination, name: trip.destinationName,
+                                  meters: position.distance(to: trip.destination).rounded(), x: spot.x.rounded(), y: y.rounded(), isFar: true))
+        }
+        guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return result }
         let limit = trip.exploring ? 6 : 3
         let bounds = view.bounds.insetBy(dx: 60, dy: 0)
         let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
@@ -380,7 +407,6 @@ final class ARRouteController: ObservableObject {
             let top = Float(ARPin.top(away: away, arrived: false) + 0.03 * away)
             candidates.insert((ARLabel.destination, trip.destinationName, away, trip.destination, (groundHeight ?? 0) + top), at: 0)
         }
-        var result: [ARLabel] = []
         for item in candidates where result.count < limit {
             guard let world = alignment.world(item.point) else { continue }
             let position = SIMD3<Float>(Float(world.x), item.height, Float(world.y))
@@ -431,6 +457,8 @@ final class ARRouteController: ObservableObject {
         content.addChild(pin.root)
         feet.root.isEnabled = false
         anchor.addChild(feet.root)
+        beacon.root.isEnabled = false
+        anchor.addChild(beacon.root)
     }
 
     private func local(_ point: RoutePoint, _ height: Float) -> SIMD3<Float> {
@@ -441,7 +469,17 @@ final class ARRouteController: ObservableObject {
         let user = alignment.route(camera.ground) ?? RoutePoint(x: 0, y: 0)
         if lastRibbon.map({ abs($0 - progress) > 0.5 }) ?? true {
             // Keep vertices near zero so long routes stay precise.
-            if lastRibbon == nil, let p = trip.route.point(at: progress) { origin = p; place() }
+            if let p = trip.route.point(at: progress) {
+                if lastRibbon == nil {
+                    origin = p
+                    place()
+                } else if p.distance(to: origin) > 30 {
+                    // A compass correction turns the scene around its origin. Far from it, a small turn
+                    // would swing the path by many meters, so the origin follows the user.
+                    content.position += content.orientation.act(local(p, 0))
+                    origin = p
+                }
+            }
             lastRibbon = progress
             let start = min(trip.route.total, progress + 0.8)
             let end = min(trip.route.total, start + Self.ribbonLength)
@@ -500,6 +538,23 @@ final class ARRouteController: ObservableObject {
         pin.place(local(trip.destination, 0), yaw: Float(atan2(user.x - trip.destination.x, user.y - trip.destination.y)),
                   away: away, grow: trip.arrived ? 1 : ARGuide.ease((Self.destinationRange - away) / 8), arrived: trip.arrived,
                   bob: trip.reduceMotion ? 0 : sin(clock * .pi))
+    }
+
+    /// Points toward a destination that is out of sight. It needs the compass but not an exact position,
+    /// because GPS errors hardly change the direction of something far away.
+    private func drawBeacon(_ trip: ARTrip, _ camera: Camera?) {
+        beaconPlace = nil
+        defer { beacon.root.isEnabled = beaconPlace != nil }
+        guard let camera, camera.trackingNormal, trip.guiding, mode == .full || mode == .approximate,
+              let position = trip.position, let heading = trip.headingAccuracy, heading >= 0, heading <= 25 else { return }
+        let away = position.distance(to: trip.destination)
+        guard away >= Self.destinationRange - 4, away <= Self.beaconRange else { return }
+        let direction = ARAlignment.rotate(RoutePoint(x: (trip.destination.x - position.x) / away,
+                                                      y: (trip.destination.y - position.y) / away), alignment.yaw)
+        let ahead = SIMD3<Float>(Float(direction.x), 0, Float(direction.y))
+        beacon.root.position = camera.position + ahead * 55 - [0, 1.5, 0]
+        beacon.root.orientation = simd_quatf(angle: atan2(-ahead.x, -ahead.z), axis: [0, 1, 0])
+        beaconPlace = camera.position + ahead * 55 + [0, 4, 0]
     }
 
     /// Follows the camera itself, not the route, so it also works while the position is uncertain.

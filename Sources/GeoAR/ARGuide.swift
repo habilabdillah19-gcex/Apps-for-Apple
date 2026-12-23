@@ -9,7 +9,14 @@ extension RouteProgress {
         guard let first = segments.first, let last = segments.last else { return nil }
         if distance <= 0 { return first.start }
         if distance >= total { return last.end }
-        guard let segment = segments.last(where: { $0.offset <= distance }), segment.length > 0 else { return last.end }
+        // Binary search, because the AR scene asks for many points per frame and long routes have many segments.
+        var low = 0, high = segments.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if segments[middle].offset <= distance { low = middle } else { high = middle - 1 }
+        }
+        let segment = segments[low]
+        guard segment.length > 0 else { return last.end }
         let t = min(1, (distance - segment.offset) / segment.length)
         return RoutePoint(x: segment.start.x + (segment.end.x - segment.start.x) * t,
                           y: segment.start.y + (segment.end.y - segment.start.y) * t)
@@ -83,8 +90,10 @@ struct ARConditions {
     var cameraReady: Bool
     var trackingNormal: Bool
     var groundFound: Bool
+    var tooHot = false
 
     var mode: ARMode {
+        guard !tooHot else { return .unavailable("iPhone terlalu panas untuk AR. Gunakan peta dulu.") }
         guard cameraReady else { return .unavailable("Menyiapkan kamera…") }
         guard let accuracy, accuracy >= 0, accuracy <= ARGuide.maxApproximateAccuracy else {
             return .unavailable("Lokasi belum akurat. Gunakan peta.")

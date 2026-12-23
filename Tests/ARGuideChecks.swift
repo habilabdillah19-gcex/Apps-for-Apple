@@ -19,6 +19,12 @@ struct ARGuideChecks {
         let ahead = route.tangent(at: 20)!
         precondition(near(ahead.x, 0) && near(ahead.y, -1))
 
+        // Every point of a 10 km route is found, also on the borders of its segments.
+        let long = RouteProgress(segments: (0..<1000).map {
+            RouteSegment(start: RoutePoint(x: Double($0) * 10, y: 0), end: RoutePoint(x: Double($0 + 1) * 10, y: 0), offset: Double($0) * 10, step: 0)
+        })
+        for at in stride(from: 0.0, through: 10_000, by: 2.5) { precondition(near(long.point(at: at)!.x, at)) }
+
         // The approximate arrow must not point across the turn.
         let start = RoutePoint(x: 0, y: 0)
         precondition(near(ARGuide.approximateBearing(route: route, from: start, progress: 0, nextTurn: 50, accuracy: 20)!, 0))
@@ -28,6 +34,9 @@ struct ARGuideChecks {
         var conditions = ARConditions(onRoute: true, accuracy: 6, headingAccuracy: 10,
                                       cameraReady: true, trackingNormal: true, groundFound: true)
         precondition(conditions.mode == .full)
+        conditions.tooHot = true
+        precondition(conditions.mode != .approximate && conditions.mode != .full)
+        conditions.tooHot = false
         conditions.accuracy = 16
         precondition(conditions.mode == .approximate)
         conditions.accuracy = 81

@@ -287,6 +287,20 @@ final class ARPin {
     }
 }
 
+/// Beam alone, without a pin, because the destination does not stand where the beam is drawn.
+@MainActor
+final class ARBeacon {
+    let root = Entity()
+
+    init() {
+        let look = ARLook.destination
+        root.addChild(ARModels.shared.glow("pin-beam", look.core, [6, 45], upright: true, order: 3))
+        let bright = ARModels.shared.glow("pin-beam2", look.rim, [1.6, 45], upright: true, order: 4)
+        bright.position.z = 0.1
+        root.addChild(bright)
+    }
+}
+
 /// Ring at the user's feet: closed for a good position, dashed, wide and amber for an uncertain one.
 @MainActor
 final class ARFeet {

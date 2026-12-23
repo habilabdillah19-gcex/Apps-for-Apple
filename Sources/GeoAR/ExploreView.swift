@@ -207,7 +207,7 @@ struct ARLabels: View {
                             .font(Theme.title(label.isDestination ? 18 : 15, relativeTo: .subheadline))
                             .foregroundStyle(label.isDestination ? ARHud.pink : .white)
                             .lineLimit(1)
-                        Text(TravelFormat.distance(label.meters)).font(Theme.body(13, bold: true, relativeTo: .caption))
+                        Text(TravelFormat.distance(label.meters) + (label.isFar ? " garis lurus" : "")).font(Theme.body(13, bold: true, relativeTo: .caption))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)

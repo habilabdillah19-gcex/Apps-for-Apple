@@ -20,9 +20,8 @@ struct ARRouteView: View {
             ARContainer(controller: controller, trip: trip).ignoresSafeArea()
             ARFades()
             if trip.guiding {
-                if controller.mode == .full {
-                    ARLabels(controller: controller).ignoresSafeArea().allowsHitTesting(false)
-                } else if controller.mode == .approximate, let angle = controller.approximateAngle {
+                ARLabels(controller: controller).ignoresSafeArea().allowsHitTesting(false)
+                if controller.mode == .approximate, let angle = controller.approximateAngle {
                     ARApproximateBadge(angle: angle, accuracy: content.accuracy)
                 }
             }
