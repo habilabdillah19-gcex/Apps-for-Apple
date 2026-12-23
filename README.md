@@ -4,7 +4,7 @@ GeoAR is developed in two clearly separated product stages.
 
 ## Product roadmap
 
-### GeoAR 1.0.0 — Urban Navigation
+### GeoAR 1.1.0 — Urban Navigation
 
 The first release focuses on everyday urban navigation using real-world maps and public roads.
 
@@ -30,7 +30,7 @@ Planned capabilities:
 - AR rendering with ARKit and RealityKit.
 - Field calibration and positional-accuracy validation.
 
-## Architecture for 1.0.0
+## Architecture for 1.1.0
 
 - **Presentation:** SwiftUI.
 - **Map:** MapKit.
@@ -50,7 +50,7 @@ The repository can be edited on Windows. iOS builds require macOS and Xcode, or 
 3. Run `xcodegen generate`.
 4. Open `GeoAR.xcodeproj`, select an iPhone simulator, and build.
 
-GitHub Actions builds and launches the app in a simulator, then uploads an unsigned IPA (`GeoAR-iOS-unsigned`). iPhone refuses unsigned apps, so the IPA must be signed while installing.
+GitHub Actions runs UI tests of the whole trip (search, preview, navigation, arrival) on an iPhone 16 and an iPhone SE simulator with live MapKit data, uploads the screenshots (`GeoAR-screenshots`), then uploads an unsigned IPA (`GeoAR-iOS-unsigned`). iPhone refuses unsigned apps, so the IPA must be signed while installing.
 
 ### Install on an iPhone from Windows (no Mac)
 
@@ -63,7 +63,7 @@ With a free Apple Account the app expires after 7 days and must be signed again.
 
 ## Current implementation status
 
-The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The V1 navigation beta adds foreground GPS progress matched to MapKit step geometry, next maneuver and approximate distance, optional speech, uncertain-location hold, three-sample off-route detection with a 45-second automatic reroute cooldown, and two-sample near-destination detection. If a reroute fails, guidance keeps following the old route and retries later. On iOS 18 or later, search lists places within the 30 km region around the user before wider matches. The route preview remains separate. Navigation ends when the app enters the background. No background navigation, offline maps, lane guidance, motorcycle-specific routing or mine features. This is experimental geometry matching (not lane-level navigation); parallel roads, loops, poor GPS and route coverage can cause errors. Never rely on it in place of signs or road conditions. Apple Maps turn-by-turn feature availability does not list Indonesia; validate MKDirections on-device before deciding whether to integrate another provider.
+The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The V1 navigation beta adds foreground GPS progress matched to MapKit step geometry, next maneuver and approximate distance, optional speech, uncertain-location hold, three-sample off-route detection with a 45-second automatic reroute cooldown, and two-sample near-destination detection. If a reroute fails, guidance keeps following the old route and retries later. On iOS 18 or later, search lists places within the 30 km region around the user before wider matches. The route preview remains separate. Navigation ends when the app enters the background, so the screen stays on while navigating. No background navigation, offline maps, lane guidance, motorcycle-specific routing or mine features. This is experimental geometry matching (not lane-level navigation); parallel roads, loops, poor GPS and route coverage can cause errors. Never rely on it in place of signs or road conditions. Apple Maps turn-by-turn feature availability does not list Indonesia; validate MKDirections on-device before deciding whether to integrate another provider.
 
 ## Device acceptance checklist
 
@@ -73,7 +73,7 @@ The V1 foundation includes real maps, foreground GPS, address search, car/walkin
 - Cancel during routing and confirm old results do not return. Search again, including invalid terms and network failure.
 - Verify route overview on small screens, with keyboard, light and dark appearance. Do not interact with the preview while driving.
 - In a simulator with location simulation, and later safely on-device as a passenger, validate navigation start, next maneuver, missing/stale GPS, off-route detection, rerouting cooldown/failure, return to route, arrival, voice toggle, cancellation and background session termination.
-- Simulator build is a compilation check only; device and regional coverage validation are required before release.
+- Simulator tests use simulated GPS; device and regional coverage validation are required before release.
 
 ## Saved destinations (V1 build 3)
 
