@@ -3,7 +3,11 @@ package com.habilabdillah.geoar;
 /** UI-only tokens and geometry. No changes to position, route confidence or world anchors. */
 final class CyberHud {
     static final int MINT=0xff52ffc0, WHITE=0xffeaf4f2, NAVY=0xff10151d, GRAPHITE=0xff242d38,
-        STEEL=0xff8495a5, AMBER=0xffffcc66, DEEP_EMERALD=0xff147d65;
+        STEEL=0xff8495a5, AMBER=0xffffcc66, DEEP_EMERALD=0xff147d65,
+        ON_MINT=0xff0b1a16, CARD=0xa310151d, CARD_LINE=0x2eeaf4f2, SOFT=0x2652ffc0,
+        DESTINATION=0xffff4f8b, DESTINATION_LIGHT=0xffffa3c2;
+    /** Walking keeps the view quiet; standing still shows the details. */
+    static final float WALKING_DIM=.5f;
     static final String[] CARDINALS={"N","NE","E","SE","S","SW","W","NW"};
     private CyberHud(){}
     static int margin(float widthDp){return widthDp>=600?24:16;}
@@ -14,6 +18,11 @@ final class CyberHud {
     static int scrimAlpha(float brightness){
         float l=Float.isFinite(brightness)?Math.max(0,Math.min(1,brightness)):.5f;
         return Math.round(130+90*l);
+    }
+    /** Hysteresis avoids flicker around slow walking. Without a speed reading the detailed view stays. */
+    static boolean walking(boolean before,boolean hasSpeed,double metresPerSecond){
+        if(!hasSpeed||!Double.isFinite(metresPerSecond))return false;
+        return metresPerSecond>(before?.35:.8);
     }
     static double signedDegrees(double angle){
         double a=(angle+180)%360;return (a<0?a+360:a)-180;

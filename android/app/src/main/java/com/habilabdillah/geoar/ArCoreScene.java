@@ -87,10 +87,15 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private final Map<Long,Anchor> surfaceAnchors=new HashMap<>();
     private final float[] surfaceModel=new float[16],surfaceMvp=new float[16];
     private final FloatBuffer quad=buffer(-1,-1,1,-1,-1,1,1,1),uv=buffer(0,0,0,0,0,0,0,0);
-    private final FloatBuffer vertices=buffer(new float[36]);
+    private final FloatBuffer vertices=buffer(new float[Math.max(CHEVRON.triangles.length*3,(RING+1)*6)]);
     private final float[] view=new float[16],projection=new float[16],vp=new float[16],model=new float[16],mvp=new float[16];
-    private static final double[][] SHAPE={{0,.7},{.56,.02},{.56,-.36},{0,.26},{-.56,-.36},{-.56,.02}};
-    private static final int[] TRIANGLES={0,1,2,0,2,3,0,3,4,0,4,5};
+    private static final int RING=40;
+    private static final RoundedChevron CHEVRON=new RoundedChevron(.43,-.23,.5,.13,8);
+    private static final double[][] SHAPE=CHEVRON.outline;
+    private static final int[] TRIANGLES=CHEVRON.triangles;
+    private volatile float dim=1;
+    /** Fades the route while walking so the street stays easy to see. */
+    void setDim(float value){dim=value;}
     ArCoreScene(Activity host,Session session,Runnable failure,boolean motion){
         super(host);this.host=host;this.session=session;this.failure=failure;this.motion=motion;
         Config config=session.getConfig();depth=new DepthOcclusion(config.getDepthMode()==Config.DepthMode.AUTOMATIC);
@@ -232,11 +237,13 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         RouteGeometry.Point point=ArMath.at(in.route.points,in.route.lengths,at);
         double e=ArMath.east(reference,point),n=ArMath.north(reference,point);
         double[] tangent=ArMath.tangent(in.route.points,in.route.lengths,at);
-        float[][] points=new float[SHAPE.length][];boolean inside=true;
+        float[][] points=new float[SHAPE.length][];boolean inside=true;opacity*=dim;
         for(int i=0;i<points.length;i++){
             double side=SHAPE[i][0],forward=SHAPE[i][1];
             points[i]=alignment.point(e+tangent[0]*forward+tangent[1]*side,n+tangent[1]*forward-tangent[0]*side,.025f);
-            // Do not draw outside the detected ground polygon or far from the anchor.
+        }
+        // Do not draw outside the detected ground polygon or far from the anchor.
+        for(int i:CHEVRON.bounds){
             if(!ArCoreAlignment.withinAnchor(points[i]))return false;
             if(!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(points[i][0],0,points[i][2]))))inside=false;
         }
@@ -340,13 +347,13 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             float x=centre[0]+radius*(float)Math.cos(a),z=centre[2]+radius*(float)Math.sin(a);
             if(!ArCoreAlignment.withinAnchor(new float[]{x,0,z})||!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(x,0,z))))return;
         }
-        // Twelve line segments form a single low-profile world-space ring.
+        // A flat band in the destination colour, as one low-profile world-space ring.
         vertices.clear();
-        for(int i=0;i<12;i++){double a=i*Math.PI/6;vertices.put(centre[0]+radius*(float)Math.cos(a)).put(.035f).put(centre[2]+radius*(float)Math.sin(a));}
+        for(int i=0;i<=RING;i++){double a=i*2*Math.PI/RING;for(float edge:new float[]{radius-.035f,radius+.035f})vertices.put(centre[0]+edge*(float)Math.cos(a)).put(.035f).put(centre[2]+edge*(float)Math.sin(a));}
         vertices.flip();int pos=GLES20.glGetAttribLocation(meshProgram,"aPosition");
-        GLES20.glUniform4f(GLES20.glGetUniformLocation(meshProgram,"uColor"),.3f,.92f,.77f,alpha);
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(meshProgram,"uColor"),1f,.31f,.55f,alpha);
         GLES20.glEnableVertexAttribArray(pos);GLES20.glVertexAttribPointer(pos,3,GLES20.GL_FLOAT,false,0,vertices);
-        GLES20.glLineWidth(2f);GLES20.glDrawArrays(GLES20.GL_LINE_LOOP,0,12);GLES20.glDisableVertexAttribArray(pos);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,2*(RING+1));GLES20.glDisableVertexAttribArray(pos);
     }
     @Override public void onDrawFrame(GL10 gl){
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);

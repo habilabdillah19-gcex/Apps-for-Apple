@@ -30,13 +30,13 @@ public final class PracticeActivity extends Activity {
     private LinearLayout root,controls;
     private TextView metrics,info,steps;private Button play,advance,restart,camera;
     private RouteSketch sketch;private ArNavigationView ar;
-    private boolean playing,active,loading;private String source="Contoh sintetis · bukan jalan nyata";
-    private int ink,muted,surface,accent=0xff4ccfc1;
+    private boolean playing,active,loading,dark;private String source="Contoh sintetis · bukan jalan nyata";
+    private int ink,muted,surface,accent;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         String theme=getSharedPreferences("geoar",MODE_PRIVATE).getString("theme","system");
-        boolean dark="dark".equals(theme)||("system".equals(theme)&&(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-        ink=dark?0xffedf6f5:0xff142b29;muted=dark?0xffaac4c0:0xff48645f;surface=dark?0xff101d1d:0xfff5f8f7;
+        dark="dark".equals(theme)||("system".equals(theme)&&(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
+        ink=dark?CyberHud.WHITE:0xff10201d;muted=dark?0xffb4c2c0:0xff465a56;surface=dark?CyberHud.NAVY:0xffeef3f2;accent=dark?CyberHud.MINT:0xff0b7a5c;
         getWindow().setStatusBarColor(surface);getWindow().setNavigationBarColor(surface);
         if(!dark)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         Spec s=pending;pending=null;
@@ -58,10 +58,13 @@ public final class PracticeActivity extends Activity {
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView label(String text,int size,int color,boolean bold){
-        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT_BOLD);return v;
+        TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setTextColor(color);v.setTypeface(!bold?Fonts.body(this):size>=16?Fonts.title(this):Fonts.bold(this));return v;
     }
     private Button button(String text,Runnable action){
-        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(ink);b.setMinHeight(dp(48));b.setOnClickListener(v->action.run());return b;
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(ink);b.setMinHeight(dp(48));
+        b.setTypeface(Fonts.bold(this));b.setStateListAnimator(null);b.setPadding(dp(16),0,dp(16),0);
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(dark?0x24eaf4f2:0x1a0b7a5c);d.setCornerRadius(dp(24));
+        b.setBackground(new android.graphics.drawable.InsetDrawable(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3352ffc0),d,d.getConstantState().newDrawable()),dp(2)));b.setOnClickListener(v->action.run());return b;
     }
     private void build(){
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(surface);setContentView(root);
