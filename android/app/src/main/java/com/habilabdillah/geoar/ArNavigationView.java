@@ -174,6 +174,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         TextView access=label("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.",12,WHITE,true);access.setGravity(Gravity.CENTER_HORIZONTAL);access.setPadding(0,dp(12),0,0);arrivalBottom.addView(access);
         addView(arrivalBottom,new LayoutParams(-1,-2,Gravity.BOTTOM));
         arrange();
+        pathInk=0xff000000|Ar3dPlan.CORE_RGB[Ar3dPlan.tint(host.getSharedPreferences("geoar",Context.MODE_PRIVATE).getString("pathColour","mint"))];
         sensors=(SensorManager)host.getSystemService(Context.SENSOR_SERVICE);
         rotationSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         camera.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -316,7 +317,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 if(route!=null&&!discovery){
                     double total=route.lengths[route.lengths.length-1];line.reset();boolean first=true;
                     for(double at=Math.max(0,progress);at<=Math.min(total,progress+75)+.1;at+=2){float[] a=project(from,ArMath.at(route.points,route.lengths,at),rad,scale,x);if(first)line.moveTo(a[0],a[1]);else line.lineTo(a[0],a[1]);first=false;}
-                    p.setColor(MINT);p.setStrokeWidth(dp(5));c.drawPath(line,p);
+                    p.setColor(pathInk);p.setStrokeWidth(dp(5));c.drawPath(line,p);
                 }
                 float around=Math.max(dp(10),(float)(position.getAccuracy()*scale));p.setStyle(Paint.Style.FILL);p.setColor(0x3852ffc0);c.drawCircle(x,x,around,p);
                 c.restore();
@@ -437,6 +438,10 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private void setStatus(String text,boolean caution){
         setStatus(text,caution,practice?"Latihan kamera":discovery?"AR sensor":caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor");
     }
+    /** Way the camera looks, in degrees from true north, or NaN when the compass is not reliable. */
+    double headingNow(){return headingReady()?ArMath.heading(rotation,declination):Double.NaN;}
+    /** Steps between two location readings. Only the arrows move; text waits for the reading. */
+    void advance(double matched){if(Double.isFinite(matched)&&matched>progress&&!arrived&&!warning)progress=matched;}
     private int displayRotation(){return activity.getWindowManager().getDefaultDisplay().getRotation();}
     private void setStatus(String text,boolean caution,String quality){
         setTextWhenChanged(status,text);trackingCaution=caution;
@@ -692,7 +697,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     // ---- 3D view. Labels below are written by world() and read by the overlay, both on the main thread. ----
     private float[] pinTop,pinTip,signNoteAt;private String signNote;private double pinMetres;
-    private boolean distanceInWorld;
+    private boolean distanceInWorld;private final int pathInk;
     private double shownProgress=Double.NaN,lastWorldTime;private Network.Route shownRoute;
     /** Kinds of view for one frame: the street with arrows, a screen symbol for an uncertain position, or the arrival. */
     private boolean world(Ar3dPlan plan,float[] cam,double[] lens,double t,float w,float h){
@@ -1044,7 +1049,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             float top=freeTop(),area=freeBottom()-top;if(area<dp(200))return;
             float x=getWidth()*.5f,y=scene!=null?top+area*.24f:Math.min(top+area*.24f,arrowTop-dp(48));if(y<top+dp(46))return;RectF box=new RectF(x-dp(44),y-dp(44),x+dp(44),y+dp(44));
             if(RectF.intersects(box,landmarkPin)||RectF.intersects(box,landmarkHit)||underHud(box))return;
-            turnBadge(c,x,y,dp(36),lastManeuverAngle,MINT);
+            turnBadge(c,x,y,dp(36),lastManeuverAngle,pathInk);
         }
         private void cue(Canvas c,int side){
             if(side==0)return;

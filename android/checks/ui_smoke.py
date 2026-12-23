@@ -85,7 +85,7 @@ adb("install","-g","-r",str(apk),timeout=120)
 # Synthetic walking path with the first point at the emulator location, not represented as verified routing.
 coords=[[106.80380,-6.60125],[106.80410,-6.60125],[106.80437,-6.60124],[106.80455,-6.60117],[106.80480,-6.60117],[106.80510,-6.60125],[106.80535,-6.60129]]
 route={"type":"Feature","properties":{"name":"Tugu Kujang · rute uji","mapar":1,"destination":{"name":"Tugu Kujang · rute uji","lat":coords[-1][1],"lon":coords[-1][0]},"walking":True,"imported":True,"km":.17,"seconds":145,"steps":[{"index":0,"instruction":"Ikuti jalur uji","length":0},{"index":2,"instruction":"Belok kanan","length":100},{"index":6,"instruction":"Menuju akhir jalur","length":135}]},"geometry":{"type":"LineString","coordinates":coords}}
-xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><boolean name="backgroundNav" value="true"/><boolean name="offlineRouting" value="true"/><string name="roadPackName">Jaringan uji lokal</string><string name="roadPackSource">Fixture sintetis CI</string><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
+xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="theme">light</string><boolean name="walking" value="true"/><boolean name="backgroundNav" value="true"/><boolean name="offlineRouting" value="true"/><string name="roadPackName">Jaringan uji lokal</string><string name="roadPackSource">Fixture sintetis CI</string><string name="favorites">'+sax.escape(json.dumps([{"name":"Favorit uji","lat":-6.6,"lon":106.8}]))+'</string><string name="lastRoute">'+sax.escape(json.dumps(route,ensure_ascii=False))+'</string></map>'
 tmp=out/"fixture-prefs.xml";tmp.write_text(xml)
 adb("shell","-T",f"run-as {pkg} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/geoar.xml'",input=xml.encode("utf-8"))
 # Seed a test-only itinerary and offline road network, not production map data.
@@ -191,10 +191,29 @@ try:
     click("Tampilan peta: Relief");time.sleep(2);shot("17-map-3d-dark")
     require("dark_3d_mode",find("Tampilan peta: 3D") is not None)
     click("Pengaturan");shot("04-settings-dark");click("Kembali")
-    click("Rute & perjalanan");shot("05-route-library")
+    # Tabs: every top-level page is one tap away and the map stays the first one.
+    click("Jelajah");shot("28-explore-dark")
+    require("tab_explore",find("Tujuan tersimpan") is not None)
+    click("Panel penuh");row=find("Favorit uji");require("favourite_listed",row is not None)
+    event("swipe",x=row[0]+150,y=row[1],x2=row[0]-150,y2=row[1],duration=.3);sh("input","swipe",str(row[0]+150),str(row[1]),str(row[0]-150),str(row[1]),"300");time.sleep(1);shot("28b-undo")
+    require("swipe_deletes",find("Favorit uji") is None and find("Urungkan") is not None)
+    click("Urungkan");require("undo_restores",find("Favorit uji") is not None)
+    click("Jurnal");shot("29-journal-off")
+    require("journal_asks_first",find("Nyalakan jurnal") is not None and find("Target pribadi") is None)
+    click("Nyalakan jurnal");time.sleep(1);shot("30-journal-dark")
+    require("journal_on",find("Target pribadi") is not None and find("0,0 / 5 km") is not None)
+    click("Panel penuh");shot("31-journal-full")
+    require("sheet_full",find("Panel setengah") is not None)
+    click("Ubah target");click("Tambah Jalan kaki per minggu")
+    require("goal_stepper",find("6 km") is not None)
+    click("Selesai mengubah target");click("Magenta")
+    require("path_colour",find("Magenta, dipilih") is not None and find("0,0 / 6 km") is not None)
+    click("Mint");click("Peta")
+    require("tab_map",find("Kantor") is not None)
+    click("Perjalanan");shot("05-route-library")
     click("Kelola perjalanan jauh");shot("10-journey")
     require("journey_manager",find("Perjalanan jauh") is not None)
-    click("Kembali");click("Rute & perjalanan")
+    click("Kembali");click("Perjalanan")
     require("legacy_offline_switch_removed", "offlineRouting" not in pref)
     require("offline_pack_hidden",find("Jaringan jalan offline",enabled=False) is None)
     shot("11-online-policy")
@@ -246,7 +265,7 @@ try:
     sh("am","start","-n",pkg+"/.MainActivity");time.sleep(8);gps();shot("25-tablet-landscape-map")
     def bounds(label):
         return next((list(map(int,re.findall(r"\d+",n.get("bounds","")))) for n in nodes() if label in (n.get("text",""),n.get("content-desc",""))),[])
-    side=bounds("Rute & perjalanan")
+    side=bounds("Perjalanan")
     require("tablet_side_panel",len(side)==4 and side[2]<=560)
     click("Pengaturan");shot("26-tablet-landscape-settings");click("AR Sandbox");time.sleep(2)
     click("Kamera latihan");time.sleep(4);shot("27-tablet-landscape-camera")

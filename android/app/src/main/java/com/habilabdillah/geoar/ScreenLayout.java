@@ -17,6 +17,19 @@ final class ScreenLayout {
         if(!side)room=Math.min(room,Math.min(cap,Math.round(usableHeight*.40f)));
         return Math.max(minimum,room);
     }
+    /** Heights of the bottom card: only its title, part of the screen, or up to the search field. */
+    static final int PEEK=0,HALF=1,FULL=2;
+    static int bodyMax(boolean side,int level,int usableHeight,int above,int fixed,int minimum,int cap){
+        return level==FULL&&!side?Math.max(minimum,usableHeight-above-fixed):bodyMax(side,usableHeight,above,fixed,minimum,cap);
+    }
+    /** Height the card settles at after a drag. Speed is in dp per second, down is positive. */
+    static int settle(int level,float draggedDp,float speedDp,boolean canPeek,boolean canGrow){
+        int way=Math.abs(speedDp)>500?(speedDp<0?1:-1):draggedDp<-40?1:draggedDp>40?-1:0;
+        if(Math.abs(draggedDp)<8)way=0;
+        // A long pull skips the middle height.
+        if(way!=0&&Math.abs(draggedDp)>260)way*=2;
+        return Math.max(canPeek?PEEK:HALF,Math.min(canGrow?FULL:HALF,level+way));
+    }
     /**
      * Map centre that puts a point in the middle of the uncovered part of the map.
      * right/down is how far, in dp, the uncovered centre lies from the window centre.

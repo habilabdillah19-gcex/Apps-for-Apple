@@ -7,7 +7,10 @@ import java.util.*;
  * the origin is on the ground at a chosen map point. Pure, so it can be checked and previewed on a computer.
  */
 final class Ar3dPlan {
-    static final int MINT=0,AMBER=1;
+    /** MINT stands for the traveller's path colour; Scene3D replaces it with MAGENTA or BLUE when one is chosen. */
+    static final int MINT=0,AMBER=1,MAGENTA=2,BLUE=3;
+    static final int[] CORE_RGB={0x52ffc0,0xffc861,0xff6b9d,0x5ab8ff},RIM_RGB={0xa6ffe0,0xffe3a6,0xffc2d6,0xb5dfff};
+    static int tint(String name){return "magenta".equals(name)?MAGENTA:"blue".equals(name)?BLUE:MINT;}
     static final float EYE=1.45f;
     /** Walking arrows start in front of the feet and stay within a distance that is easy to follow. */
     static final double NEAR=2,SPACING=2.1,SPAN=16.8;
@@ -152,8 +155,9 @@ final class Ar3dPlan {
         final int kind,priority;final float roughness,metallic;final float[] base,glow;
         Look(int kind,int priority,float roughness,float metallic,float[] base,float[] glow){this.kind=kind;this.priority=priority;this.roughness=roughness;this.metallic=metallic;this.base=base;this.glow=glow;}
     }
-    private static final float[][] CORE={linear(0x52ffc0),linear(0xffc861)},RIM={linear(0xa6ffe0),linear(0xffe3a6)};
+    private static final float[][] CORE=linear(CORE_RGB),RIM=linear(RIM_RGB);
     private static final float[] PIN=linear(0xff4f8b),PIN_RIM=linear(0xff9cc0),PLATE=linear(0x141c28),WHITE=linear(0xf4fbf9);
+    private static float[][] linear(int[] rgb){float[][] out=new float[rgb.length][];for(int i=0;i<rgb.length;i++)out[i]=linear(rgb[i]);return out;}
     static float[] linear(int rgb){
         float[] c=new float[3];for(int i=0;i<3;i++){double v=(rgb>>(16-8*i)&255)/255.0;c[i]=(float)(v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));}return c;
     }
@@ -176,13 +180,14 @@ final class Ar3dPlan {
     private static final double[] SIDE={-.82,-.56,-.42,-.415,-.355,-.35,0,.35,.355,.415,.42,.56,.82},ALPHA={0,.16,.36,1,1,.42,.16,.42,1,1,.36,.16,0};
     static int ribbonColumns(){return SIDE.length;}
     /** Vertex positions (x,y,z) and sRGB colours with straight alpha for the lit path. */
-    static void ribbon(float[] path,float[] position,byte[] colour){
+    static void ribbon(float[] path,float[] position,byte[] colour){ribbon(path,position,colour,MINT);}
+    static void ribbon(float[] path,float[] position,byte[] colour,int tint){
         int k=0,n=path.length/2;
         for(int i=0;i<n;i++){
             int a=Math.max(0,i-1),b=Math.min(n-1,i+1);double dx=path[2*b]-path[2*a],dz=path[2*b+1]-path[2*a+1],l=Math.max(1e-6,Math.hypot(dx,dz)),t=i/(double)(n-1);
             double fade=clamp(t*10,0,1)*clamp((1-t)*5,0,1)*(1-.5*t);
             for(int j=0;j<SIDE.length;j++,k++){
-                boolean edge=ALPHA[j]==1;int rgb=edge?0xa6ffe0:0x52ffc0;
+                boolean edge=ALPHA[j]==1;int rgb=edge?RIM_RGB[tint]:CORE_RGB[tint];
                 position[3*k]=(float)(path[2*i]-dz/l*SIDE[j]);position[3*k+1]=edge?.012f:.008f;position[3*k+2]=(float)(path[2*i+1]+dx/l*SIDE[j]);
                 colour[4*k]=(byte)(rgb>>16);colour[4*k+1]=(byte)(rgb>>8);colour[4*k+2]=(byte)rgb;colour[4*k+3]=(byte)Math.round(255*ALPHA[j]*fade);
             }

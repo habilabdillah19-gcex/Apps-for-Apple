@@ -43,6 +43,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
     private final ByteBuffer[] ribbonPositions=new ByteBuffer[4],ribbonColours=new ByteBuffer[4];
     private final float[] ribbonXyz=new float[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*3];private final byte[] ribbonRgba=new byte[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*4];
     private int ribbonTurn;
+    private final int path;
 
     /** False on devices without OpenGL ES 3, or after the graphics driver stopped the app twice while starting. */
     static boolean supported(Context c,SharedPreferences prefs){
@@ -51,7 +52,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         return prefs.getInt(TRIES_VERSION,0)!=BuildConfig.VERSION_CODE||prefs.getInt(TRIES,0)<2;
     }
     Scene3D(Context c,SharedPreferences prefs,Source source,Runnable failure){
-        super(c);this.source=source;this.failure=failure;this.prefs=prefs;
+        super(c);this.source=source;this.failure=failure;this.prefs=prefs;path=Ar3dPlan.tint(prefs.getString("pathColour","mint"));
         setOpaque(false);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);setSurfaceTextureListener(this);
     }
     boolean ready(){return ready&&!failed;}
@@ -156,12 +157,18 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
                 .attribute(VertexBuffer.VertexAttribute.TANGENTS,1,VertexBuffer.AttributeType.SHORT4,0,8).normalized(VertexBuffer.VertexAttribute.TANGENTS);
             if(coloured)v.attribute(VertexBuffer.VertexAttribute.COLOR,2,VertexBuffer.AttributeType.UBYTE4,0,4).normalized(VertexBuffer.VertexAttribute.COLOR);
             part.vertices=v.build(engine);part.vertices.setBufferAt(engine,0,take(b,n*12));part.vertices.setBufferAt(engine,1,take(b,n*8));
-            if(coloured)part.vertices.setBufferAt(engine,2,take(b,n*4));
+            if(coloured){ByteBuffer colours=take(b,n*4);part.vertices.setBufferAt(engine,2,path!=Ar3dPlan.MINT&&(name.equals("path_light")||name.equals("me_light"))?recolour(colours,Ar3dPlan.CORE_RGB[path]):colours);}
             part.indices=new IndexBuffer.Builder().indexCount(count).bufferType(IndexBuffer.Builder.IndexType.USHORT).build(engine);
             part.indices.setBuffer(engine,take(b,count*2));if(count%2==1)b.getShort();
             parts.put(name,part);
         }
         for(int k=b.getInt();k>0;k--){String glyph=text(b);advance.put(glyph,b.getFloat());}
+    }
+    /** The light on the ground has its colour in the model. Its transparency stays. */
+    private static ByteBuffer recolour(ByteBuffer from,int rgb){
+        ByteBuffer out=ByteBuffer.allocateDirect(from.remaining()).order(ByteOrder.nativeOrder());
+        while(from.hasRemaining()){from.get();from.get();from.get();out.put((byte)(rgb>>16)).put((byte)(rgb>>8)).put((byte)rgb).put(from.get());}
+        out.flip();return out;
     }
     private void ribbon(){
         short[] index=Ar3dPlan.ribbonIndices();int n=ribbonXyz.length/3;Part part=new Part();part.box=new Box(0,0,0,60,1,60);
@@ -191,12 +198,12 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         Ar3dPlan plan=new Ar3dPlan();for(Pool p:pools.values())p.used=0;
         if(source.frame(plan,cameraMatrix,projection,(now-startedAt)/1e9,getWidth(),getHeight())){
             camera.setModelMatrix(cameraMatrix);camera.setCustomProjection(projection,Ar3dPlan.NEAR_PLANE,Ar3dPlan.FAR_PLANE);
-            for(Ar3dPlan.Item item:plan.items)place(item.mesh,item.tint,item.matrix);
+            for(Ar3dPlan.Item item:plan.items)place(item.mesh,item.tint==Ar3dPlan.MINT?path:item.tint,item.matrix);
             if(plan.ribbon!=null){
-                Ar3dPlan.ribbon(plan.ribbon,ribbonXyz,ribbonRgba);ribbonTurn=(ribbonTurn+1)%4;ByteBuffer at=ribbonPositions[ribbonTurn],colour=ribbonColours[ribbonTurn];
+                Ar3dPlan.ribbon(plan.ribbon,ribbonXyz,ribbonRgba,path);ribbonTurn=(ribbonTurn+1)%4;ByteBuffer at=ribbonPositions[ribbonTurn],colour=ribbonColours[ribbonTurn];
                 at.clear();at.asFloatBuffer().put(ribbonXyz);colour.clear();colour.put(ribbonRgba).flip();
                 VertexBuffer v=parts.get("ribbon").vertices;v.setBufferAt(engine,0,at);v.setBufferAt(engine,1,colour);
-                place("ribbon",Ar3dPlan.MINT,Ar3dPlan.matrix(0,0,0,0,0,1,1,1));
+                place("ribbon",path,Ar3dPlan.matrix(0,0,0,0,0,1,1,1));
             }
         }
         for(Pool p:pools.values()){while(p.shown>p.used)scene.removeEntity(p.entities.get(--p.shown));}

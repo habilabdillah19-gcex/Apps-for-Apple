@@ -52,7 +52,9 @@ final class RouteGeometry {
     }
     static final class Match {
         final double meters, offRoute;
-        Match(double meters, double offRoute) { this.meters=meters; this.offRoute=offRoute; }
+        /** Matched point before the no-going-back rule; may lie behind the previous progress. */
+        final double raw;
+        Match(double meters, double offRoute, double raw) { this.meters=meters; this.offRoute=offRoute; this.raw=raw; }
     }
     static int lowerBound(double[] a,double value){int l=0,h=a.length;while(l<h){int m=(l+h)>>>1;if(a[m]<value)l=m+1;else h=m;}return l;}
     static Match match(List<Point> path, double[] lengths, Point p, double previous, double advanceLimit) {
@@ -72,6 +74,6 @@ final class RouteGeometry {
             double score=away+Math.max(0,meters-previous)*.018+Math.max(0,previous-meters)*.03;
             if (score < bestScore) { bestScore=score;best=away; at=meters; }
         }
-        return new Match(Math.max(previous, at),best);
+        return new Match(Math.max(previous, at),best,at);
     }
 }
