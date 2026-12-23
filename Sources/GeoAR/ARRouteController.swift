@@ -25,7 +25,7 @@ struct ARTrip {
     var places: [ARPlace] = []
 }
 
-struct ARPlace: Equatable {
+struct ARPlace {
     let id: String
     let name: String
     let point: RoutePoint
