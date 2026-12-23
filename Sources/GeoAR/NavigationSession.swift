@@ -143,6 +143,12 @@ final class NavigationSession: ObservableObject {
 
     func beginRerouting() { pause(.rerouting, "Menghitung ulang rute…") }
 
+    /// Resume the old route, keeping its geometry and progress, when no new route could be loaded.
+    func rerouteFailed() {
+        guard phase == .rerouting else { return }
+        pause(.offRoute, "Rute baru belum tersedia. Kembali ke rute semula jika aman.")
+    }
+
     func stop() {
         silence()
         phase = .idle

@@ -2,6 +2,7 @@ import Combine
 import CoreLocation
 import MapKit
 import Foundation
+import Network
 
 enum TravelMode: String, CaseIterable, Identifiable {
     case driving = "Mobil"
@@ -23,6 +24,10 @@ final class RouteManager: ObservableObject {
     private var requestID = UUID()
     private var activeSearch: MKLocalSearch?
     private var activeDirections: MKDirections?
+    private let network = NWPathMonitor()
+
+    init() { network.start(queue: .global(qos: .utility)) }
+    deinit { network.cancel() }
 
     var route: MKRoute? {
         routes.indices.contains(selectedIndex) ? routes[selectedIndex] : nil
@@ -49,9 +54,9 @@ final class RouteManager: ObservableObject {
                 return
             }
             destination = item
-            try await calculate(from: origin, to: item, mode: mode, id: id)
+            _ = try await calculate(from: origin, to: item, mode: mode, id: id)
         } catch {
-            if id == requestID { errorMessage = "Rute tidak tersedia. Periksa jaringan dan coba lagi." }
+            if id == requestID { errorMessage = message(for: error, mode: mode) }
         }
     }
 
@@ -60,18 +65,44 @@ final class RouteManager: ObservableObject {
         await recalculate(currentLocation: currentLocation, mode: mode)
     }
 
-    func recalculate(currentLocation: CLLocation?, mode: TravelMode) async {
-        guard let item = destination else { return }
+    /// With `keepingRoutes`, the current routes stay until a new result replaces them,
+    /// so a failed reroute does not discard the route being followed.
+    /// Returns true only when new routes were loaded.
+    @discardableResult
+    func recalculate(currentLocation: CLLocation?, mode: TravelMode, keepingRoutes: Bool = false) async -> Bool {
+        guard let item = destination else { return false }
+        let previousRoutes = keepingRoutes ? routes : []
+        let previousIndex = keepingRoutes ? selectedIndex : 0
         clear()
         destination = item
+        routes = previousRoutes
+        selectedIndex = previousIndex
         let id = requestID
-        guard let origin = usableLocation(currentLocation) else { return }
+        guard let origin = usableLocation(currentLocation) else { return false }
         isCalculating = true
         defer { finish(id) }
         do {
-            try await calculate(from: origin, to: item, mode: mode, id: id)
+            return try await calculate(from: origin, to: item, mode: mode, id: id)
         } catch {
-            if id == requestID { errorMessage = "Rute tidak tersedia untuk moda ini. Coba lagi." }
+            if id == requestID { errorMessage = message(for: error, mode: mode) }
+            return false
+        }
+    }
+
+    private func message(for error: Error, mode: TravelMode) -> String {
+        if network.currentPath.status != .satisfied || (error as? URLError)?.code == .notConnectedToInternet {
+            return "Tidak ada koneksi internet. Periksa jaringan dan coba lagi."
+        }
+        switch (error as? MKError)?.code {
+        case .directionsNotFound:
+            return "Tidak ada rute \(mode.rawValue.lowercased()) ke tujuan ini."
+        case .placemarkNotFound:
+            return "Lokasi tujuan tidak ditemukan."
+        case .loadingThrottled:
+            return "Terlalu banyak permintaan rute. Tunggu sebentar, lalu coba lagi."
+        default:
+            // MapKit also reports an unreachable destination as serverFailure.
+            return "Rute \(mode.rawValue.lowercased()) ke tujuan ini tidak tersedia, atau layanan rute sedang bermasalah."
         }
     }
 
@@ -84,7 +115,7 @@ final class RouteManager: ObservableObject {
         return location
     }
 
-    private func calculate(from origin: CLLocation, to item: MKMapItem, mode: TravelMode, id: UUID) async throws {
+    private func calculate(from origin: CLLocation, to item: MKMapItem, mode: TravelMode, id: UUID) async throws -> Bool {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin.coordinate))
         request.destination = item
@@ -93,10 +124,14 @@ final class RouteManager: ObservableObject {
         let directions = MKDirections(request: request)
         activeDirections = directions
         let response = try await directions.calculate()
-        guard id == requestID else { return }
+        guard id == requestID else { return false }
+        guard !response.routes.isEmpty else {
+            errorMessage = "Tidak ada rute \(mode.rawValue.lowercased()) ke tujuan ini."
+            return false
+        }
         routes = response.routes.sorted { $0.expectedTravelTime < $1.expectedTravelTime }
         selectedIndex = 0
-        if routes.isEmpty { errorMessage = "Tidak ada rute yang tersedia untuk moda ini." }
+        return true
     }
 
     private func finish(_ id: UUID) {
