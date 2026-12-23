@@ -112,6 +112,74 @@ final class GeoARUITests: XCTestCase {
         }
     }
 
+    /// Guidance must go on while the screen is locked or another app is open.
+    func testBackground() async throws {
+        let far = try await walkingRoute(to: farHome)
+        let home = far[min(far.count - 1, 26)]
+        let points = try await walkingRoute(to: home)
+        let app = await MainActor.run { launch(home: home) }
+        await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Jalan kaki"].tap()
+            XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
+            app.buttons["Mulai jalan"].tap()
+            for point in points.prefix(4) { move(to: point); usleep(900_000) }
+            let remaining = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' lagi'")).firstMatch
+            XCTAssertTrue(remaining.waitForExistence(timeout: 5))
+            let before = remaining.label
+            XCUIDevice.shared.press(.home)
+            for point in points.prefix(14).dropFirst(4) { move(to: point); usleep(900_000) }
+            app.activate()
+            XCTAssertTrue(remaining.waitForExistence(timeout: 3))
+            snap("11-kembali-dari-latar")
+            XCTAssertNotEqual(remaining.label, before)
+            // A trip cut short is offered again at the next launch.
+            app.terminate()
+            app.launch()
+            let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lanjutkan ke'")).firstMatch
+            XCTAssertTrue(resume.waitForExistence(timeout: 10))
+            snap("12-lanjutkan")
+            app.buttons["Hapus perjalanan terakhir"].tap()
+        }
+    }
+
+    func testPickPlanPracticeAndExplore() {
+        let app = launch(home: farHome)
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+        sleep(3)
+        app.buttons["Pilih titik di peta"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.6)).tap()
+        sleep(1)
+        snap("13-pilih-titik")
+        app.buttons["Gunakan titik ini"].tap()
+        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+        app.buttons["Kelola tujuan"].tap()
+        app.buttons["Tambah ke rencana perjalanan"].tap()
+        app.buttons["Petunjuk rute"].tap()
+        app.buttons["Coba simulasi rute ini"].tap()
+        XCTAssertTrue(app.staticTexts["Simulasi. Posisi ini bukan lokasi Anda."].waitForExistence(timeout: 5))
+        sleep(4)
+        snap("14-simulasi")
+        app.buttons["Akhiri navigasi"].tap()
+        app.buttons["Bersihkan tujuan"].tap()
+        app.buttons["Favorit"].tap()
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rencana perjalanan'")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        plan.tap()
+        XCTAssertTrue(app.buttons["Ekspor rencana"].waitForExistence(timeout: 5))
+        snap("15-rencana")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Tutup"].firstMatch.tap()
+        app.buttons["Jelajah"].tap()
+        XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
+        sleep(6)
+        snap("16-jelajah")
+        app.buttons["Tutup Jelajah AR"].tap()
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+    }
+
     func testOffRoute() {
         let app = launch(home: farHome)
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))

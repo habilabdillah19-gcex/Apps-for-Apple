@@ -3,21 +3,46 @@ import SwiftUI
 /// Shortcuts at the bottom of the start screen.
 struct HomePanel: View {
     let book: PlaceBook
+    /// Trip that was still running when the app closed.
+    let unfinished: SavedPlace?
+    let resume: () -> Void
+    let discard: () -> Void
     let open: (SavedPlace) -> Void
     let showPlaces: () -> Void
+    let explore: () -> Void
     let showJournal: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            shortcut("Rumah", "house", isSet: book.home != nil) { go(book.home) }
-            shortcut("Kantor", "briefcase", isSet: book.work != nil) { go(book.work) }
-            shortcut("Favorit", "star", isSet: true, action: showPlaces)
-            shortcut("Jurnal", "book", isSet: true, action: showJournal)
+        VStack(spacing: 14) {
+            if let unfinished {
+                HStack(spacing: 8) {
+                    Button("Lanjutkan ke \(unfinished.name)", action: resume)
+                        .buttonStyle(PrimaryButtonStyle())
+                        .lineLimit(1)
+                    Button(action: discard) {
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Theme.text).frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hapus perjalanan terakhir")
+                }
+            }
+            shortcuts
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
         .glassCard()
         .padding(12)
+    }
+
+    private var shortcuts: some View {
+        HStack(alignment: .top, spacing: 4) {
+            shortcut("Rumah", "house", isSet: book.home != nil) { go(book.home) }
+            shortcut("Kantor", "briefcase", isSet: book.work != nil) { go(book.work) }
+            shortcut("Favorit", "star", isSet: true, action: showPlaces)
+            if ARRouteController.isSupported { shortcut("Jelajah", "binoculars", isSet: true, action: explore) }
+            shortcut("Jurnal", "book", isSet: true, action: showJournal)
+        }
     }
 
     // An unset shortcut opens the list, which explains how to set it.

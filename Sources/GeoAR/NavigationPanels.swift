@@ -116,12 +116,16 @@ struct ArrivalCard: View {
     /// Nil when the trip is not in the journal.
     let journalNote: String?
     let openJournal: () -> Void
+    /// Next stop of the trip plan.
+    let next: SavedPlace?
+    let openNext: (SavedPlace) -> Void
+    let isPractice: Bool
     let done: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(gap > 60 ? "Rute berakhir di sini" : "Anda sudah tiba").font(Theme.body())
+                Text(isPractice ? "Simulasi selesai" : gap > 60 ? "Rute berakhir di sini" : "Anda sudah tiba").font(Theme.body())
                 Text(destination)
                     .font(Theme.title(30, relativeTo: .title))
                     .lineLimit(3)
@@ -156,7 +160,12 @@ struct ArrivalCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button("Selesai", action: done).buttonStyle(PrimaryButtonStyle())
+            if let next {
+                Button("Lanjut ke \(next.name)") { openNext(next) }.buttonStyle(PrimaryButtonStyle()).lineLimit(1)
+                Button("Selesai", action: done).buttonStyle(SecondaryButtonStyle()).frame(maxWidth: .infinity)
+            } else {
+                Button("Selesai", action: done).buttonStyle(PrimaryButtonStyle())
+            }
         }
         .foregroundStyle(Theme.text)
         .padding(20)

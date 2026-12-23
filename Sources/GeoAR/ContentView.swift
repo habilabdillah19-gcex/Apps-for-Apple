@@ -41,6 +41,31 @@ struct ContentView: View {
     /// Distance covered on routes that were replaced by a reroute.
     @State private var travelled = 0.0
 
+    @AppStorage("geoar.plan.v1") private var planData = Data()
+    @AppStorage("geoar.active.v1") private var activeData = Data()
+    @State private var showingExplore = false
+    @StateObject private var nearby = NearbyPlaces()
+    /// Distance along the route of the simulated position, or nil outside a simulation.
+    @State private var practiceMeters: Double?
+    private let practiceClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var isPicking = false
+    @State private var picked: CLLocationCoordinate2D?
+
+    private struct ActiveTrip: Codable { let place: SavedPlace; let walking: Bool; let started: Date }
+
+    private var plan: TripPlan {
+        get { (try? JSONDecoder().decode(TripPlan.self, from: planData)) ?? TripPlan() }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { planData = data }
+        }
+    }
+
+    private var unfinished: ActiveTrip? {
+        guard let trip = try? JSONDecoder().decode(ActiveTrip.self, from: activeData),
+              Date().timeIntervalSince(trip.started) < 12 * 3600 else { return nil }
+        return trip
+    }
+
     private var book: PlaceBook {
         get { (try? JSONDecoder().decode(PlaceBook.self, from: placeData)) ?? PlaceBook() }
         nonmutating set {
@@ -49,6 +74,10 @@ struct ContentView: View {
     }
 
     var body: some View {
+        sheets(events(screen))
+    }
+
+    private var screen: some View {
         background
             .safeAreaInset(edge: .top, spacing: 0) { topPanel }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
@@ -57,24 +86,36 @@ struct ContentView: View {
             }
             .tint(Theme.mint)
             .preferredColorScheme(.dark)
+            .sensoryFeedback(.impact, trigger: navigation.nextInstruction)
+            .sensoryFeedback(.success, trigger: navigation.phase) { _, new in new == .arrived }
+    }
+
+    private func events(_ content: some View) -> some View {
+        content
             .onAppear { locationManager.requestAccess() }
             .onReceive(locationManager.$location) { location in
                 if let location {
                     if !navigation.isActive { placeSearch.setRegion(around: location.coordinate) }
                 }
+                guard practiceMeters == nil else { return }
                 updateNavigation(location)
                 updateWalking(location)
+                if showingAR { nearby.refresh(location) }
             }
             .onReceive(gpsClock) { _ in
-                if navigation.isActive { updateNavigation(locationManager.location) }
+                if navigation.isActive && practiceMeters == nil { updateNavigation(locationManager.location) }
             }
+            .onReceive(practiceClock) { _ in advancePractice() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background && navigation.isActive { endNavigation() }
+                guard phase == .background else { return }
+                // The camera stops in the background; map guidance and voice continue.
+                showingAR = false
+                showingExplore = false
             }
             .onChange(of: navigation.isActive) { _, active in
-                // Auto-lock would send the app to the background and end navigation.
                 UIApplication.shared.isIdleTimerDisabled = active
-                locationManager.isNavigating = active
+                locationManager.isContinuous = active
+                locationManager.worksInBackground = active && practiceMeters == nil
                 if !active { showingAR = false }
             }
             .onChange(of: searchText) { _, value in
@@ -92,8 +133,27 @@ struct ContentView: View {
                 if routeManager.destination != nil { recalculate() }
                 else if routeManager.isCalculating { reset() }
             }
+    }
+
+    private func sheets(_ content: some View) -> some View {
+        content
+            .onChange(of: showingExplore) { _, exploring in
+                locationManager.isContinuous = exploring || navigation.isActive
+            }
+            .fullScreenCover(isPresented: $showingExplore) {
+                ExploreView(locationManager: locationManager, headingAccuracy: headingAccuracy,
+                            close: { showingExplore = false }) { place in
+                    showingExplore = false
+                    mode = .walking
+                    open(place)
+                }
+            }
             .sheet(isPresented: $showingPlaces) {
-                SavedPlacesView(book: Binding(get: { book }, set: { book = $0 })) { place in
+                SavedPlacesView(book: Binding(get: { book }, set: { book = $0 }),
+                                plan: Binding(get: { plan }, set: { plan = $0 }), startPlan: { place in
+                    showingPlaces = false
+                    openPlanned(place)
+                }) { place in
                     showingPlaces = false
                     open(place)
                 }
@@ -106,7 +166,11 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingSteps) {
                 if let route = routeManager.route {
-                    RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan")
+                    RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan") {
+                        showingSteps = false
+                        practiceMeters = 0
+                        beginNavigation(route)
+                    }
                 }
             }
     }
@@ -128,7 +192,8 @@ struct ContentView: View {
                       nextTurn: navigation.distanceToNext.map { $0 + (progress ?? 0) },
                       destination: navigation.local(destination.placemark.coordinate),
                       guiding: navigation.phase == .guiding, arrived: navigation.phase == .arrived,
-                      walking: walking, reduceMotion: reduceMotion)
+                      walking: walking, reduceMotion: reduceMotion,
+                      places: nearby.places.map { ARPlace($0.place, navigation.frame) })
     }
 
     private var headingAccuracy: Double? {
@@ -140,14 +205,21 @@ struct ContentView: View {
     }
 
     private func openAR() {
+        withCamera {
+            compactUntilWalking = false
+            showingAR = navigation.isActive
+            nearby.refresh(locationManager.location)
+        }
+    }
+
+    private func withCamera(_ action: @escaping () -> Void) {
         navigationError = nil
         #if targetEnvironment(simulator)
-        showingAR = true
+        action()
         #else
         Task {
             if await AVCaptureDevice.requestAccess(for: .video) {
-                compactUntilWalking = false
-                showingAR = navigation.isActive
+                action()
             } else {
                 navigationError = "Izin kamera ditolak. Aktifkan di Pengaturan > GeoAR untuk memakai AR."
             }
@@ -168,8 +240,22 @@ struct ContentView: View {
     }
 
     private var map: some View {
+        MapReader { proxy in
+            routeMap.onTapGesture { point in
+                if isPicking { picked = proxy.convert(point, from: .local) }
+            }
+        }
+    }
+
+    private var routeMap: some View {
         Map(position: $cameraPosition) {
             UserAnnotation()
+            if let practiceLocation {
+                Marker("Simulasi", systemImage: "figure.walk", coordinate: practiceLocation.coordinate).tint(Theme.yellow)
+            }
+            if isPicking, let picked {
+                Marker("Titik pilihan", coordinate: picked).tint(Theme.magenta)
+            }
             ForEach(routeManager.routes.indices, id: \.self) { index in
                 if index != routeManager.selectedIndex && !navigation.isActive {
                     MapPolyline(routeManager.routes[index].polyline)
@@ -195,7 +281,14 @@ struct ContentView: View {
                       label: satellite ? "Tampilkan peta jalan" : "Tampilkan citra satelit") { satellite.toggle() }
             MapButton(symbol: "location", label: "Ke lokasi saya") {
                 cameraPosition = .userLocation(fallback: .automatic)
-                followRoute(locationManager.location)
+                followedFix = nil
+                followRoute(practiceLocation ?? locationManager.location)
+            }
+            if !navigation.isActive && !isPicking {
+                MapButton(symbol: "mappin", label: "Pilih titik di peta") {
+                    reset()
+                    isPicking = true
+                }
             }
         }
         .padding(.trailing, 16)
@@ -203,11 +296,14 @@ struct ContentView: View {
 
     private var topPanel: some View {
         VStack(spacing: 8) {
-            if !navigation.isActive {
+            if isPicking {
+                message("Ketuk peta untuk memilih tujuan.", Theme.text)
+            } else if !navigation.isActive {
                 searchPanel
             } else if navigation.phase != .arrived {
-                ManeuverCard(navigation: navigation, accuracy: locationManager.location?.horizontalAccuracy)
+                ManeuverCard(navigation: navigation, accuracy: practiceMeters == nil ? locationManager.location?.horizontalAccuracy : nil)
             }
+            if practiceMeters != nil { message("Simulasi. Posisi ini bukan lokasi Anda.", Theme.yellow) }
             if let navigationError { message(navigationError, Theme.yellow) }
             if let error = routeManager.errorMessage { message(error, Theme.danger) }
             if locationManager.location == nil { message(locationManager.statusText, Theme.yellow) }
@@ -230,15 +326,26 @@ struct ContentView: View {
         if navigation.phase == .arrived {
             ArrivalCard(destination: name, gap: gapToDestination, distance: travelled + navigation.total,
                         duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode,
-                        journalNote: journalNote, openJournal: { showingJournal = true }, done: reset)
+                        journalNote: journalNote, openJournal: { showingJournal = true },
+                        next: practiceMeters == nil && journalNote != nil ? plan.next : nil, openNext: openPlanned,
+                        isPractice: practiceMeters != nil, done: reset)
         } else if showingAR {
             ARNavigationCard(navigation: navigation, destination: name, route: routeManager.route,
                              compact: walking || compactUntilWalking,
                              showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true })
         } else if navigation.isActive {
             NavigationCard(navigation: navigation, destination: name,
-                           openAR: mode == .walking && ARRouteController.isSupported ? openAR : nil,
+                           openAR: mode == .walking && practiceMeters == nil && ARRouteController.isSupported ? openAR : nil,
                            reroute: reroute, end: endNavigation)
+        } else if isPicking {
+            HStack(spacing: 12) {
+                Button("Batal") { isPicking = false; picked = nil }.buttonStyle(SecondaryButtonStyle())
+                Button("Gunakan titik ini") { usePicked() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(picked == nil)
+                    .opacity(picked == nil ? 0.5 : 1)
+            }
+            .padding(16).glassCard().padding(12)
         } else if showingResults {
             EmptyView()
         } else if routeManager.isCalculating {
@@ -254,6 +361,7 @@ struct ContentView: View {
             RoutePreviewCard(routes: routeManager.routes, selectedIndex: routeManager.selectedIndex,
                              destination: SavedPlace(item), mode: $mode,
                              book: Binding(get: { book }, set: { book = $0 }),
+                             plan: Binding(get: { plan }, set: { plan = $0 }),
                              select: { routeManager.select($0); fitRoute() },
                              refresh: recalculate, showSteps: { showingSteps = true },
                              start: { if let route = routeManager.route { beginNavigation(route) } })
@@ -265,7 +373,9 @@ struct ContentView: View {
             }
             .padding(16).glassCard().padding(12)
         } else {
-            HomePanel(book: book, open: open, showPlaces: { showingPlaces = true },
+            HomePanel(book: book, unfinished: unfinished?.place, resume: resumeTrip, discard: { activeData = Data() },
+                      open: open, showPlaces: { showingPlaces = true },
+                      explore: { withCamera { showingExplore = true } },
                       showJournal: { showingJournal = true })
         }
     }
@@ -363,22 +473,59 @@ struct ContentView: View {
         }
     }
 
+    private func openPlanned(_ place: SavedPlace) {
+        reset()
+        mode = plan.walking ? .walking : .driving
+        open(place)
+    }
+
+    private func resumeTrip() {
+        guard let trip = unfinished else { return }
+        mode = trip.walking ? .walking : .driving
+        open(trip.place)
+    }
+
+    private func usePicked() {
+        guard let picked else { return }
+        isPicking = false
+        self.picked = nil
+        let format = FloatingPointFormatStyle<Double>(locale: Locale(identifier: "en_US")).precision(.fractionLength(5))
+        open(SavedPlace(name: "Titik \(picked.latitude.formatted(format)), \(picked.longitude.formatted(format))",
+                        latitude: picked.latitude, longitude: picked.longitude))
+    }
+
+    private var practiceLocation: CLLocation? {
+        guard let practiceMeters, let point = navigation.geometry.point(at: practiceMeters) else { return nil }
+        return CLLocation(coordinate: navigation.frame.coordinate(point), altitude: 0, horizontalAccuracy: 5,
+                          verticalAccuracy: 5, timestamp: Date())
+    }
+
+    /// Moves faster than real life so a rehearsal stays short.
+    private func advancePractice() {
+        guard let meters = practiceMeters, navigation.isActive, navigation.phase != .arrived else { return }
+        practiceMeters = min(navigation.total, meters + (mode == .walking ? 15 : 40))
+        updateNavigation(practiceLocation)
+    }
+
     private func beginNavigation(_ route: MKRoute) {
         navigationError = nil
         navigationID = UUID()
         lastReroute = .distantPast
         guard navigation.start(route: route) else {
             navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
+            practiceMeters = nil
             return
         }
+        if practiceMeters == nil { locationManager.onFix = { [navigation] in navigation.update($0) } }
         tripStart = Date()
         tripEnd = nil
         travelled = 0
-        if book.historyEnabled, let item = routeManager.destination {
-            book.record(SavedPlace(item))
+        if practiceMeters == nil, let item = routeManager.destination {
+            if book.historyEnabled { book.record(SavedPlace(item)) }
+            activeData = (try? JSONEncoder().encode(ActiveTrip(place: SavedPlace(item), walking: mode == .walking, started: Date()))) ?? Data()
         }
         cameraPosition = .userLocation(fallback: .automatic)
-        updateNavigation(locationManager.location)
+        updateNavigation(practiceLocation ?? locationManager.location)
     }
 
     private func updateNavigation(_ location: CLLocation?) {
@@ -410,7 +557,18 @@ struct ContentView: View {
 
     private func finishTrip() {
         let end = Date()
+        guard practiceMeters == nil else {
+            tripEnd = tripStart.addingTimeInterval(routeManager.route?.expectedTravelTime ?? 0)
+            journalNote = nil
+            return
+        }
         tripEnd = end
+        activeData = Data()
+        if gapToDestination <= 60, let item = routeManager.destination {
+            var updated = plan
+            updated.arrive(at: SavedPlace(item))
+            plan = updated
+        }
         journalNote = gapToDestination > 60 ? nil : routeManager.destination.flatMap {
             journal.record(SavedPlace($0), mode: mode, meters: travelled + navigation.total,
                            seconds: end.timeIntervalSince(tripStart))
@@ -446,7 +604,10 @@ struct ContentView: View {
     private func endNavigation() {
         navigationID = UUID()
         if navigation.phase == .rerouting { routeManager.clear() }
+        if navigation.isActive && practiceMeters == nil { activeData = Data() }
+        locationManager.onFix = nil
         navigation.stop()
+        practiceMeters = nil
         fitRoute()
     }
 

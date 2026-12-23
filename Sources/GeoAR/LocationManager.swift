@@ -10,9 +10,23 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     private let manager = CLLocationManager()
 
-    /// Navigation needs fresh fixes even while the user stands still, or a stop looks like lost GPS.
-    var isNavigating = false {
-        didSet { manager.distanceFilter = isNavigating ? kCLDistanceFilterNone : 2 }
+    /// Called for every fix, also in the background where views may not update.
+    var onFix: ((CLLocation) -> Void)?
+
+    /// Fresh fixes even while the user stands still, or a stop looks like lost GPS.
+    var isContinuous = false {
+        didSet { manager.distanceFilter = isContinuous ? kCLDistanceFilterNone : 2 }
+    }
+
+    /// Keeps guiding with the screen locked. iOS shows its location indicator meanwhile.
+    var worksInBackground = false {
+        didSet {
+            let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+            guard modes.contains("location") else { return }
+            manager.allowsBackgroundLocationUpdates = worksInBackground
+            manager.showsBackgroundLocationIndicator = worksInBackground
+            manager.pausesLocationUpdatesAutomatically = !worksInBackground
+        }
     }
 
     var statusText: String {
@@ -58,6 +72,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last, latest.horizontalAccuracy >= 0 else { return }
         location = latest
+        onFix?(latest)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {

@@ -17,6 +17,8 @@ extension SavedPlace {
 
 struct SavedPlacesView: View {
     @Binding var book: PlaceBook
+    @Binding var plan: TripPlan
+    let startPlan: (SavedPlace) -> Void
     let select: (SavedPlace) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -35,6 +37,14 @@ struct SavedPlacesView: View {
                     if book.home == nil || book.work == nil {
                         Text("Cari tujuan, lalu ketuk ikon bintang di ringkasan rute untuk mengatur Rumah atau Kantor.")
                             .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        PlanView(plan: $plan, start: startPlan)
+                    } label: {
+                        Label(plan.stops.isEmpty ? "Rencana perjalanan"
+                              : "Rencana perjalanan · \(plan.completed) dari \(plan.stops.count) selesai", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                 }
                 Section("Favorit") {

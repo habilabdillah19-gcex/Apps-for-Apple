@@ -1,5 +1,6 @@
 import ARKit
 import Combine
+import MapKit
 import RealityKit
 import UIKit
 
@@ -19,6 +20,30 @@ struct ARTrip {
     var arrived: Bool
     var walking: Bool
     var reduceMotion: Bool
+    /// No route: only the places around the user are shown.
+    var exploring = false
+    var places: [ARPlace] = []
+}
+
+struct ARPlace: Equatable {
+    let id: String
+    let name: String
+    let point: RoutePoint
+
+    init(_ place: SavedPlace, _ frame: LocalFrame) {
+        id = place.id
+        name = place.name.count > 32 ? "\(place.name.prefix(29))…" : place.name
+        point = frame.point(MKMapPoint(CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
+    }
+}
+
+/// A place name at its position on the screen.
+struct ARLabel: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let meters: Double
+    let x: CGFloat
+    let y: CGFloat
 }
 
 /// Owns the camera session and the 3D objects. In the simulator, which has no camera,
@@ -28,6 +53,7 @@ final class ARRouteController: ObservableObject {
     @Published private(set) var mode: ARMode = .unavailable("Menyiapkan kamera…")
     /// Degrees from straight ahead to the route, for the approximate mode.
     @Published private(set) var approximateAngle: Double?
+    @Published private(set) var labels: [ARLabel] = []
 
     static var isSupported: Bool {
         #if targetEnvironment(simulator)
@@ -52,6 +78,7 @@ final class ARRouteController: ObservableObject {
     private var clock = 0.0
     private var lastCheck = -Double.infinity
     private var lastStyle = -Double.infinity
+    private var lastLabels = -Double.infinity
     private var signTurn: Double?
     private var updates: Cancellable?
 
@@ -149,6 +176,11 @@ final class ARRouteController: ObservableObject {
             if let camera { findGround(camera) }
             check(trip, camera)
         }
+        if clock - lastLabels >= 0.1 {
+            lastLabels = clock
+            let new = camera.map { placeLabels(trip, $0) } ?? []
+            if labels != new { labels = new }
+        }
         let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
         content.isEnabled = visible
         guard visible, let camera, let progress = trip.progress else { return }
@@ -158,8 +190,10 @@ final class ARRouteController: ObservableObject {
 
     private func readCamera(_ trip: ARTrip) -> Camera? {
         #if targetEnvironment(simulator)
-        guard let progress = trip.progress, let p = trip.route.point(at: progress),
-              let d = trip.route.tangent(at: progress), let simulatedCamera else { return nil }
+        let spot: (RoutePoint, RoutePoint)? = trip.exploring
+            ? trip.position.map { ($0, RoutePoint(x: 0, y: -1)) }
+            : zip(trip.progress.flatMap { trip.route.point(at: $0) }, trip.progress.flatMap { trip.route.tangent(at: $0) })
+        guard let (p, d) = spot, let simulatedCamera else { return nil }
         // Relative to a fixed world point, like a real session.
         if !alignment.isReady { simulatedBase = p }
         let position = SIMD3<Float>(Float(p.x - simulatedBase.x), 1.5, Float(p.y - simulatedBase.y))
@@ -182,9 +216,9 @@ final class ARRouteController: ObservableObject {
     #endif
 
     private func align(_ trip: ARTrip, _ camera: Camera) {
-        guard camera.trackingNormal, trip.guiding, let fix = trip.fixTime, fix != lastFix,
+        guard camera.trackingNormal, trip.guiding || trip.exploring, let fix = trip.fixTime, fix != lastFix,
               abs(fix.timeIntervalSinceNow) < 5, let accuracy = trip.accuracy,
-              let progress = trip.progress, let matched = trip.route.point(at: progress) else { return }
+              let matched = trip.exploring ? trip.position : trip.progress.flatMap({ trip.route.point(at: $0) }) else { return }
         lastFix = fix
         // The fix was already matched to the route, so the path starts where the user walks.
         alignment.add(route: matched, world: camera.ground, accuracy: accuracy)
@@ -215,9 +249,9 @@ final class ARRouteController: ObservableObject {
         // Someone who looks up keeps the ground found while walking on it.
         let below = zip(camera, groundHeight).map { $0.position.y - $1 }
         let groundFound = below.map { $0 >= 0.6 && $0 <= 2.4 } ?? false && clock - groundSeen < 20
-        let conditions = ARConditions(onRoute: trip.guiding || trip.arrived, accuracy: fresh ? trip.accuracy : nil,
+        let conditions = ARConditions(onRoute: trip.guiding || trip.arrived || trip.exploring, accuracy: fresh ? trip.accuracy : nil,
                                       headingAccuracy: trip.headingAccuracy, cameraReady: camera != nil,
-                                      trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound)
+                                      trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound || trip.exploring)
         gate.update(conditions.mode, at: clock)
         if mode != gate.mode { mode = gate.mode }
 
@@ -235,6 +269,29 @@ final class ARRouteController: ObservableObject {
     private func zip<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
         guard let a, let b else { return nil }
         return (a, b)
+    }
+
+    /// Nearest places in view. Names that would overlap stack upward, and the rest are left out.
+    private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
+        guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return [] }
+        let limit = trip.exploring ? 6 : 2
+        let bounds = view.bounds.insetBy(dx: 60, dy: 0)
+        let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
+        var result: [ARLabel] = []
+        let nearby = trip.places.map { ($0, $0.point.distance(to: user)) }
+            .filter { $0.1 > 5 && $0.1 <= 150 && (trip.exploring || $0.0.point.distance(to: trip.destination) > 18) }
+            .sorted { $0.1 < $1.1 }
+        for (place, meters) in nearby where result.count < limit {
+            guard let world = alignment.world(place.point) else { continue }
+            let position = SIMD3<Float>(Float(world.x), camera.position.y + 0.5, Float(world.y))
+            guard dot(position - camera.position, camera.forward) > 1, let spot = view.project(position),
+                  spot.x >= bounds.minX, spot.x <= bounds.maxX, band.contains(spot.y) else { continue }
+            var y = spot.y
+            while result.contains(where: { abs($0.x - spot.x) < 170 && abs($0.y - y) < 52 }) { y -= 54 }
+            guard band.contains(y) else { continue }
+            result.append(ARLabel(id: place.id, name: place.name, meters: meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
+        }
+        return result
     }
 
     /// Glides to the corrected position instead of jumping with every fix.

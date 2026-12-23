@@ -28,6 +28,11 @@ jobs:
           swiftc Sources/GeoAR/RouteProgress.swift Sources/GeoAR/ARGuide.swift Tests/ARGuideChecks.swift -o /tmp/geoar-ar-checks
           /tmp/geoar-ar-checks
 
+      - name: Test trip plan
+        run: |
+          swiftc Sources/GeoAR/PlaceBook.swift Sources/GeoAR/TripPlan.swift Tests/TripPlanChecks.swift -o /tmp/geoar-plan-checks
+          /tmp/geoar-plan-checks
+
       - name: Test journal database
         run: |
           swiftc Sources/GeoAR/JournalStore.swift Tests/JournalChecks.swift -lsqlite3 -o /tmp/geoar-journal-checks
@@ -54,6 +59,7 @@ jobs:
           test -f "$APP/PrivacyInfo.xcprivacy"
           test -f "$APP/Assets.car"
           plutil -p "$APP/Info.plist"
+          test "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["audio","location"]'
           plutil -extract UILaunchScreen xml1 -o - "$APP/Info.plist"
           plutil -extract CFBundleIcons xml1 -o - "$APP/Info.plist"
           mkdir -p /tmp/ipa/Payload

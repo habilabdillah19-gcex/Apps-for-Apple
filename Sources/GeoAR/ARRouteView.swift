@@ -21,7 +21,10 @@ struct ARRouteView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             // The top card already explains uncertain positions.
-            if trip.guiding { guidance }
+            if trip.guiding {
+                if controller.mode == .full { ARLabels(controller: controller).ignoresSafeArea().allowsHitTesting(false) }
+                guidance
+            }
         }
         .onAppear { controller.start() }
         .onDisappear { controller.stop() }
@@ -59,7 +62,7 @@ struct ARRouteView: View {
     }
 }
 
-private struct ARContainer: UIViewRepresentable {
+struct ARContainer: UIViewRepresentable {
     let controller: ARRouteController
     let trip: ARTrip
 

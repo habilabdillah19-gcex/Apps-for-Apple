@@ -21,8 +21,7 @@ final class NavigationSession: ObservableObject {
     private(set) var geometry = RouteProgress(segments: [])
     /// Changes with every new route, because each one has its own local origin.
     private(set) var routeID = UUID()
-    private var origin = MKMapPoint(x: 0, y: 0)
-    private var scale = 1.0
+    private(set) var frame = LocalFrame(MKMapPoint(x: 0, y: 0))
     private var labels: [Int: String] = [:]
     private var stepStarts: [Int: Double] = [:]
     private(set) var progress: Double?
@@ -32,7 +31,7 @@ final class NavigationSession: ObservableObject {
     private var arrivalSamples = 0
     private var spokenStep: Int?
     private var spokenUpcoming: Int?
-    private let speech = AVSpeechSynthesizer()
+    private let speech = SpeechOutput()
 
     var isActive: Bool { phase != .idle }
     /// Length of the current route and the distance matched along it so far, in meters.
@@ -44,9 +43,8 @@ final class NavigationSession: ObservableObject {
         stop()
         guard route.polyline.pointCount > 0 else { return false }
         let first = route.polyline.points()[0]
-        origin = first
+        frame = LocalFrame(first)
         routeID = UUID()
-        scale = MKMetersPerMapPointAtLatitude(first.coordinate.latitude)
         var segments: [RouteSegment] = []
         var offset = 0.0
         for (index, step) in route.steps.enumerated() {
@@ -65,7 +63,7 @@ final class NavigationSession: ObservableObject {
             }
             if offset > stepOffset { stepStarts[index] = stepOffset }
         }
-        guard !segments.isEmpty, offset.isFinite, scale.isFinite, scale > 0 else { return false }
+        guard !segments.isEmpty, offset.isFinite, frame.scale.isFinite, frame.scale > 0 else { return false }
         geometry = RouteProgress(segments: segments)
         remaining = geometry.total
         instruction = "Menunggu GPS akurat"
@@ -177,9 +175,7 @@ final class NavigationSession: ObservableObject {
         spokenUpcoming = nil
     }
 
-    private func metric(_ point: MKMapPoint) -> RoutePoint {
-        RoutePoint(x: (point.x - origin.x) * scale, y: (point.y - origin.y) * scale)
-    }
+    private func metric(_ point: MKMapPoint) -> RoutePoint { frame.point(point) }
 
     private func pause(_ phase: Phase, _ message: String) {
         if self.phase != phase { silence() }
@@ -190,11 +186,41 @@ final class NavigationSession: ObservableObject {
         remaining = nil
     }
 
-    private func silence() { speech.stopSpeaking(at: .immediate) }
+    private func silence() { speech.stop() }
     private func speak(_ text: String) {
         guard voiceEnabled, !text.isEmpty else { return }
         silence()
-        speech.speak(AVSpeechUtterance(string: text))
+        speech.speak(text)
+    }
+}
+
+/// Speaks over music, also with the screen locked, and lets the music return afterward.
+private final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
+    private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func speak(_ text: String) {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? session.setActive(true)
+        synthesizer.speak(AVSpeechUtterance(string: text))
+    }
+
+    func stop() {
+        guard synthesizer.isSpeaking else { return }
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { release() }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { release() }
+
+    private func release() {
+        guard !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 

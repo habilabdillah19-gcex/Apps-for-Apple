@@ -14,6 +14,7 @@ enum TravelFormat {
 struct RouteStepsView: View {
     let route: MKRoute
     let destination: String
+    let practice: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -23,6 +24,7 @@ struct RouteStepsView: View {
                     Text("\(TravelFormat.distance(route.distance)) · \(TravelFormat.duration(route.expectedTravelTime))")
                     Text("Pratinjau perjalanan, bukan panduan GPS langsung. Tinjau sebelum berangkat.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Button("Coba simulasi rute ini", systemImage: "play.circle", action: practice)
                 }
                 Section("Petunjuk dari penyedia peta") {
                     ForEach(Array(route.steps.enumerated()), id: \.offset) { _, step in

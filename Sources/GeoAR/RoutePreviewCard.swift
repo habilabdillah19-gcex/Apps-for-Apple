@@ -7,6 +7,7 @@ struct RoutePreviewCard: View {
     let destination: SavedPlace
     @Binding var mode: TravelMode
     @Binding var book: PlaceBook
+    @Binding var plan: TripPlan
     let select: (Int) -> Void
     let refresh: () -> Void
     let showSteps: () -> Void
@@ -89,6 +90,10 @@ struct RoutePreviewCard: View {
         Menu {
             Button(book.contains(destination) ? "Hapus dari favorit" : "Tambah ke favorit") {
                 book.toggleFavorite(destination)
+            }
+            Button("Tambah ke rencana perjalanan") {
+                if plan.stops.isEmpty { plan.walking = mode == .walking }
+                plan.append(destination)
             }
             Button(book.home == nil ? "Jadikan Rumah" : "Ganti lokasi Rumah") { book.home = destination }
             Button(book.work == nil ? "Jadikan Kantor" : "Ganti lokasi Kantor") { book.work = destination }
