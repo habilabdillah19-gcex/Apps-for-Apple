@@ -213,7 +213,7 @@ final class ARRouteController: ObservableObject {
         // Relative to a fixed world point, like a real session.
         if !alignment.isReady { simulatedBase = p }
         let position = SIMD3<Float>(Float(p.x - simulatedBase.x), 1.5, Float(p.y - simulatedBase.y))
-        let forward = SIMD3<Float>(Float(d.x), -0.25, Float(d.y))
+        let forward = SIMD3<Float>(Float(d.x), trip.exploring ? -0.1 : -0.25, Float(d.y))
         simulatedCamera.look(at: position + forward, from: position, relativeTo: nil)
         return Camera(position: position, forward: normalize(forward), trackingNormal: true)
         #else
@@ -341,10 +341,12 @@ final class ARRouteController: ObservableObject {
             guard let world = alignment.world(place.point) else { continue }
             let position = SIMD3<Float>(Float(world.x), camera.position.y + 0.5, Float(world.y))
             guard dot(position - camera.position, camera.forward) > 1, let spot = view.project(position),
-                  spot.x >= bounds.minX, spot.x <= bounds.maxX, band.contains(spot.y) else { continue }
-            var y = spot.y
+                  spot.x >= bounds.minX, spot.x <= bounds.maxX, spot.y > -0.2 * view.bounds.height, spot.y <= band.upperBound else { continue }
+            // With the phone tilted down the horizon leaves the band, so names line up below the top card.
+            let clamped = spot.y < band.lowerBound
+            var y = max(spot.y, band.lowerBound)
             func overlaps(_ label: ARLabel) -> Bool { abs(label.x - spot.x) < 170 && abs(label.y - y) < 52 }
-            while result.contains(where: overlaps) { y -= 54 }
+            while result.contains(where: overlaps) { y += clamped ? 54 : -54 }
             guard band.contains(y) else { continue }
             result.append(ARLabel(id: place.id, name: place.name, meters: meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
         }

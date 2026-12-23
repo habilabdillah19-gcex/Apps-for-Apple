@@ -57,8 +57,9 @@ final class ShowcaseTests: XCTestCase {
     @MainActor
     func testShowcase() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHOWCASE"] == "1", "Only for the showcase video")
-        let far = try await walk(to: CLLocationCoordinate2D(latitude: -0.5062, longitude: 117.1268), spacing: 25)
-        let home = far[min(far.count - 1, 26)]
+        // About 330 m along a longer walk, so that there are two street turns on the way.
+        let far = try await walk(to: CLLocationCoordinate2D(latitude: -0.4950, longitude: 117.1480), spacing: 2)
+        let home = far[min(far.count - 1, 170)]
         let points = try await walk(to: home, spacing: 2)
         move(to: start)
         app = XCUIApplication()
