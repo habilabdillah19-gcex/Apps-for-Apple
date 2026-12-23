@@ -15,6 +15,8 @@ struct ARTrip {
     var accuracy: Double?
     var headingAccuracy: Double?
     var nextTurn: Double?
+    /// -1 for left and 1 for right, when the instruction names a side.
+    var turnSide: Double?
     var destination: RoutePoint
     var guiding: Bool
     var arrived: Bool
@@ -457,7 +459,7 @@ final class ARRouteController: ObservableObject {
 
     private func drawSign(_ trip: ARTrip, _ camera: Camera, _ user: RoutePoint, _ progress: Double, _ calm: Double) {
         guard !trip.arrived, let at = trip.nextTurn, at - progress > 2, at - progress < 30,
-              let p = trip.route.point(at: at), let turn = trip.route.turn(at: at) else {
+              let p = trip.route.point(at: at), let turn = trip.turnSide.map({ $0 * 90 }) ?? trip.route.turn(at: at) else {
             sign.isEnabled = false
             return
         }

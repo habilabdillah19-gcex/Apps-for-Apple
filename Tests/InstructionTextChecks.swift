@@ -26,6 +26,9 @@ enum InstructionTextChecks {
             let output = InstructionText.indonesian(input)
             precondition(output == expected, "\(input): \(output)")
         }
+        precondition(InstructionText.turn("Belok kiri ke Jalan Slamet Riyadi") == -1)
+        precondition(InstructionText.turn("Di ujung jalan, belok sedikit kanan") == 1)
+        precondition(InstructionText.turn("Terus lurus ke Jalan Kanan") == nil && InstructionText.turn(nil) == nil)
         print("Instruction text checks passed")
     }
 }

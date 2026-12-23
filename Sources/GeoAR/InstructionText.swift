@@ -14,6 +14,12 @@ enum InstructionText {
         return known(text) ?? text
     }
 
+    /// Direction named by an Indonesian instruction: -1 for left, 1 for right, nil for neither.
+    static func turn(_ text: String?) -> Double? {
+        guard let text, let m = match(#"^(?:.+, )?belok(?: sedikit| tajam)? (kiri|kanan)(?: ke .+)?$"#, text) else { return nil }
+        return m[0].lowercased() == "kiri" ? -1 : 1
+    }
+
     private static func known(_ text: String) -> String? {
         if let m = match(#"^(.+?) (?:onto|on to) (.+)$"#, text) {
             return maneuver(m[0]).map { "\($0) ke \(m[1])" }

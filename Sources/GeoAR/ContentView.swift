@@ -190,6 +190,7 @@ struct ContentView: View {
                       position: location.map { navigation.local($0.coordinate) }, fixTime: location?.timestamp,
                       accuracy: location?.horizontalAccuracy, headingAccuracy: headingAccuracy,
                       nextTurn: navigation.distanceToNext.map { $0 + (progress ?? 0) },
+                      turnSide: InstructionText.turn(navigation.nextInstruction),
                       destination: navigation.local(destination.placemark.coordinate),
                       guiding: navigation.phase == .guiding, arrived: navigation.phase == .arrived,
                       walking: walking, reduceMotion: reduceMotion,
