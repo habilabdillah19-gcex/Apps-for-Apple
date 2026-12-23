@@ -181,14 +181,14 @@ try:
     require("offline_pack_hidden",find("Jaringan jalan offline",enabled=False) is None)
     shot("11-online-policy")
     click("Buka rute tersimpan");time.sleep(2);gps();shot("06-route-fixture")
-    require("route_loaded",find("Mulai navigasi",enabled=False) is not None)
+    require("route_loaded",find("Mulai jalan",enabled=False) is not None)
     shot("12-saved-route")
     for _ in range(4):
         gps()
-        if find("Mulai navigasi") is not None:break
+        if find("Mulai jalan") is not None:break
     (out/"location-state.txt").write_bytes(sh("dumpsys","location",check=False))
-    require("usable_test_fix",find("Mulai navigasi") is not None)
-    shot("06-route-fixture");click("Mulai navigasi");time.sleep(2);gps();shot("07-navigation")
+    require("usable_test_fix",find("Mulai jalan") is not None)
+    shot("06-route-fixture");click("Mulai jalan");time.sleep(2);gps();shot("07-navigation")
     # UI tree may be non-idle during camera/map navigation; motion disabled above and GPS injected only once.
     require("navigation_active",find("Akhiri navigasi") is not None)
     svc=sh("dumpsys","activity","services",pkg).decode(errors="replace")
@@ -203,6 +203,15 @@ try:
     (out/"camera-service.txt").write_bytes(sh("dumpsys","media.camera",check=False))
     click("Kembali ke peta");time.sleep(1);shot("09-back-map")
     require("return_to_map",resumed())
+    # Rotation must keep the active route: views are rearranged, the activity is not restarted.
+    sh("settings","put","system","accelerometer_rotation","0");sh("settings","put","system","user_rotation","1");time.sleep(3);gps();shot("23-navigation-landscape")
+    require("rotation_keeps_navigation",find("Akhiri navigasi") is not None)
+    click("Buka kamera AR");time.sleep(4);shot("24-ar-landscape")
+    require("ar_landscape",any(find("Kembali ke peta") is not None for _ in range(3)))
+    require("ar_landscape_not_blocked",find("posisi potret",exact=False) is None)
+    click("Kembali ke peta")
+    sh("settings","put","system","user_rotation","0");time.sleep(3)
+    require("rotation_back_keeps_navigation",find("Akhiri navigasi") is not None)
     click("Akhiri navigasi",required=False)
     # Re-launch at a tablet-sized dp viewport; practice camera uses the same HUD layout.
     sh("am","force-stop",pkg);sh("wm","size","960x1440");sh("wm","density","240")
@@ -214,6 +223,16 @@ try:
     require("tablet_hud_play",find("Putar") is not None)
     map_bounds=next((list(map(int,re.findall(r"\d+",n.get("bounds","")))) for n in nodes() if n.get("content-desc")=="Kembali ke latihan"),[])
     require("tablet_hud_touch_target",len(map_bounds)==4 and map_bounds[3]-map_bounds[1]>=72 and map_bounds[2]-map_bounds[0]>=72)
+    click("Kembali ke latihan");click("Keluar")
+    sh("am","force-stop",pkg);sh("wm","size","1600x1068")
+    sh("am","start","-n",pkg+"/.MainActivity");time.sleep(8);gps();shot("25-tablet-landscape-map")
+    def bounds(label):
+        return next((list(map(int,re.findall(r"\d+",n.get("bounds","")))) for n in nodes() if label in (n.get("text",""),n.get("content-desc",""))),[])
+    side=bounds("Rute & perjalanan")
+    require("tablet_side_panel",len(side)==4 and side[2]<=560)
+    click("Pengaturan");shot("26-tablet-landscape-settings");click("AR Sandbox");time.sleep(2)
+    click("Kamera latihan");time.sleep(4);shot("27-tablet-landscape-camera")
+    require("tablet_landscape_camera",find("Kembali ke latihan") is not None and find("SIMULASI · BUKAN NAVIGASI") is not None)
     click("Kembali ke latihan");click("Keluar")
     status["fixture_only"]=True
 except Exception as e:
