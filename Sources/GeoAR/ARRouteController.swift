@@ -104,6 +104,7 @@ final class ARRouteController: ObservableObject {
         camera.camera.fieldOfViewInDegrees = 60
         anchor.addChild(camera)
         simulatedCamera = camera
+        anchor.addChild(street.root)
         #else
         view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
         #endif
@@ -117,6 +118,11 @@ final class ARRouteController: ObservableObject {
 
     #if targetEnvironment(simulator)
     private var simulatedCamera: PerspectiveCamera?
+    private let street = SimulatedStreet()
+    private var streetReady = false
+    /// Follows the matched progress smoothly, because fixes arrive in steps.
+    private var simulatedProgress: Double?
+    private var simulatedStep = 0.0
     #endif
 
     func start() {
@@ -152,6 +158,10 @@ final class ARRouteController: ObservableObject {
             alignment.resetPosition()
             lastFix = nil
             lastRibbon = nil
+            #if targetEnvironment(simulator)
+            streetReady = false
+            simulatedProgress = nil
+            #endif
         }
         self.trip = trip
     }
@@ -168,6 +178,9 @@ final class ARRouteController: ObservableObject {
 
     private func frame(_ delta: TimeInterval) {
         clock += delta
+        #if targetEnvironment(simulator)
+        simulatedStep = delta
+        #endif
         guard let trip else { return }
         let camera = readCamera(trip)
         if let camera { align(trip, camera) }
@@ -183,6 +196,9 @@ final class ARRouteController: ObservableObject {
         }
         let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
         content.isEnabled = visible
+        #if targetEnvironment(simulator)
+        showStreet(trip, camera)
+        #endif
         guard visible, let camera, let progress = trip.progress else { return }
         place()
         draw(trip, camera, progress)
@@ -192,7 +208,7 @@ final class ARRouteController: ObservableObject {
         #if targetEnvironment(simulator)
         let spot: (RoutePoint, RoutePoint)? = trip.exploring
             ? trip.position.map { ($0, simulatedView(trip, from: $0)) }
-            : zip(trip.progress.flatMap { trip.route.point(at: $0) }, trip.progress.flatMap { trip.route.tangent(at: $0) })
+            : simulatedWalk(trip)
         guard let (p, d) = spot, let simulatedCamera else { return nil }
         // Relative to a fixed world point, like a real session.
         if !alignment.isReady { simulatedBase = p }
@@ -214,6 +230,31 @@ final class ARRouteController: ObservableObject {
     #if targetEnvironment(simulator)
     private var simulatedBase = RoutePoint(x: 0, y: 0)
 
+    private func simulatedWalk(_ trip: ARTrip) -> (RoutePoint, RoutePoint)? {
+        guard let target = trip.progress else { return nil }
+        let at = simulatedProgress.map { $0 + (target - $0) * min(1, simulatedStep * 2.5) } ?? target
+        simulatedProgress = at
+        guard let p = trip.route.point(at: at), let a = trip.route.point(at: at - 2), let b = trip.route.point(at: at + 4),
+              a.distance(to: b) > 0.1 else { return nil }
+        let length = a.distance(to: b)
+        return (p, RoutePoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length))
+    }
+
+    private func showStreet(_ trip: ARTrip, _ camera: Camera?) {
+        guard let camera, alignment.isReady else { return }
+        if !streetReady {
+            streetReady = true
+            if !trip.exploring, let p = simulatedProgress.flatMap({ trip.route.point(at: $0) }) { origin = p }
+            streetOrigin = origin
+            street.build(trip.route, origin: origin)
+        }
+        guard let target = alignment.world(streetOrigin) else { return }
+        street.root.position = [Float(target.x), 0, Float(target.y)]
+        street.root.orientation = simd_quatf(angle: Float(alignment.yaw), axis: [0, 1, 0])
+        street.follow(camera.position)
+    }
+    private var streetOrigin = RoutePoint(x: 0, y: 0)
+
     /// Faces the nearest place that can have a label, or north.
     private func simulatedView(_ trip: ARTrip, from user: RoutePoint) -> RoutePoint {
         let near = trip.places.map { ($0.point, $0.point.distance(to: user)) }.filter { $0.1 > 5 && $0.1 <= 150 }
@@ -225,7 +266,10 @@ final class ARRouteController: ObservableObject {
     private func align(_ trip: ARTrip, _ camera: Camera) {
         guard camera.trackingNormal, trip.guiding || trip.exploring, let fix = trip.fixTime, fix != lastFix,
               abs(fix.timeIntervalSinceNow) < 5, let accuracy = trip.accuracy,
-              let matched = trip.exploring ? trip.position : trip.progress.flatMap({ trip.route.point(at: $0) }) else { return }
+              var matched = trip.exploring ? trip.position : trip.progress.flatMap({ trip.route.point(at: $0) }) else { return }
+        #if targetEnvironment(simulator)
+        if !trip.exploring, let walked = simulatedProgress.flatMap({ trip.route.point(at: $0) }) { matched = walked }
+        #endif
         lastFix = fix
         // The fix was already matched to the route, so the path starts where the user walks.
         alignment.add(route: matched, world: camera.ground, accuracy: accuracy)
