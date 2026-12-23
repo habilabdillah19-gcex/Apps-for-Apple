@@ -39,12 +39,18 @@ def gps():
     time.sleep(1)
 
 def nodes():
-    try:
-        sh("uiautomator","dump","--compressed","/sdcard/mapar-ui.xml",timeout=9)
-        raw=adb("exec-out","cat","/sdcard/mapar-ui.xml",timeout=5)
-        (out/"latest.xml").write_bytes(raw)
-        return list(ET.fromstring(raw).iter("node"))
-    except Exception:return []
+    # A dump that fails ("could not get idle state") still exits with 0 and leaves the previous file.
+    # Remove it first, so an old screen is never read as the current one, and dump again.
+    for _ in range(3):
+        try:
+            sh("rm","-f","/sdcard/mapar-ui.xml",timeout=5)
+            sh("uiautomator","dump","--compressed","/sdcard/mapar-ui.xml",timeout=9)
+            raw=adb("exec-out","cat","/sdcard/mapar-ui.xml",timeout=5)
+            found=list(ET.fromstring(raw).iter("node"))
+            (out/"latest.xml").write_bytes(raw)
+            return found
+        except Exception:time.sleep(.5)
+    return []
 def find(label,exact=True,enabled=True):
     for n in nodes():
         text=n.get("text","");desc=n.get("content-desc","")
