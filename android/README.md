@@ -1,4 +1,4 @@
-# Map.AR Android v1.18.1
+# Map.AR Android v1.19.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.18.1 artifact. Extract the ZIP, open
-Map.AR-v1.18.1.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.19.0 artifact. Extract the ZIP, open
+Map.AR-v1.19.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -147,3 +147,9 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - **Eksplorasi AR** opens an independent sensor-camera view without a route, requires fresh GPS and orientation, and does not start a navigation service or write a trip. It uses the same map POIs. No extra server or location query is made.
 - Optional heading-up 60 m route sketch (off by default) uses the active route geometry and is hidden when position/orientation is uncertain. It is not a full street map. Tap a visible POI while stationary to inspect its map name and straight-line distance.
 - ARCore surface/depth support and adaptive contrast remain optional by device. Physical-device testing and expanded v1.19/v1.20 capabilities are still required.
+
+## v1.19.0 — contextual exploration
+- Refresh nearby mapped POIs while AR is open after movement (40 m/20 s), or every minute. Existing MapLibre tiles, not a new location-query service.
+- Discovery shows a nearby place label when available (not an official boundary), category filter, and stationary POI detail with destination selection. Routing remains online.
+- POI symbols are estimated mapped positions, not recognition of physical objects. Weak GPS hides context. Map camera is restored upon closing AR.
+- Map texture rendering allows the map to update behind camera; physical-device performance/battery and geospatial alignment require field validation.

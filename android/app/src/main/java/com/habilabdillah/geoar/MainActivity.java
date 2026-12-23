@@ -56,7 +56,9 @@ public class MainActivity extends Activity implements LocationListener {
     private FrameLayout screen;
     private ArNavigationView arView;
     private boolean discoveryOpen=false,discoveryPermissionPending=false;
-    private RouteGeometry.Point spatialSnapshotOrigin;
+    private RouteGeometry.Point spatialSnapshotOrigin,spatialRequestOrigin;
+    private long spatialRequestedAt;private int spatialToken;
+    private CameraPosition beforeAR;
     private boolean arInstallPending=false,arInstallRequested=false;
     private boolean cameraPermissionPending=false,openCameraAfterPermission=false,guidanceWarning=true;
     private double arOffRoute=Double.POSITIVE_INFINITY;
@@ -239,7 +241,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void buildUI(Bundle state){
         root=column();root.setBackgroundColor(BG);
         FrameLayout mapRegion=new FrameLayout(this);
-        mapView=new MapView(this);mapView.onCreate(state);
+        mapView=new MapView(this,new MapLibreMapOptions().textureMode(true));mapView.onCreate(state);
         mapRegion.addView(mapView,new FrameLayout.LayoutParams(-1,-1));
         root.addView(mapRegion,new LinearLayout.LayoutParams(-1,0,1));
 
@@ -810,16 +812,41 @@ public class MainActivity extends Activity implements LocationListener {
         if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)||!DeviceCapabilities.orientation(this)){toast("GPS/kompas belum tersedia. Gunakan peta.");return;}
         hideKeyboard();discoveryOpen=true;
         arView=new ArNavigationView(this,this::closeAR,null,false,false,false,true);
-        arView.enableDiscovery();loadSpatialSnapshot(null);
-        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);root.setVisibility(View.INVISIBLE);
+        arView.enableDiscovery();arView.setExploreTarget(poi->{closeAR();choose(new Network.Place(poi.name,poi.point.lat,poi.point.lon));});
+        startSpatialRefresh();
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);arView.setClickable(true);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));updateAR();arView.start();
     }
-    private void loadSpatialSnapshot(Network.Place goal){
-        spatialSnapshotOrigin=null;
-        if(arView==null||!prefs.getBoolean("arSpatialPois",true)||!DeviceCapabilities.realFix(fix,15,15_000_000_000L))return;
-        spatialSnapshotOrigin=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
+    private void startSpatialRefresh(){
+        beforeAR=map==null?null:map.getCameraPosition();spatialRequestOrigin=null;spatialSnapshotOrigin=null;
+        maybeRefreshSpatial();
+    }
+    private void maybeRefreshSpatial(){
+        if(arView==null||map==null||style==null)return;
+        if(!prefs.getBoolean("arSpatialPois",true)||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){
+            spatialToken++;spatialRequestOrigin=null;spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,false);return;
+        }
+        RouteGeometry.Point now=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
+        if(spatialSnapshotOrigin!=null&&RouteGeometry.distance(spatialSnapshotOrigin,now)>120){
+            spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,true);
+        }
+        long time=SystemClock.elapsedRealtime();
+        if(!SpatialHud.refreshDue(spatialRequestOrigin,now,time-spatialRequestedAt))return;
+        spatialRequestOrigin=now;spatialRequestedAt=time;int token=++spatialToken;
+        ArNavigationView target=arView;
+        target.setSpatialRefreshing(true);
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(now.lat,now.lon)).zoom(16.5).tilt(0).bearing(0).build()));
+        clock.postDelayed(()->readSpatial(token,target,now),1200);
+        clock.postDelayed(()->readSpatial(token,target,now),3500);
+    }
+    private void readSpatial(int token,ArNavigationView target,RouteGeometry.Point origin){
+        if(token!=spatialToken||arView!=target||!DeviceCapabilities.realFix(fix,15,15_000_000_000L))return;
+        RouteGeometry.Point current=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
+        if(RouteGeometry.distance(current,origin)>45)return;
         List<SpatialHud.Poi> available=SpatialPoiReader.read(map,style,mapView.getWidth(),mapView.getHeight());
-        arView.setSpatialPois(SpatialHud.select(available,spatialSnapshotOrigin,goal==null?null:goal.point,fix.getAccuracy()));
+        List<SpatialHud.Poi> pois=SpatialHud.select(available,current,discoveryOpen||destination==null?null:destination.point,fix.getAccuracy());
+        SpatialHud.Area area=SpatialHud.nearestArea(SpatialPoiReader.areas(map,style,mapView.getWidth(),mapView.getHeight()),current);
+        spatialSnapshotOrigin=current;target.setSpatialContext(pois,area,false);
     }
     private void requestAR(){
         if(!walking||!navigating||route==null)return;
@@ -869,23 +896,22 @@ public class MainActivity extends Activity implements LocationListener {
         arArrival.reset();arArrived=false;
         arView=new ArNavigationView(this,this::closeAR,worldSession,prefs.getBoolean("arAudio",false),prefs.getBoolean("arHaptic",true),prefs.getBoolean("arLandmark",true),prefs.getBoolean("arAzimuth",true));
         arView.setMiniRoute(prefs.getBoolean("arMiniRoute",false));
-        loadSpatialSnapshot(destination);
+        startSpatialRefresh();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        root.setVisibility(View.INVISIBLE);
+        arView.setClickable(true);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));
         updateAR();arView.start();
     }
     private void updateAR(){
         if(arView==null)return;
-        if(spatialSnapshotOrigin!=null&&fix!=null&&RouteGeometry.distance(spatialSnapshotOrigin,new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude()))>65){
-            arView.setSpatialPois(Collections.emptyList());spatialSnapshotOrigin=null;
-        }
+        maybeRefreshSpatial();
         if(discoveryOpen){arView.updateDiscovery(usable()?fix:null);return;}
         arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination,arArrived);
     }
     private void closeAR(){
         if(arView==null)return;
-        arView.stop();screen.removeView(arView);arView=null;discoveryOpen=false;spatialSnapshotOrigin=null;
+        arView.stop();screen.removeView(arView);arView=null;discoveryOpen=false;spatialSnapshotOrigin=null;spatialRequestOrigin=null;spatialToken++;
+        if(map!=null&&beforeAR!=null)map.moveCamera(CameraUpdateFactory.newCameraPosition(beforeAR));beforeAR=null;
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         root.setVisibility(View.VISIBLE);draw();
         if(following&&usable()&&map!=null)recenter(false);
@@ -898,7 +924,7 @@ public class MainActivity extends Activity implements LocationListener {
         updateActions();
     }
     private final Runnable tick=new Runnable(){public void run(){
-        if(destroyed)return;updateGPS();
+        if(destroyed)return;updateGPS();maybeRefreshSpatial();
         if(navigating&&checkpointEnabled&&"stopped".equals(NavCheckpoint.prefs(MainActivity.this).getString("state",""))){stopNav();render(false);return;}
         if(navigating&&!usable()){arArrival.reset();arArrived=false;showGuidance("GPS lemah — menunggu posisi terbaru",true,remainingLabel);}
         clock.postDelayed(this,3000);

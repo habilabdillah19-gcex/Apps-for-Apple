@@ -126,6 +126,8 @@ try:
     # AVD may lack a reliable compass; opening discovery is optional on unsupported hardware.
     if find("Temukan landmark sekitar") is not None:
         shot("20-exploration-camera")
+        require("discovery_filter",find("Filter") is not None)
+        click("Filter");require("discovery_categories",find("Landmark") is not None);click("Semua")
         require("discovery_mode_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
         click("Kembali ke peta");gps()
     else:

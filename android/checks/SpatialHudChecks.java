@@ -13,6 +13,11 @@ public final class SpatialHudChecks {
         check(SpatialHud.percent(180,180,true)==100,"confirmed arrival");
         check(SpatialHud.percent(-10,180,false)==0,"clamp negative");
         check(SpatialHud.checkpoint(15,17,5)&&!SpatialHud.checkpoint(15,17,18),"upcoming manoeuvre only");
+        check(SpatialHud.category("historic monument").equals("Landmark"),"category");
+        check(SpatialHud.filter(Arrays.asList(new SpatialHud.Poi("Park",near,"Landmark")),"Kuliner").isEmpty(),"filter");
+        check(SpatialHud.nearestArea(Arrays.asList(new SpatialHud.Area("Nearby","neighbourhood",near)),origin)!=null,"near area");
+        check(SpatialHud.nearestArea(Arrays.asList(new SpatialHud.Area("Far","neighbourhood",new RouteGeometry.Point(.01,0))),origin)==null,"far area");
+        check(!SpatialHud.refreshDue(origin,goal,1000)&&SpatialHud.refreshDue(origin,goal,20000)&&SpatialHud.refreshDue(origin,origin,60000),"refresh cadence");
         System.out.println("Spatial HUD checks passed");
     }
 }

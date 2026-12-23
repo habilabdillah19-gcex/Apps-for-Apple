@@ -7,8 +7,45 @@ final class SpatialHud {
     static final int MAX_POIS=12,MAX_VISIBLE=2;
     static final double POI_RADIUS=120,MAX_ACCURACY=15;
     static final class Poi {
-        final String name;final RouteGeometry.Point point;
-        Poi(String name,RouteGeometry.Point point){this.name=ArExperience.shortName(name);this.point=point;}
+        final String name,category;final RouteGeometry.Point point;
+        Poi(String name,RouteGeometry.Point point){this(name,point,"Lainnya");}
+        Poi(String name,RouteGeometry.Point point,String category){this.name=ArExperience.shortName(name);this.point=point;this.category=category;}
+    }
+    static final String[] CATEGORIES={"Semua","Landmark","Kuliner","Transportasi","Fasilitas","Lainnya"};
+    static String category(String raw){
+        String c=raw==null?"":raw.toLowerCase(Locale.ROOT);
+        if(c.matches(".*(park|garden|monument|museum|attraction|historic|tourism|viewpoint|artwork|fort|memorial|zoo).*"))return "Landmark";
+        if(c.matches(".*(restaurant|cafe|food|bar|bakery|fast_food).*"))return "Kuliner";
+        if(c.matches(".*(station|bus|rail|transport|airport|parking|ferry).*"))return "Transportasi";
+        if(c.matches(".*(hospital|clinic|pharmacy|toilet|school|bank|library|police|shop|supermarket|worship).*"))return "Fasilitas";
+        return "Lainnya";
+    }
+    static List<Poi> filter(List<Poi> pois,String category){
+        if("Semua".equals(category))return pois;
+        List<Poi> result=new ArrayList<>();for(Poi p:pois)if(category.equals(p.category))result.add(p);
+        return result;
+    }
+    static final class Area {
+        final String name,kind;final RouteGeometry.Point point;
+        Area(String name,String kind,RouteGeometry.Point point){this.name=ArExperience.shortName(name);this.kind=kind;this.point=point;}
+    }
+    static Area nearestArea(List<Area> areas,RouteGeometry.Point origin){
+        Area best=null;double score=Double.POSITIVE_INFINITY;
+        if(origin==null)return null;
+        for(Area a:areas){
+            double limit;
+            switch(a.kind==null?"":a.kind){
+                case "neighbourhood":case "quarter":limit=350;break;
+                case "suburb":case "village":limit=800;break;
+                case "town":case "city":limit=1600;break;
+                default:continue;
+            }
+            double d=RouteGeometry.distance(origin,a.point);
+            if(!a.name.isEmpty()&&d<=limit&&d/limit<score){best=a;score=d/limit;}
+        }return best;
+    }
+    static boolean refreshDue(RouteGeometry.Point last,RouteGeometry.Point now,long elapsed){
+        return now!=null&&(last==null||elapsed>=20_000L&&RouteGeometry.distance(last,now)>=40||elapsed>=60_000L);
     }
     static boolean eligible(RouteGeometry.Point origin,RouteGeometry.Point poi,double accuracy){
         if(origin==null||poi==null||!Double.isFinite(accuracy)||accuracy<0||accuracy>MAX_ACCURACY)return false;

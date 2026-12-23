@@ -68,7 +68,9 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private boolean miniRoute=false;
     void setMiniRoute(boolean enabled){miniRoute=enabled;overlay.invalidate();}
     private boolean practiceDone;
-    private Button practicePlay;
+    private Button practicePlay,filterButton;
+    private String poiCategory="Semua";private List<SpatialHud.Poi> allPois=Collections.emptyList();
+    private boolean spatialRefreshing;private java.util.function.Consumer<SpatialHud.Poi> exploreTarget;
 
     ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark,boolean azimuth){
         this(host,onMap,worldSession,audio,haptic,landmark,azimuth,false);
@@ -125,6 +127,13 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             practicePlay.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
             LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(64),dp(48));playParams.leftMargin=dp(6);bottomRow.addView(practicePlay,playParams);
         }
+        filterButton=new Button(host);filterButton.setText("Filter");filterButton.setTextSize(12);filterButton.setAllCaps(false);
+        filterButton.setTextColor(0xff103A33);filterButton.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
+        filterButton.setPadding(dp(4),0,dp(4),0);filterButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(62),dp(48));fp.leftMargin=dp(6);bottomRow.addView(filterButton,fp);
+        filterButton.setOnClickListener(v->new android.app.AlertDialog.Builder(activity).setTitle("Filter POI").setSingleChoiceItems(SpatialHud.CATEGORIES,java.util.Arrays.asList(SpatialHud.CATEGORIES).indexOf(poiCategory),(dialog,index)->{
+            poiCategory=SpatialHud.CATEGORIES[index];setSpatialPois(allPois);dialog.dismiss();
+        }).setNegativeButton("Tutup",null).show());
         bottomHud.addView(bottomRow);
         caution=label(practice?"Panah ilustrasi · tidak terikat permukaan nyata.":"AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
         questProgress=label("",10,MINT,true);questProgress.setVisibility(View.GONE);bottomHud.addView(questProgress);
@@ -267,12 +276,18 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         if(completion!=percent){completion=percent;progressTrack.invalidate();}
         setTextWhenChanged(questProgress,practice?percent+"% simulasi":unsafe?"Progres terakhir · posisi belum pasti":percent==100?"Tujuan terkonfirmasi":percent+"% perjalanan");
     }
-    void setSpatialPois(List<SpatialHud.Poi> pois){spatialPois=pois==null?Collections.emptyList():pois;feedScene();overlay.invalidate();}
+    void setSpatialPois(List<SpatialHud.Poi> pois){allPois=pois==null?Collections.emptyList():pois;spatialPois=SpatialHud.filter(allPois,poiCategory);feedScene();overlay.invalidate();}
+    void setSpatialRefreshing(boolean refreshing){spatialRefreshing=refreshing;}
+    void setExploreTarget(java.util.function.Consumer<SpatialHud.Poi> action){exploreTarget=action;}
+    void setSpatialContext(List<SpatialHud.Poi> pois,SpatialHud.Area area,boolean refreshing){
+        setSpatialPois(pois);spatialRefreshing=refreshing;
+        if(discovery){quest.setVisibility(area==null?View.GONE:View.VISIBLE);setTextWhenChanged(quest,area==null?"":"Sekitar "+area.name);}
+    }
     void enableDiscovery(){
-        discovery=true;title.setText("EKSPLORASI AR");distance.setVisibility(View.GONE);
+        discovery=true;filterButton.setVisibility(View.VISIBLE);title.setText("EKSPLORASI AR");distance.setVisibility(View.GONE);
         instruction.setText("Temukan landmark sekitar");quest.setVisibility(View.GONE);
         remaining.setText("POI dari peta · bukan deteksi objek");
-        caution.setText("Berhenti untuk melihat sekitar. Bukan navigasi.");
+        caution.setText("© OpenStreetMap · Berhenti untuk melihat sekitar.");
     }
     void updateDiscovery(Location fix){
         if(!discovery)return;
@@ -315,7 +330,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         }
         if(discovery){
             String why=blocker();setStatus(why.isEmpty()?"Eksplorasi · GPS ±"+Math.round(position.getAccuracy())+" m":why,!why.isEmpty());
-            setTextWhenChanged(remaining,spatialPois.isEmpty()?"Belum ada POI peta · kembali ke peta":"POI peta · posisi perkiraan");
+            setTextWhenChanged(remaining,spatialRefreshing?"Memperbarui POI…":spatialPois.isEmpty()?"Belum ada POI peta":"POI peta · "+poiCategory);
             updateSceneContrast();overlay.invalidate();main.postDelayed(this,300);return;
         }
         feedScene();
@@ -651,8 +666,13 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP&&touchedPoi!=null){
                 String selected=touchedPoi;touchedPoi=null;
                 for(int i=0;i<poiBounds.size();i++)if(selected.equals(poiNames.get(i))&&poiBounds.get(i).contains(e.getX(),e.getY())){
-                    if(DeviceCapabilities.realFix(position,15,5_000_000_000L)&&position.hasSpeed()&&position.getSpeed()<=.7f)
-                        new android.app.AlertDialog.Builder(activity).setTitle(selected).setMessage(Math.round(poiMetres.get(i))+" m secara garis lurus · titik dari data peta, bukan deteksi objek atau akses berjalan kaki.").setPositiveButton("Tutup",null).show();
+                    if(DeviceCapabilities.realFix(position,15,5_000_000_000L)&&position.hasSpeed()&&position.getSpeed()<=.7f){
+                        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(activity).setTitle(selected).setMessage(Math.round(poiMetres.get(i))+" m secara garis lurus · titik dari data peta, bukan deteksi objek atau akses berjalan kaki.").setNegativeButton("Tutup",null);
+                        if(discovery&&exploreTarget!=null)for(SpatialHud.Poi poi:spatialPois)if(selected.equals(poi.name)){
+                            dialog.setPositiveButton("Jadikan tujuan",(d,w)->{if(DeviceCapabilities.realFix(position,15,5_000_000_000L)&&position.hasSpeed()&&position.getSpeed()<=.7f)exploreTarget.accept(poi);else Toast.makeText(activity,"Berhenti sejenak.",Toast.LENGTH_SHORT).show();});break;
+                        }
+                        dialog.show();
+                    }
                     else Toast.makeText(activity,"Berhenti sejenak sebelum membuka detail.",Toast.LENGTH_SHORT).show();
                     break;
                 }
