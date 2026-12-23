@@ -1,2 +1,76 @@
-# Apps-for-Apple
-For IOS 
+# GeoAR
+
+GeoAR is developed in two clearly separated product stages.
+
+## Product roadmap
+
+### GeoAR 1.0.0 — Urban Navigation
+
+The first release focuses on everyday urban navigation using real-world maps and public roads.
+
+Planned foundation:
+- SwiftUI interface and MapKit real map.
+- Core Location for live user position and location permission.
+- Place and address search using MapKit local search.
+- Public-road driving route calculation using MapKit Directions.
+- Route distance and estimated travel time.
+- Route display on the map with user-location controls.
+
+The initial implementation uses Apple's MapKit services. Map data availability, route coverage, and directions depend on the user's region, network connection, and Apple's supported data. This version does not include private mine roads, DXF/DWG import, UTM project settings, or mine-design AR.
+
+### GeoAR 2.0.0 — Mining Design AR
+
+The second stage is dedicated to visualizing mine engineering designs in the real environment using Augmented Reality.
+
+Planned capabilities:
+- Import mine design data from DXF/DWG (DWG support subject to a suitable conversion workflow or licensed SDK).
+- Configurable UTM zone and hemisphere, with datum/CRS validation.
+- Visualize pit, bench, ramp, disposal, stockpile, and other engineering objects.
+- Register designs to surveyed field coordinates and orientation.
+- AR rendering with ARKit and RealityKit.
+- Field calibration and positional-accuracy validation.
+
+## Architecture for 1.0.0
+
+- **Presentation:** SwiftUI.
+- **Map:** MapKit.
+- **Location:** Core Location.
+- **Place search:** MKLocalSearchCompleter and MKLocalSearch.
+- **Routing:** MKDirections for public-road routes.
+- **App entry:** GeoARApp.
+
+The routing and search layers are kept separate from the map presentation so providers or routing strategies can be changed later if needed.
+
+## Build
+
+The repository can be edited on Windows. iOS builds require macOS and Xcode, or the configured GitHub Actions macOS workflow.
+
+1. Install Xcode on a Mac.
+2. Install XcodeGen: `brew install xcodegen`.
+3. Run `xcodegen generate`.
+4. Open `GeoAR.xcodeproj`, select an iPhone simulator, and build.
+
+GitHub Actions performs an unsigned iOS Simulator build. It does not create an App Store archive or sign an app for device distribution.
+
+## Current implementation status
+
+The V1 foundation includes real maps, foreground GPS, address search, car/walking modes, available alternative routes sorted by estimated time, route preview, manual route refresh, and a list of maneuver instructions from MapKit. The V1 navigation beta adds foreground GPS progress matched to MapKit step geometry, next maneuver and approximate distance, optional speech, uncertain-location hold, three-sample off-route detection with a 45-second automatic reroute cooldown, and two-sample near-destination detection. The route preview remains separate. Navigation ends when the app enters the background. No background navigation, offline maps, lane guidance, motorcycle-specific routing or mine features. This is experimental geometry matching (not lane-level navigation); parallel roads, loops, poor GPS and route coverage can cause errors. Never rely on it in place of signs or road conditions. Apple Maps turn-by-turn feature availability does not list Indonesia; validate MKDirections on-device before deciding whether to integrate another provider.
+
+## Device acceptance checklist
+
+- Verify location permission granted and denied; no stale location used after revocation.
+- On iPhone in Indonesia, search a real nearby public destination and calculate both car and walking routes. Record any unsupported route coverage or network failure.
+- Check map line, destination marker, distance, ETA, alternate routes where returned, and maneuver list. Verify mode changes and manual refresh.
+- Cancel during routing and confirm old results do not return. Search again, including invalid terms and network failure.
+- Verify route overview on small screens, with keyboard, light and dark appearance. Do not interact with the preview while driving.
+- In a simulator with location simulation, and later safely on-device as a passenger, validate navigation start, next maneuver, missing/stale GPS, off-route detection, rerouting cooldown/failure, return to route, arrival, voice toggle, cancellation and background session termination.
+- Simulator build is a compilation check only; device and regional coverage validation are required before release.
+
+## Saved destinations (V1 build 3)
+
+Use the bookmark in a route summary to set Home or Work or toggle a favorite. Open Tujuan saya beside search to request a fresh route using current GPS and the selected travel mode. Saved coordinates are used directly, so verify the destination entrance in the preview.
+
+The app stores names and coordinates locally in UserDefaults. Destination history defaults to off. Enabling it retains up to ten distinct destinations when navigation starts. Disabling it clears history. No GPS trail is saved. Requesting routes still uses MapKit.
+
+- Verify favorites and shortcuts survive relaunch, swipe to delete, then check both travel modes.
+- Enable history, start navigation twice to the same place, and verify a single entry. Disable history, relaunch and verify shortcuts remain and history is empty.
