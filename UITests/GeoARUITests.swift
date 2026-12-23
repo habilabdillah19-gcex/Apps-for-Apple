@@ -1,0 +1,135 @@
+import CoreLocation
+import MapKit
+import XCTest
+
+/// Walks through the whole trip with real MapKit data and simulated GPS.
+final class GeoARUITests: XCTestCase {
+    private let start = CLLocationCoordinate2D(latitude: -0.5030, longitude: 117.1210)
+    private let home = CLLocationCoordinate2D(latitude: -0.5062, longitude: 117.1268)
+
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch() -> XCUIApplication {
+        move(to: start)
+        let app = XCUIApplication()
+        let book = """
+        {"home":{"name":"Rumah Uji","latitude":\(home.latitude),"longitude":\(home.longitude)},"favorites":[],"historyEnabled":false,"recent":[]}
+        """
+        let hex = Data(book.utf8).map { String(format: "%02x", $0) }.joined()
+        app.launchArguments = ["-AppleLanguages", "(id)", "-AppleLocale", "id_ID", "-geoar.places.v1", "<\(hex)>"]
+        app.launch()
+        return app
+    }
+
+    private func move(to coordinate: CLLocationCoordinate2D) {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(
+            coordinate: coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date()))
+    }
+
+    private func snap(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testSearchAndPreview() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+        sleep(5)
+        snap("1-awal")
+        let field = app.textFields["Cari tempat atau alamat"]
+        field.tap()
+        field.typeText("Apotek")
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Apotek'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 20))
+        sleep(2)
+        snap("2-hasil-pencarian")
+        result.tap()
+        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+        sleep(4)
+        snap("3-pratinjau-mobil")
+        app.buttons["Tampilkan citra satelit"].tap()
+        sleep(4)
+        snap("4-satelit")
+        app.buttons["Bersihkan tujuan"].tap()
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+        app.buttons["Favorit"].tap()
+        XCTAssertTrue(app.staticTexts["Rumah Uji"].waitForExistence(timeout: 5))
+        snap("5-tujuan-saya")
+    }
+
+    func testWalkToHome() async throws {
+        let app = await MainActor.run { launch() }
+        let points = try await walkingRoute()
+        try await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Jalan kaki"].tap()
+            XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
+            sleep(3)
+            snap("6-pratinjau-jalan")
+            app.buttons["Mulai jalan"].tap()
+            XCTAssertTrue(app.buttons["Akhiri navigasi"].waitForExistence(timeout: 5))
+            let remaining = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' lagi'")).firstMatch
+            for (index, point) in points.enumerated() {
+                move(to: point)
+                usleep(900_000)
+                if index == points.count / 3 {
+                    XCTAssertTrue(remaining.waitForExistence(timeout: 5))
+                    snap("7-navigasi")
+                }
+            }
+            let arrived = app.staticTexts["Anda sudah tiba"]
+            // Alternate by about 3 m so the app keeps receiving fresh fixes at the end.
+            for index in 0..<15 where !arrived.exists {
+                var end = points[points.count - 1]
+                if index % 2 == 0 { end.latitude += 0.00003 }
+                move(to: end)
+                usleep(900_000)
+            }
+            XCTAssertTrue(arrived.waitForExistence(timeout: 5))
+            sleep(1)
+            snap("8-tiba")
+            app.buttons["Selesai"].tap()
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+        }
+    }
+
+    func testOffRoute() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+        app.buttons["Rumah"].tap()
+        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+        app.buttons["Mulai navigasi"].tap()
+        // In the Mahakam river: no route starts here, so the app must keep the old one.
+        for index in 0..<8 {
+            move(to: CLLocationCoordinate2D(latitude: -0.5120 + Double(index) * 0.00005, longitude: 117.1230))
+            usleep(900_000)
+        }
+        XCTAssertTrue(app.buttons["Akhiri navigasi"].exists)
+        snap("9-keluar-rute")
+    }
+
+    /// The same request the app makes, resampled to about 25 m between fixes.
+    private func walkingRoute() async throws -> [CLLocationCoordinate2D] {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: home))
+        request.transportType = .walking
+        request.requestsAlternateRoutes = true
+        let routes = try await MKDirections(request: request).calculate().routes
+        let route = try XCTUnwrap(routes.min { $0.expectedTravelTime < $1.expectedTravelTime })
+        let vertices = UnsafeBufferPointer(start: route.polyline.points(), count: route.polyline.pointCount)
+        var result = [vertices[0].coordinate]
+        for (a, b) in zip(vertices, vertices.dropFirst()) {
+            let steps = max(1, Int((a.distance(to: b) / 25).rounded(.up)))
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                result.append(MKMapPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t).coordinate)
+            }
+        }
+        return result
+    }
+}

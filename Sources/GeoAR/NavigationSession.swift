@@ -33,6 +33,9 @@ final class NavigationSession: ObservableObject {
     private let speech = AVSpeechSynthesizer()
 
     var isActive: Bool { phase != .idle }
+    /// Length of the current route and the distance matched along it so far, in meters.
+    var total: Double { geometry.total }
+    var covered: Double { progress ?? 0 }
 
     @discardableResult
     func start(route: MKRoute) -> Bool {

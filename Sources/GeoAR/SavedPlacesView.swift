@@ -33,7 +33,7 @@ struct SavedPlacesView: View {
                             .swipeActions { Button("Hapus", role: .destructive) { book.work = nil } }
                     }
                     if book.home == nil || book.work == nil {
-                        Text("Cari tujuan, lalu ketuk ikon penanda di ringkasan rute untuk mengatur Rumah atau Kantor.")
+                        Text("Cari tujuan, lalu ketuk ikon bintang di ringkasan rute untuk mengatur Rumah atau Kantor.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -53,6 +53,7 @@ struct SavedPlacesView: View {
                     Text("Hingga 10 tujuan terakhir disimpan di perangkat saat navigasi dimulai. Menonaktifkan riwayat akan menghapus daftar ini.")
                 }
             }
+            .sheetStyle()
             .navigationTitle("Tujuan saya")
             .toolbar { Button("Tutup") { dismiss() } }
         }

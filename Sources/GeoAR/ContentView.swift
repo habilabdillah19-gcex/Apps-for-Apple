@@ -22,6 +22,11 @@ struct ContentView: View {
 
     @AppStorage("geoar.places.v1") private var placeData = Data()
     @State private var showingPlaces = false
+    @State private var satellite = false
+    @State private var tripStart = Date()
+    @State private var tripEnd: Date?
+    /// Distance covered on routes that were replaced by a reroute.
+    @State private var travelled = 0.0
 
     private var book: PlaceBook {
         get { (try? JSONDecoder().decode(PlaceBook.self, from: placeData)) ?? PlaceBook() }
@@ -31,69 +36,14 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Map(position: $cameraPosition) {
-                UserAnnotation()
-                ForEach(routeManager.routes.indices, id: \.self) { index in
-                    if index != routeManager.selectedIndex && !navigation.isActive {
-                        MapPolyline(routeManager.routes[index].polyline)
-                            .stroke(.gray.opacity(0.65), lineWidth: 4)
-                    }
-                }
-                if let route = routeManager.route {
-                    MapPolyline(route.polyline).stroke(.blue, lineWidth: 6)
-                }
-                if let destination = routeManager.destination {
-                    Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
-                        .tint(.red)
-                }
+        map
+            .safeAreaInset(edge: .top, spacing: 0) { topPanel }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+            .overlay(alignment: .trailing) {
+                if !showingResults { mapButtons }
             }
-            .mapStyle(.standard(elevation: .realistic))
-            .mapControls {
-                MapUserLocationButton()
-                MapCompass()
-                MapScaleView()
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 8) {
-                    if !navigation.isActive { searchPanel }
-                    if let navigationError {
-                        Text(navigationError).font(.footnote).padding(10)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    if let error = routeManager.errorMessage {
-                        Text(error).font(.footnote).foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    if locationManager.location == nil {
-                        Text(locationManager.statusText).font(.footnote)
-                            .padding(8).background(.regularMaterial, in: Capsule())
-                    }
-                }
-                .padding(12)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if navigation.isActive {
-                    navigationPanel
-                } else if routeManager.isCalculating {
-                    HStack {
-                        ProgressView()
-                        Text("Menghitung rute…")
-                        Spacer()
-                        Button("Batal") { reset() }
-                    }
-                    .padding().background(.regularMaterial)
-                } else if let route = routeManager.route {
-                    routeSummary(route)
-                } else if routeManager.destination != nil {
-                    Button("Coba hitung ulang") { recalculate() }
-                        .buttonStyle(.borderedProminent)
-                        .padding().background(.regularMaterial)
-                }
-            }
-            .navigationTitle("GeoAR")
-            .navigationBarTitleDisplayMode(.inline)
+            .tint(Theme.mint)
+            .preferredColorScheme(.dark)
             .onAppear { locationManager.requestAccess() }
             .onReceive(locationManager.$location) { location in
                 if let location {
@@ -107,6 +57,10 @@ struct ContentView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background && navigation.isActive { endNavigation() }
             }
+            .onChange(of: navigation.isActive) { _, active in
+                // Auto-lock would send the app to the background and end navigation.
+                UIApplication.shared.isIdleTimerDisabled = active
+            }
             .onChange(of: searchText) { _, value in
                 placeSearch.query = searchFocused ? value : ""
                 showingResults = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && searchFocused
@@ -118,12 +72,7 @@ struct ContentView: View {
             .sheet(isPresented: $showingPlaces) {
                 SavedPlacesView(book: Binding(get: { book }, set: { book = $0 })) { place in
                     showingPlaces = false
-                    navigationError = nil
-                    searchText = place.name
-                    Task {
-                        await routeManager.routeToSaved(place, currentLocation: locationManager.location, mode: mode)
-                        fitRoute()
-                    }
+                    open(place)
                 }
             }
             .sheet(isPresented: $showingSteps) {
@@ -131,186 +80,191 @@ struct ContentView: View {
                     RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan")
                 }
             }
+    }
+
+    private var map: some View {
+        Map(position: $cameraPosition) {
+            UserAnnotation()
+            ForEach(routeManager.routes.indices, id: \.self) { index in
+                if index != routeManager.selectedIndex && !navigation.isActive {
+                    MapPolyline(routeManager.routes[index].polyline)
+                        .stroke(Theme.text.opacity(0.45), lineWidth: 4)
+                }
+            }
+            if let route = routeManager.route {
+                MapPolyline(route.polyline).stroke(Theme.mint.opacity(0.25), lineWidth: 16)
+                MapPolyline(route.polyline).stroke(Theme.mint, lineWidth: 6)
+            }
+            if let destination = routeManager.destination {
+                Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
+                    .tint(Theme.magenta)
+            }
+        }
+        .mapStyle(satellite ? .hybrid(elevation: .realistic) : .standard(elevation: .realistic))
+        .mapControls { MapCompass() }
+    }
+
+    private var mapButtons: some View {
+        VStack(spacing: 8) {
+            MapButton(symbol: satellite ? "map" : "square.3.layers.3d",
+                      label: satellite ? "Tampilkan peta jalan" : "Tampilkan citra satelit") { satellite.toggle() }
+            MapButton(symbol: "location", label: "Ke lokasi saya") {
+                cameraPosition = .userLocation(followsHeading: navigation.isActive, fallback: .automatic)
+            }
+        }
+        .padding(.trailing, 16)
+    }
+
+    private var topPanel: some View {
+        VStack(spacing: 8) {
+            if !navigation.isActive {
+                searchPanel
+            } else if navigation.phase != .arrived {
+                ManeuverCard(navigation: navigation, accuracy: locationManager.location?.horizontalAccuracy)
+            }
+            if let navigationError { message(navigationError, Theme.yellow) }
+            if let error = routeManager.errorMessage { message(error, Theme.danger) }
+            if locationManager.location == nil { message(locationManager.statusText, Theme.yellow) }
+        }
+        .padding(12)
+    }
+
+    private func message(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(Theme.body(14, relativeTo: .footnote))
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .glassCard(radius: 22)
+    }
+
+    @ViewBuilder private var bottomPanel: some View {
+        let name = routeManager.destination?.name ?? "Tujuan"
+        if navigation.phase == .arrived {
+            ArrivalCard(destination: name, distance: travelled + navigation.total,
+                        duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode, done: reset)
+        } else if navigation.isActive {
+            NavigationCard(navigation: navigation, destination: name, reroute: reroute, end: endNavigation)
+        } else if showingResults {
+            EmptyView()
+        } else if routeManager.isCalculating {
+            HStack(spacing: 12) {
+                ProgressView().tint(Theme.mint)
+                Text("Menghitung rute…").font(Theme.body())
+                Spacer()
+                Button("Batal") { reset() }.buttonStyle(SecondaryButtonStyle())
+            }
+            .foregroundStyle(Theme.text)
+            .padding(16).glassCard().padding(12)
+        } else if routeManager.route != nil, let item = routeManager.destination {
+            RoutePreviewCard(routes: routeManager.routes, selectedIndex: routeManager.selectedIndex,
+                             destination: SavedPlace(item), mode: $mode,
+                             book: Binding(get: { book }, set: { book = $0 }),
+                             select: { routeManager.select($0); fitRoute() },
+                             refresh: recalculate, showSteps: { showingSteps = true },
+                             start: { if let route = routeManager.route { beginNavigation(route) } })
+        } else if routeManager.destination != nil {
+            // Changing the mode here can find a route where the other mode had none.
+            HStack(spacing: 12) {
+                ModePicker(mode: $mode)
+                Button("Coba lagi") { recalculate() }.buttonStyle(PrimaryButtonStyle())
+            }
+            .padding(16).glassCard().padding(12)
+        } else {
+            HomePanel(book: book, open: open, showPlaces: { showingPlaces = true })
         }
     }
 
     private var searchPanel: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Cari tempat atau alamat", text: $searchText)
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.mint)
+                TextField("", text: $searchText,
+                          prompt: Text("Mau ke mana?").foregroundStyle(Theme.text))
+                    .font(Theme.title(18, relativeTo: .headline))
+                    .foregroundStyle(Theme.text)
                     .focused($searchFocused)
                     .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .accessibilityLabel("Cari tempat atau alamat")
                     .onTapGesture {
                         placeSearch.query = searchText
                         showingResults = !searchText.isEmpty
                     }
-                Button {
-                    searchFocused = false
-                    showingResults = false
-                    placeSearch.query = ""
-                    showingPlaces = true
-                } label: {
-                    Image(systemName: "bookmark.circle.fill").font(.title2)
-                }
-                .accessibilityLabel("Tujuan saya")
                 if !searchText.isEmpty || routeManager.destination != nil {
                     Button { reset() } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Theme.text).frame(width: 44, height: 44)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Bersihkan tujuan")
                 }
             }
-            Picker("Moda perjalanan", selection: $mode) {
-                ForEach(TravelMode.allCases) { value in
-                    Label(value.rawValue, systemImage: value.icon).tag(value)
-                }
-            }
-            .pickerStyle(.segmented)
-            if showingResults {
+            .padding(.leading, 20).padding(.trailing, 6)
+            .frame(minHeight: 56)
+            .glassCard()
+            if showingResults { results }
+        }
+    }
+
+    private var results: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if let message = placeSearch.errorMessage {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Text(message).font(Theme.body(14, relativeTo: .footnote)).padding(.vertical, 14)
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(placeSearch.results, id: \.self) { completion in
-                            Button {
-                                searchFocused = false
-                                searchText = completion.title
-                                showingResults = false
-                                Task {
-                                    await routeManager.searchAndRoute(completion: completion,
-                                        currentLocation: locationManager.location, mode: mode)
-                                    fitRoute()
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(completion.title).font(.subheadline.weight(.medium))
-                                    if !completion.subtitle.isEmpty {
-                                        Text(completion.subtitle).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 10)
+                ForEach(placeSearch.results, id: \.self) { completion in
+                    Button { choose(completion) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(completion.title).font(Theme.body(16, bold: true))
+                            if !completion.subtitle.isEmpty {
+                                Text(completion.subtitle)
+                                    .font(Theme.body(13, relativeTo: .footnote))
+                                    .foregroundStyle(Theme.text.opacity(0.8))
                             }
-                            .buttonStyle(.plain)
-                            Divider()
                         }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Theme.text.opacity(0.12))
                 }
-                .frame(maxHeight: 220)
-                .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.horizontal, 20)
         }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(Theme.text)
+        .frame(maxHeight: 300)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 8)
+        .glassCard()
     }
 
-    private func routeSummary(_ route: MKRoute) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let item = routeManager.destination {
-                let place = SavedPlace(item)
-                HStack {
-                    Text(place.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Spacer()
-                    Menu {
-                        Button(book.contains(place) ? "Hapus dari favorit" : "Tambah ke favorit") {
-                            book.toggleFavorite(place)
-                        }
-                        Button(book.home == nil ? "Jadikan Rumah" : "Ganti lokasi Rumah") { book.home = place }
-                        Button(book.work == nil ? "Jadikan Kantor" : "Ganti lokasi Kantor") { book.work = place }
-                    } label: {
-                        Image(systemName: book.contains(place) ? "bookmark.fill" : "bookmark")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Kelola tujuan")
-                }
-            }
-            HStack(alignment: .firstTextBaseline) {
-                Label(TravelFormat.duration(route.expectedTravelTime), systemImage: mode.icon)
-                    .font(.title2.bold())
-                Text(TravelFormat.distance(route.distance)).foregroundStyle(.secondary)
-                Spacer()
-                Text("Estimasi").font(.caption).foregroundStyle(.secondary)
-            }
-            if routeManager.routes.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(routeManager.routes.indices, id: \.self) { index in
-                            Button {
-                                routeManager.select(index)
-                                fitRoute()
-                            } label: {
-                                Text(TravelFormat.duration(routeManager.routes[index].expectedTravelTime))
-                                    .font(.subheadline.weight(.medium))
-                                    .padding(8)
-                                    .background(index == routeManager.selectedIndex ? Color.blue.opacity(0.16) : Color.clear,
-                                                in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel("Rute \(index + 1), \(TravelFormat.duration(routeManager.routes[index].expectedTravelTime))")
-                        }
-                    }
-                }
-            }
-            HStack {
-                Button("Perbarui rute") { recalculate() }.buttonStyle(.bordered)
-                Spacer()
-                Button("Petunjuk rute") { showingSteps = true }.buttonStyle(.bordered)
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial)
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                beginNavigation(route)
-            } label: {
-                Label("Mulai navigasi (beta)", systemImage: "location.north.line.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .background(.regularMaterial)
+    private func choose(_ completion: MKLocalSearchCompletion) {
+        searchFocused = false
+        searchText = completion.title
+        showingResults = false
+        navigationError = nil
+        Task {
+            await routeManager.searchAndRoute(completion: completion,
+                currentLocation: locationManager.location, mode: mode)
+            fitRoute()
         }
     }
 
-    private var navigationPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Navigasi beta").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    navigation.voiceEnabled.toggle()
-                } label: {
-                    Image(systemName: navigation.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                }
-                .accessibilityLabel(navigation.voiceEnabled ? "Matikan suara" : "Aktifkan suara")
-            }
-            Text(navigation.instruction).font(.title3.bold())
-            if let next = navigation.nextInstruction, let distance = navigation.distanceToNext {
-                Text("Berikutnya · \(TravelFormat.distance(distance))").font(.caption.weight(.semibold))
-                Text(next).font(.subheadline)
-            }
-            if let remaining = navigation.remaining {
-                Text("Sisa sekitar \(TravelFormat.distance(remaining))").font(.subheadline).foregroundStyle(.secondary)
-            }
-            if navigation.phase == .rerouting {
-                ProgressView("Mencari rute baru")
-            }
-            if navigation.phase == .uncertain || navigation.phase == .offRoute {
-                Button("Hitung ulang rute") { reroute() }
-                    .buttonStyle(.borderedProminent)
-            }
-            Text("Ikuti rambu dan kondisi jalan. Jangan gunakan sebagai satu-satunya panduan.")
-                .font(.caption).foregroundStyle(.secondary)
-            Button(navigation.phase == .arrived ? "Selesai" : "Akhiri navigasi", role: .destructive) {
-                endNavigation()
-            }
-            .buttonStyle(.bordered)
+    private func open(_ place: SavedPlace) {
+        searchFocused = false
+        showingResults = false
+        navigationError = nil
+        searchText = place.name
+        Task {
+            await routeManager.routeToSaved(place, currentLocation: locationManager.location, mode: mode)
+            fitRoute()
         }
-        .padding(16)
-        .background(.regularMaterial)
     }
 
     private func beginNavigation(_ route: MKRoute) {
@@ -321,6 +275,9 @@ struct ContentView: View {
             navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
             return
         }
+        tripStart = Date()
+        tripEnd = nil
+        travelled = 0
         if book.historyEnabled, let item = routeManager.destination {
             book.record(SavedPlace(item))
         }
@@ -331,6 +288,7 @@ struct ContentView: View {
     private func updateNavigation(_ location: CLLocation?) {
         guard navigation.isActive else { return }
         navigation.update(location)
+        if navigation.phase == .arrived && tripEnd == nil { tripEnd = Date() }
         if navigation.phase == .offRoute && !routeManager.isCalculating &&
             Date().timeIntervalSince(lastReroute) >= 45 {
             reroute()
@@ -353,7 +311,9 @@ struct ContentView: View {
                 navigation.rerouteFailed()
                 return
             }
+            let covered = navigation.covered
             if navigation.start(route: route) {
+                travelled += covered
                 updateNavigation(locationManager.location)
             } else {
                 navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
