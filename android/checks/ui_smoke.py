@@ -118,9 +118,13 @@ try:
     require("practice_return",find("Mau ke mana?") is not None)
     require("practice_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
     require("exploration_entry",find("Eksplorasi AR") is not None)
+    for _ in range(4):
+        gps()
+        if find("GPS aktif",exact=False) is not None:break
+    require("gps_reenabled_after_practice",find("GPS aktif",exact=False) is not None)
     gps();click("Eksplorasi AR");time.sleep(3)
     # AVD may lack a reliable compass; opening discovery is optional on unsupported hardware.
-    if find("EKSPLORASI AR") is not None:
+    if find("Temukan landmark sekitar") is not None:
         shot("20-exploration-camera")
         require("discovery_mode_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
         click("Kembali ke peta");gps()

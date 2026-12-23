@@ -745,19 +745,22 @@ public class MainActivity extends Activity implements LocationListener {
     @android.annotation.SuppressLint("MissingPermission")
     private void startGPS(){
         if(!hasLocation()){updateGPS();return;}
-        for(String provider:Arrays.asList(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
-            try{
-                if(locationManager.isProviderEnabled(provider)){
-                    locationManager.requestLocationUpdates(provider,1000,0,this);
-                    Location last=locationManager.getLastKnownLocation(provider);if(last!=null)onLocationChanged(last);
+        try{
+            if(locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)){
+                // Register even when disabled: Android delivers updates after re-enabling GPS.
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);
+                if(gpsEnabled()){
+                    Location last=locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    if(last!=null)onLocationChanged(last);
                 }
-            }catch(SecurityException|IllegalArgumentException ignored){}
-        }
+            }
+        }catch(SecurityException|IllegalArgumentException ignored){}
         updateGPS();
     }
-    private boolean usable(){return hasLocation()&&DeviceCapabilities.realFix(fix,80,30_000_000_000L);}
+    private boolean gpsEnabled(){try{return locationManager!=null&&locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);}catch(RuntimeException e){return false;}}
+    private boolean usable(){return hasLocation()&&gpsEnabled()&&DeviceCapabilities.realFix(fix,80,30_000_000_000L);}
     @Override public void onLocationChanged(Location location){
-        if(!DeviceCapabilities.realFix(location,80,30_000_000_000L))return;
+        if(!gpsEnabled()||!DeviceCapabilities.realFix(location,80,30_000_000_000L))return;
         if(fix!=null&&location.getElapsedRealtimeNanos()<fix.getElapsedRealtimeNanos())return;
         if(fix!=null&&usable()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
         fix=location;
@@ -772,7 +775,10 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
     @Override public void onProviderEnabled(String provider){updateGPS();}
-    @Override public void onProviderDisabled(String provider){updateGPS();}
+    @Override public void onProviderDisabled(String provider){
+        if(LocationManager.GPS_PROVIDER.equals(provider)){fix=null;lastDrawnFix=null;if(arView==null)draw();updateAR();}
+        updateGPS();
+    }
     @Override public void onStatusChanged(String p,int status,Bundle b){}
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
         super.onRequestPermissionsResult(r,p,grants);
@@ -791,7 +797,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void requestDiscovery(){
         if(navigating||arView!=null)return;
-        if(!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){toast("Eksplorasi memerlukan GPS akurat. Gunakan Latihan tanpa GPS jika perangkat tidak mendukung.");return;}
+        if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){toast("Eksplorasi memerlukan GPS akurat. Gunakan Latihan tanpa GPS jika perangkat tidak mendukung.");return;}
         if(!DeviceCapabilities.camera(this)||!DeviceCapabilities.orientation(this)){toast("Kamera belakang atau kompas tidak tersedia. Gunakan peta.");return;}
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.CAMERA},10);return;
@@ -801,7 +807,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void openDiscovery(){
         discoveryPermissionPending=false;
         if(!foreground||navigating||arView!=null||checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
-        if(!DeviceCapabilities.realFix(fix,15,15_000_000_000L)||!DeviceCapabilities.orientation(this)){toast("GPS/kompas belum tersedia. Gunakan peta.");return;}
+        if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)||!DeviceCapabilities.orientation(this)){toast("GPS/kompas belum tersedia. Gunakan peta.");return;}
         hideKeyboard();discoveryOpen=true;
         arView=new ArNavigationView(this,this::closeAR,null,false,false,false,true);
         arView.enableDiscovery();loadSpatialSnapshot(null);
