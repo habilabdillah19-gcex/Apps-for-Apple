@@ -347,13 +347,16 @@ struct ContentView: View {
         navigation.beginRerouting()
         Task {
             guard navigationID == id, navigation.isActive else { return }
-            await routeManager.recalculate(currentLocation: location, mode: mode)
+            let updated = await routeManager.recalculate(currentLocation: location, mode: mode, keepingRoutes: true)
             guard navigationID == id, navigation.isActive else { return }
-            if let route = routeManager.route, navigation.start(route: route) {
+            guard updated, let route = routeManager.route else {
+                navigation.rerouteFailed()
+                return
+            }
+            if navigation.start(route: route) {
                 updateNavigation(locationManager.location)
             } else {
-                navigation.stop()
-                navigationError = "Rute baru belum tersedia. Periksa koneksi dan hitung ulang."
+                navigationError = "Geometri petunjuk tidak tersedia untuk navigasi GPS."
             }
         }
     }
