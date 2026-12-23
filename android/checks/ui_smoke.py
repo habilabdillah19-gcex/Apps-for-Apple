@@ -104,7 +104,8 @@ try:
     require("home_light",find("Mau ke mana?") is not None)
     # Disable location and exercise independent rehearsal before live navigation.
     sh("cmd","location","set-location-enabled","false",check=False)
-    click("Latihan tanpa GPS");shot("18-practice-no-gps")
+    require("sandbox_hidden_on_home",find("AR Sandbox") is None)
+    click("Pengaturan");click("AR Sandbox");time.sleep(2);shot("18-practice-no-gps")
     require("practice_without_gps",find("SIMULASI · BUKAN NAVIGASI") is not None)
     click("Maju 20 m")
     require("practice_progress",find("9%",exact=False) is not None)
@@ -115,6 +116,7 @@ try:
     require("practice_quest_progress",find("9% simulasi") is not None)
     click("Kembali ke latihan");click("Keluar")
     sh("cmd","location","set-location-enabled","true",check=False);gps()
+    if find("Pengaturan Map.AR") is not None:click("Kembali")
     require("practice_return",find("Mau ke mana?") is not None)
     require("practice_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
     require("exploration_entry",find("Eksplorasi AR") is not None)

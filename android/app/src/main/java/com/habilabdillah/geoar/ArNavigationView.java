@@ -24,7 +24,7 @@ import java.util.*;
  * Frames are displayed locally. No image data is saved or transmitted.
  */
 final class ArNavigationView extends FrameLayout implements SensorEventListener {
-    private static final int MINT=0xff47D8C2, WHITE=0xffFFFFFF;
+    private static final int MINT=0xff63FFB1, WHITE=0xffF1F6FF, WARNING=0xffFFD28C;
     private final Activity activity;
     private final TextureView camera;
     private ArCoreScene scene;
@@ -66,6 +66,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private boolean discovery=false;
     private List<SpatialHud.Poi> spatialPois=Collections.emptyList();
     private boolean miniRoute=false;
+    private List<List<RouteGeometry.Point>> miniRoads=Collections.emptyList();
+    void setMiniRoads(List<List<RouteGeometry.Point>> roads){miniRoads=roads==null?Collections.emptyList():roads;overlay.invalidate();}
     void setMiniRoute(boolean enabled){miniRoute=enabled;overlay.invalidate();}
     private boolean practiceDone;
     private Button practicePlay,filterButton;
@@ -79,7 +81,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         super(host);this.practice=practice;activity=host;audioEnabled=audio;hapticEnabled=haptic;landmarkEnabled=landmark;azimuthEnabled=azimuth;
         motion=Build.VERSION.SDK_INT>=26?android.animation.ValueAnimator.areAnimatorsEnabled():
             android.provider.Settings.Global.getFloat(host.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f;
-        setBackgroundColor(0xff132725);
+        setBackgroundColor(0xff111827);
         camera=new TextureView(host);camera.setContentDescription("Kamera belakang langsung");
         if(worldSession!=null){
             try{scene=new ArCoreScene(host,worldSession,this::fallbackToCamera,motion);}
@@ -88,11 +90,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         addView(scene==null?camera:scene,new LayoutParams(-1,-1));
         // Full-width edge fades preserve legibility. No rounded explanatory panels or compass widget.
         View upperFade=new View(host);
-        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x20071715,0x00071715}));
-        addView(upperFade,new LayoutParams(-1,dp(134),Gravity.TOP));
+        upperFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xb70a101d,0x000a101d}));
+        addView(upperFade,new LayoutParams(-1,dp(178),Gravity.TOP));
         View lowerFade=new View(host);
-        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0x24081817,0x00081817}));
-        addView(lowerFade,new LayoutParams(-1,dp(112),Gravity.BOTTOM));
+        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xc50a101d,0x000a101d}));
+        addView(lowerFade,new LayoutParams(-1,dp(154),Gravity.BOTTOM));
         overlay=new Overlay(host);overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(overlay,new LayoutParams(-1,-1));
 
@@ -102,10 +104,12 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         tracking=label("Menyiapkan AR",10,WHITE,true);tracking.setGravity(Gravity.END);titleRow.addView(tracking);
         topHud.addView(titleRow);
-        quest=label("",13,WHITE,true);quest.setMaxLines(1);quest.setEllipsize(TextUtils.TruncateAt.END);
+        View rail=new View(host);rail.setBackgroundColor(0x9963FFB1);
+        LinearLayout.LayoutParams railParams=new LinearLayout.LayoutParams(dp(42),dp(2));railParams.topMargin=dp(5);railParams.bottomMargin=dp(8);topHud.addView(rail,railParams);
+        quest=label("",14,MINT,true);quest.setMaxLines(1);quest.setEllipsize(TextUtils.TruncateAt.END);
         quest.setVisibility(View.GONE);topHud.addView(quest);
         distance=label("—",30,WHITE,true);topHud.addView(distance);
-        instruction=label("Memeriksa posisi…",15,WHITE,true);
+        instruction=label("Memeriksa posisi…",20,WHITE,true);
         instruction.setMaxLines(2);instruction.setEllipsize(TextUtils.TruncateAt.END);topHud.addView(instruction);
         LayoutParams top=new LayoutParams(-1,-2,Gravity.TOP);top.setMargins(dp(16),dp(14),dp(16),0);addView(topHud,top);
 
@@ -116,19 +120,19 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         status=label("Menyiapkan kamera…",11,MINT,true);status.setMaxLines(2);summary.addView(status);
         bottomRow.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
         Button map=new Button(host);map.setText(practice?"Tutup":"Peta");map.setContentDescription(practice?"Kembali ke latihan":"Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
-        map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));map.setTextColor(0xff103A33);map.setStateListAnimator(null);
-        map.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
+        map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));map.setTextColor(0xff091422);map.setStateListAnimator(null);
+        map.setBackground(new InsetDrawable(rounded(MINT,4),0,dp(5),0,dp(5)));
         map.setMinHeight(dp(48));map.setMinimumHeight(dp(48));map.setMinWidth(dp(64));map.setMinimumWidth(dp(64));
         map.setPadding(dp(6),0,dp(6),0);map.setSingleLine(true);map.setOnClickListener(v->onMap.run());
         LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(68),dp(48));m.leftMargin=dp(10);bottomRow.addView(map,m);
         if(practice){
             practicePlay=new Button(host);practicePlay.setText("Putar");practicePlay.setAllCaps(false);practicePlay.setTextSize(13);
-            practicePlay.setTextColor(0xff103A33);practicePlay.setSingleLine(true);practicePlay.setPadding(dp(4),0,dp(4),0);
-            practicePlay.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
+            practicePlay.setTextColor(0xff091422);practicePlay.setSingleLine(true);practicePlay.setPadding(dp(4),0,dp(4),0);
+            practicePlay.setBackground(new InsetDrawable(rounded(MINT,4),0,dp(5),0,dp(5)));
             LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(64),dp(48));playParams.leftMargin=dp(6);bottomRow.addView(practicePlay,playParams);
         }
         filterButton=new Button(host);filterButton.setText("Filter");filterButton.setTextSize(12);filterButton.setAllCaps(false);
-        filterButton.setTextColor(0xff103A33);filterButton.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
+        filterButton.setTextColor(0xff091422);filterButton.setBackground(new InsetDrawable(rounded(MINT,4),0,dp(5),0,dp(5)));
         filterButton.setPadding(dp(4),0,dp(4),0);filterButton.setVisibility(View.GONE);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(62),dp(48));fp.leftMargin=dp(6);bottomRow.addView(filterButton,fp);
         filterButton.setOnClickListener(v->new android.app.AlertDialog.Builder(activity).setTitle("Filter POI").setSingleChoiceItems(SpatialHud.CATEGORIES,java.util.Arrays.asList(SpatialHud.CATEGORIES).indexOf(poiCategory),(dialog,index)->{
@@ -158,7 +162,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(activity);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);t.setShadowLayer(dp(1.2f),0,dp(1.5f),0x55000000);return t;}
+    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setIncludeFontPadding(false);t.setShadowLayer(dp(3f),0,dp(1f),0xcf07101d);if(size<=11){t.setTypeface(Typeface.create("sans-serif-condensed",bold?Typeface.BOLD:Typeface.NORMAL));t.setLetterSpacing(.035f);}return t;}
     private GradientDrawable rounded(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     void start(){
         if(running)return;running=true;
@@ -268,8 +272,9 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                     sensorContrast=new SceneContrast(samples,sensorContrast,SystemClock.uptimeMillis());}
             }catch(RuntimeException ignored){}finally{if(bitmap!=null)bitmap.recycle();}
         }
-        adaptHud(title,1);adaptHud(tracking,trackingCaution?2:1);adaptHud(distance,0);adaptHud(instruction,0);
-        adaptHud(remaining,0);adaptHud(status,trackingCaution?2:1);adaptHud(caution,0);adaptHud(quest,0);adaptHud(questProgress,1);
+        // Fixed color on shaded HUD avoids camera-luminance flicker; caution alone changes semantic color.
+        tracking.setTextColor(trackingCaution?WARNING:MINT);status.setTextColor(trackingCaution?WARNING:MINT);
+        quest.setTextColor(MINT);quest.setShadowLayer(dp(3),0,0,0xc0091323);
     }
     private void updateQuest(int percent,boolean unsafe){
         questProgress.setVisibility(View.VISIBLE);progressTrack.setVisibility(View.VISIBLE);
@@ -514,7 +519,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             }
             if(discovery){
                 if(!blocker().isEmpty())return;
-                drawSensorPois(canvas);cardinalLabels(canvas);return;
+                drawSensorPois(canvas);cardinalLabels(canvas);drawMiniRoute(canvas);return;
             }
             if(scene!=null){
                 ArCoreScene.Marker[] markers=scene.markers();
@@ -580,37 +585,48 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             for(RectF old:poiBounds)if(RectF.intersects(bounds,old))return false;
             poiBounds.add(bounds);poiNames.add(name);poiMetres.add(metres);
             path.reset();path.moveTo(x-dp(7),y-dp(9));path.lineTo(x+dp(7),y-dp(9));path.lineTo(x,y);path.close();
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(4));p.setColor(0x6547D8C2);c.drawPath(path,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(4));p.setColor(0x6563FFB1);c.drawPath(path,p);
             p.setStrokeWidth(dp(1.3f));p.setColor(MINT);c.drawPath(path,p);
-            p.setStyle(Paint.Style.FILL);boolean dark=darkInk(bounds.left,bounds.top,bounds.right,bounds.bottom);
-            p.setColor(SceneContrast.ink(dark,1));p.setShadowLayer(dp(3),0,0,dark?0x909dffdf:0xaa47d8c2);
+            p.setStyle(Paint.Style.FILL);p.setColor(MINT);p.setShadowLayer(dp(3.5f),0,0,0xe0091323);
             c.drawText(label,x,y-dp(23),p);p.setTextSize(dp(10));c.drawText(Math.round(metres)+" m",x,y-dp(12),p);p.clearShadowLayer();
             return true;
         }
-        /** Optional heading-up schematic of the next route section, not a street map. */
+        /** Heading-up vector tile roads and active route. No invented background geometry. */
         private void drawMiniRoute(Canvas c){
-            if(!miniRoute||arrived||warning||discovery||route==null||position==null||!DeviceCapabilities.realFix(position,15,15_000_000_000L))return;
+            if(!miniRoute||arrived||(!discovery&&warning)||position==null||!orientationReliable||!DeviceCapabilities.realFix(position,15,15_000_000_000L))return;
             double heading=ArMath.heading(rotation,declination);if(!Double.isFinite(heading))return;
-            float r=dp(39),x=getWidth()-r-dp(15),y=bottomHud.getTop()-r-dp(17);
+            if(miniRoads.isEmpty()&&(discovery||route==null))return;
+            float r=dp(51),x=getWidth()-r-dp(15),y=bottomHud.getTop()-r-dp(22);
             if(y-r<topHud.getBottom()+dp(10))return;
-            RectF bounds=new RectF(x-r,y-r,x+r,y+r+dp(13));
+            RectF bounds=new RectF(x-r,y-r,x+r,y+r+dp(14));
             if(RectF.intersects(bounds,landmarkHit)||RectF.intersects(bounds,landmarkPin))return;
             for(RectF old:poiBounds)if(RectF.intersects(bounds,old))return;
-            p.setStyle(Paint.Style.FILL);p.setColor(0xd0142827);c.drawCircle(x,y,r,p);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0x9975ada6);c.drawCircle(x,y,r,p);
+            float l=x-r,t=y-r,b=y+r,rr=x+r,cut=dp(9);
+            Path frame=new Path();frame.moveTo(l+cut,t);frame.lineTo(rr-cut,t);frame.lineTo(rr,t+cut);frame.lineTo(rr,b-cut);frame.lineTo(rr-cut,b);frame.lineTo(l+cut,b);frame.lineTo(l,b-cut);frame.lineTo(l,t+cut);frame.close();
+            p.setStyle(Paint.Style.FILL);p.setColor(0xe60a1424);c.drawPath(frame,p);
+            c.save();c.clipPath(frame);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(.5f));p.setColor(0x253d7c9d);
+            for(int i=-3;i<=3;i++){c.drawLine(l,y+i*r/3,rr,y+i*r/3,p);c.drawLine(x+i*r/3,t,x+i*r/3,b,p);}
             RouteGeometry.Point from=positionPoint();double rad=Math.toRadians(heading),scale=r/60.0;
-            double total=route.lengths[route.lengths.length-1];Path line=new Path();boolean first=true;
-            c.save();Path clip=new Path();clip.addCircle(x,y,r-dp(2),Path.Direction.CW);c.clipPath(clip);
-            for(double at=Math.max(0,progress-30);at<=Math.min(total,progress+65)+.1;at+=3){
-                RouteGeometry.Point q=ArMath.at(route.points,route.lengths,at);
-                double e=ArMath.east(from,q),n=ArMath.north(from,q);
-                float px=(float)(x+(e*Math.cos(rad)-n*Math.sin(rad))*scale),py=(float)(y-(e*Math.sin(rad)+n*Math.cos(rad))*scale);
-                if(first){line.moveTo(px,py);first=false;}else line.lineTo(px,py);
+            p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(dp(1.4f));p.setColor(0xff7891a7);
+            for(List<RouteGeometry.Point> road:miniRoads){Path line=new Path();boolean first=true;
+                for(RouteGeometry.Point q:road){float[] xy=miniProject(from,q,rad,scale,x,y);if(first){line.moveTo(xy[0],xy[1]);first=false;}else line.lineTo(xy[0],xy[1]);}c.drawPath(line,p);}
+            if(route!=null&&!discovery){
+                double total=route.lengths[route.lengths.length-1];Path line=new Path();boolean first=true;
+                for(double at=Math.max(0,progress-30);at<=Math.min(total,progress+75)+.1;at+=2){
+                    float[] xy=miniProject(from,ArMath.at(route.points,route.lengths,at),rad,scale,x,y);if(first){line.moveTo(xy[0],xy[1]);first=false;}else line.lineTo(xy[0],xy[1]);}
+                p.setColor(MINT);p.setStrokeWidth(dp(3));c.drawPath(line,p);
             }
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(3));p.setColor(MINT);p.setStrokeCap(Paint.Cap.ROUND);c.drawPath(line,p);
-            p.setStyle(Paint.Style.FILL);p.setColor(WHITE);c.drawCircle(x,y,dp(3),p);c.restore();
-            p.setColor(SceneContrast.ink(darkInk(x-r,y+r,x+r,y+r+dp(13)),0));
-            p.setTextSize(dp(9));p.setTextAlign(Paint.Align.CENTER);c.drawText("Skema 60 m",x,y+r+dp(11),p);
+            p.setStyle(Paint.Style.FILL);p.setColor(MINT);
+            Path player=new Path();player.moveTo(x,y-dp(7));player.lineTo(x+dp(5),y+dp(5));player.lineTo(x,y+dp(2));player.lineTo(x-dp(5),y+dp(5));player.close();c.drawPath(player,p);c.restore();
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));p.setColor(0xff78b9d8);c.drawPath(frame,p);
+            p.setStrokeWidth(dp(2));p.setColor(MINT);c.drawLine(l+cut,t,l+cut+dp(15),t,p);c.drawLine(rr-cut-dp(15),b,rr-cut,b,p);
+            p.setStyle(Paint.Style.FILL);p.setTextSize(dp(9));p.setTextAlign(Paint.Align.CENTER);p.setColor(WHITE);p.setShadowLayer(dp(2),0,0,0xe0091323);
+            c.drawText(miniRoads.isEmpty()?"SKEMA 60 m":"OSM · 60 m",x,y+r+dp(11),p);p.clearShadowLayer();
+        }
+        private float[] miniProject(RouteGeometry.Point from,RouteGeometry.Point q,double rad,double scale,float x,float y){
+            double e=ArMath.east(from,q),n=ArMath.north(from,q);
+            return new float[]{(float)(x+(e*Math.cos(rad)-n*Math.sin(rad))*scale),(float)(y-(e*Math.sin(rad)+n*Math.cos(rad))*scale)};
         }
         private boolean landmarkCollision(float x,float y){
             RectF rect=new RectF(x-dp(20),y-dp(25),x+dp(20),y+dp(16));
@@ -631,14 +647,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             // The tip is the world projection; never move it to make room for text.
             path.reset();path.moveTo(x-half,y-height);path.lineTo(x+half,y-height);path.lineTo(x,y);path.close();
             p.clearShadowLayer();p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
-            p.setColor(0x1847D8C2);p.setStrokeWidth(dp(9));c.drawPath(path,p);
-            p.setColor(0x3547D8C2);p.setStrokeWidth(dp(5));c.drawPath(path,p);
-            p.setColor(0x6547D8C2);p.setStrokeWidth(dp(2.8f));c.drawPath(path,p);
-            p.setStyle(Paint.Style.FILL);p.setColor(0x6947D8C2);c.drawPath(path,p);
-            p.setStyle(Paint.Style.STROKE);p.setColor(0xffA0FFED);p.setStrokeWidth(dp(1.4f));c.drawPath(path,p);
+            p.setColor(0x1863FFB1);p.setStrokeWidth(dp(9));c.drawPath(path,p);
+            p.setColor(0x3563FFB1);p.setStrokeWidth(dp(5));c.drawPath(path,p);
+            p.setColor(0x6563FFB1);p.setStrokeWidth(dp(2.8f));c.drawPath(path,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(0x6963FFB1);c.drawPath(path,p);
+            p.setStyle(Paint.Style.STROKE);p.setColor(MINT);p.setStrokeWidth(dp(1.4f));c.drawPath(path,p);
             p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawCircle(x,y,dp(1.5f),p);
             // No card, leader line or duplicate distance. The label is optional if it cannot fit.
-            p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(13));
+            p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(15));
             String label=android.text.TextUtils.ellipsize(name,new android.text.TextPaint(p),getWidth()-dp(32),android.text.TextUtils.TruncateAt.END).toString();
             float textWidth=p.measureText(label),textHeight=dp(16);
             float[] q=LandmarkMath.label(x,y-height-dp(3),textWidth,getWidth(),top,bottom,dp(10),textHeight);
@@ -649,8 +665,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 q=new float[]{tx,y+dp(21)};
             }
             if(q!=null){
-                boolean dark=darkInk(q[0]-textWidth/2,q[1]-textHeight,q[0]+textWidth/2,q[1]);
-                p.setColor(SceneContrast.ink(dark,1));p.setShadowLayer(dp(3.5f),0,0,dark?0xb0b6ffeb:0xcc47d8c2);
+                // Anchor name and triangle always use the same semantic neon. Soft dark halo, never black stroke.
+                p.setColor(MINT);p.setShadowLayer(dp(4),0,0,0xe0091323);
                 c.drawText(label,q[0],q[1],p);p.clearShadowLayer();
                 landmarkHit.set(q[0]-textWidth/2-dp(8),q[1]-dp(19),q[0]+textWidth/2+dp(8),q[1]+dp(8));
             }

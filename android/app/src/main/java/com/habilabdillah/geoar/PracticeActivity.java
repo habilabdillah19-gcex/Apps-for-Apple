@@ -65,7 +65,7 @@ public final class PracticeActivity extends Activity {
     }
     private void build(){
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(surface);setContentView(root);
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.addView(label("Latihan tanpa GPS",20,ink,true),new LinearLayout.LayoutParams(0,-2,1));bar.addView(button("Keluar",this::finish));root.addView(bar);
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.addView(label("AR Sandbox",20,ink,true),new LinearLayout.LayoutParams(0,-2,1));bar.addView(button("Keluar",this::finish));root.addView(bar);
         root.addView(label("SIMULASI · BUKAN NAVIGASI",12,ink,true));
         info=label(source,13,muted,false);root.addView(info);
         sketch=new RouteSketch();sketch.setContentDescription("Skema lintasan simulasi, bukan peta aktual");root.addView(sketch,new LinearLayout.LayoutParams(-1,0,1));

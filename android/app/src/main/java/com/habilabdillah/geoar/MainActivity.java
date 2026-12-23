@@ -411,8 +411,7 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(files,button("Rute & perjalanan",false,()->open(Panel.ROUTES)),1,false);append(sheetBody,files,8);
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",true,this::resumeSavedNavigation),8);
         LinearLayout arActions=row();
-        weighted(arActions,button("Eksplorasi AR",false,this::requestDiscovery),1,true);
-        weighted(arActions,button("Latihan tanpa GPS",false,()->PracticeActivity.launch(this,null,null,null,true)),1,false);
+        weighted(arActions,button("Eksplorasi AR",false,this::requestDiscovery),1,false);
         append(footer,arActions,8);
         append(sheetBody,text("Cari alamat atau tekan lama titik pada peta.",13,MUTED,false),8);
     }
@@ -449,18 +448,6 @@ public class MainActivity extends Activity implements LocationListener {
             if(preview){weighted(secondary,button("Petunjuk",false,()->open(Panel.STEPS)),1,false);weighted(secondary,button("Hitung ulang",false,()->calculate(false)),1,false);}
             else weighted(secondary,button("Ganti tujuan",false,this::clearDestination),1,false);
             append(sheetBody,secondary,8);
-            append(sheetBody,button(preview?"Latihan rute ini":"Latihan rute dari pusat peta",false,()->{
-                if(preview){PracticeActivity.launch(this,route,null,null,walking);return;}
-                if(map==null||map.getCameraPosition().target==null){toast("Peta belum siap.");return;}
-                LatLng start=map.getCameraPosition().target;
-                if(RouteGeometry.distance(new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination.point)<15){
-                    toast("Geser peta agar lokasi awal berada di tengah, berbeda dari tujuan.");return;
-                }
-                new AlertDialog.Builder(this).setTitle("Titik awal latihan")
-                    .setMessage(String.format(Locale.US,"Pusat peta: %.5f, %.5f. Rute online ini hanya untuk latihan, bukan posisi aktual.",start.getLatitude(),start.getLongitude()))
-                    .setPositiveButton("Hitung rute latihan",(dialog,i)->PracticeActivity.launch(this,null,new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination,walking))
-                    .setNegativeButton("Batal",null).show();
-            }),8);
             if(journeyLeg<0)append(sheetBody,button("Tambah tujuan ke perjalanan",false,this::addJourneyStop),8);
             else append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+(route!=null&&route.offline?"perlu hitung ulang":"perjalanan"),12,MUTED,true),4);
         }
@@ -561,12 +548,14 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(themes,button("Gelap",theme.equals("dark"),()->changeTheme("dark")),1,false);
         append(sheetBody,themes,8);
         append(sheetBody,placeRow("Kompatibilitas perangkat",()->new AlertDialog.Builder(this).setTitle("Kompatibilitas perangkat").setMessage(DeviceCapabilities.report(this)).setPositiveButton("Tutup",null).show()),8);
+        append(sheetBody,placeRow("AR Sandbox",()->PracticeActivity.launch(this,route,null,null,walking)),8);
+        append(sheetBody,text("Mode simulasi · bukan navigasi aktual",12,MUTED,false),0);
         option("Hitung ulang rute otomatis","autoReroute",true);
         option("Rekam perjalanan (lokal)","recordTrip",false);
         option("Depth / occlusion bila tersedia","depth",true);
         option("Label tujuan AR","arLandmark",true);
         option("Landmark sekitar AR (data peta)","arSpatialPois",true);
-        option("Skema rute mini di AR","arMiniRoute",false);
+        option("Mini map AR","arMiniRoute",true);
         option("Suara arah AR (stereo)","arAudio",false);
         option("Getaran waypoint AR","arHaptic",true);
         option("Azimut pada horizon AR","arAzimuth",true);
@@ -799,7 +788,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void requestDiscovery(){
         if(navigating||arView!=null)return;
-        if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){toast("Eksplorasi memerlukan GPS akurat. Gunakan Latihan tanpa GPS jika perangkat tidak mendukung.");return;}
+        if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){toast("Eksplorasi memerlukan GPS akurat. AR Sandbox tersedia di Pengaturan.");return;}
         if(!DeviceCapabilities.camera(this)||!DeviceCapabilities.orientation(this)){toast("Kamera belakang atau kompas tidak tersedia. Gunakan peta.");return;}
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.CAMERA},10);return;
@@ -812,7 +801,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(!usable()||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)||!DeviceCapabilities.orientation(this)){toast("GPS/kompas belum tersedia. Gunakan peta.");return;}
         hideKeyboard();discoveryOpen=true;
         arView=new ArNavigationView(this,this::closeAR,null,false,false,false,true);
-        arView.enableDiscovery();arView.setExploreTarget(poi->{closeAR();choose(new Network.Place(poi.name,poi.point.lat,poi.point.lon));});
+        arView.enableDiscovery();arView.setMiniRoute(prefs.getBoolean("arMiniRoute",true));arView.setExploreTarget(poi->{closeAR();choose(new Network.Place(poi.name,poi.point.lat,poi.point.lon));});
         startSpatialRefresh();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);arView.setClickable(true);
         screen.addView(arView,new FrameLayout.LayoutParams(-1,-1));updateAR();arView.start();
@@ -823,12 +812,12 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void maybeRefreshSpatial(){
         if(arView==null||map==null||style==null)return;
-        if(!prefs.getBoolean("arSpatialPois",true)||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){
-            spatialToken++;spatialRequestOrigin=null;spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,false);return;
+        if((!prefs.getBoolean("arSpatialPois",true)&&!prefs.getBoolean("arMiniRoute",true))||!DeviceCapabilities.realFix(fix,15,15_000_000_000L)){
+            spatialToken++;spatialRequestOrigin=null;spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,false);arView.setMiniRoads(Collections.emptyList());return;
         }
         RouteGeometry.Point now=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
         if(spatialSnapshotOrigin!=null&&RouteGeometry.distance(spatialSnapshotOrigin,now)>120){
-            spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,true);
+            spatialSnapshotOrigin=null;arView.setSpatialContext(Collections.emptyList(),null,true);arView.setMiniRoads(Collections.emptyList());
         }
         long time=SystemClock.elapsedRealtime();
         if(!SpatialHud.refreshDue(spatialRequestOrigin,now,time-spatialRequestedAt))return;
@@ -846,7 +835,9 @@ public class MainActivity extends Activity implements LocationListener {
         List<SpatialHud.Poi> available=SpatialPoiReader.read(map,style,mapView.getWidth(),mapView.getHeight());
         List<SpatialHud.Poi> pois=SpatialHud.select(available,current,discoveryOpen||destination==null?null:destination.point,fix.getAccuracy());
         SpatialHud.Area area=SpatialHud.nearestArea(SpatialPoiReader.areas(map,style,mapView.getWidth(),mapView.getHeight()),current);
-        spatialSnapshotOrigin=current;target.setSpatialContext(pois,area,false);
+        spatialSnapshotOrigin=current;
+        target.setSpatialContext(prefs.getBoolean("arSpatialPois",true)?pois:Collections.emptyList(),prefs.getBoolean("arSpatialPois",true)?area:null,false);
+        if(prefs.getBoolean("arMiniRoute",true))target.setMiniRoads(SpatialPoiReader.roads(map,style,mapView.getWidth(),mapView.getHeight(),current));
     }
     private void requestAR(){
         if(!walking||!navigating||route==null)return;
@@ -895,7 +886,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(worldSession==null)toast("Mode AR sensor · tanpa pelacakan permukaan");
         arArrival.reset();arArrived=false;
         arView=new ArNavigationView(this,this::closeAR,worldSession,prefs.getBoolean("arAudio",false),prefs.getBoolean("arHaptic",true),prefs.getBoolean("arLandmark",true),prefs.getBoolean("arAzimuth",true));
-        arView.setMiniRoute(prefs.getBoolean("arMiniRoute",false));
+        arView.setMiniRoute(prefs.getBoolean("arMiniRoute",true));
         startSpatialRefresh();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         arView.setClickable(true);

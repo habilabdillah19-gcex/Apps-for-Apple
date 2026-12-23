@@ -1,4 +1,4 @@
-# Map.AR Android v1.19.0
+# Map.AR Android v1.20.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.19.0 artifact. Extract the ZIP, open
-Map.AR-v1.19.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.20.0 artifact. Extract the ZIP, open
+Map.AR-v1.20.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -153,3 +153,8 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Discovery shows a nearby place label when available (not an official boundary), category filter, and stationary POI detail with destination selection. Routing remains online.
 - POI symbols are estimated mapped positions, not recognition of physical objects. Weak GPS hides context. Map camera is restored upon closing AR.
 - Map texture rendering allows the map to update behind camera; physical-device performance/battery and geospatial alignment require field validation.
+
+## v1.20.0 — neon HUD
+- Steady mint-green destination and spatial POI text with a soft shadow, no luminance-based color switching. High-contrast edge fades and condensed status typography.
+- Heading-up angular mini map uses visible OpenMapTiles transportation geometry, with active route overlay; no synthetic roads. If roads are unavailable, navigation shows a clearly labeled route schematic and exploration hides the map.
+- AR Sandbox is in Settings only, synthetic or selected-route simulation; it is not actual navigation. Physical device performance and AR alignment still require testing.
