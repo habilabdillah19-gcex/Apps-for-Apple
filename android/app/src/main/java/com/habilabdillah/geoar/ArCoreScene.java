@@ -93,9 +93,21 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private static final RoundedChevron CHEVRON=new RoundedChevron(.43,-.23,.5,.13,8);
     private static final double[][] SHAPE=CHEVRON.outline;
     private static final int[] TRIANGLES=CHEVRON.triangles;
-    private volatile float dim=1;
-    /** Fades the route while walking so the street stays easy to see. */
-    void setDim(float value){dim=value;}
+    /** Camera and accepted arrow places of one frame, in east/up/south metres around a map point, for Scene3D. */
+    static final class Shot {
+        final RouteGeometry.Point reference;final float[] camera;final double[] projection;final double[] at,height;final long time;
+        Shot(RouteGeometry.Point reference,float[] camera,double[] projection,double[] at,double[] height,long time){this.reference=reference;this.camera=camera;this.projection=projection;this.at=at;this.height=height;this.time=time;}
+        double height(double where){
+            int best=-1;for(int i=0;i<at.length;i++)if(best<0||Math.abs(at[i]-where)<Math.abs(at[best]-where))best=i;
+            return best<0||Math.abs(at[best]-where)>ArExperience.WORLD_INTERVAL/2?Double.NaN:height[best];
+        }
+    }
+    private volatile Shot shot;
+    private volatile boolean external=false;
+    private final List<double[]> accepted=new ArrayList<>();
+    /** When Scene3D draws the arrows, this renderer only decides where they may stand. */
+    void setExternal(boolean value){external=value;}
+    Shot shot(){Shot s=shot;return s!=null&&SystemClock.uptimeMillis()-s.time<500?s:null;}
     ArCoreScene(Activity host,Session session,Runnable failure,boolean motion){
         super(host);this.host=host;this.session=session;this.failure=failure;this.motion=motion;
         Config config=session.getConfig();depth=new DepthOcclusion(config.getDepthMode()==Config.DepthMode.AUTOMATIC);
@@ -237,7 +249,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         RouteGeometry.Point point=ArMath.at(in.route.points,in.route.lengths,at);
         double e=ArMath.east(reference,point),n=ArMath.north(reference,point);
         double[] tangent=ArMath.tangent(in.route.points,in.route.lengths,at);
-        float[][] points=new float[SHAPE.length][];boolean inside=true;opacity*=dim;
+        float[][] points=new float[SHAPE.length][];boolean inside=true;
         for(int i=0;i<points.length;i++){
             double side=SHAPE[i][0],forward=SHAPE[i][1];
             points[i]=alignment.point(e+tangent[0]*forward+tangent[1]*side,n+tangent[1]*forward-tangent[0]*side,.025f);
@@ -248,8 +260,22 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             if(!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(points[i][0],0,points[i][2]))))inside=false;
         }
         if(!inside)return hasDepth&&surfaceArrow(frame,camera,at,anchorPose,e,n,tangent,opacity,pulse);
-        if(!inViewport(mvp,alignment.point(e,n,.025f)))return false;
+        float[] middle=alignment.point(e,n,.025f);
+        if(!inViewport(mvp,middle))return false;
+        if(external){accept(at,0,mvp,middle);return true;}
         paintArrow(points,opacity,pulse);return true;
+    }
+    private void accept(double at,double height,float[] matrix,float[] point){
+        float[] clip=new float[4];Matrix.multiplyMV(clip,0,matrix,0,new float[]{point[0],point[1],point[2],1},0);
+        // A person or car in front of the arrow hides it.
+        if(clip[3]>0&&depth.hides(clip[0]/clip[3],clip[1]/clip[3],clip[3]))return;
+        accepted.add(new double[]{at,height});
+    }
+    private void publish(Camera camera,Pose anchorPose){
+        float[] pose=new float[16];anchorPose.inverse().compose(camera.getDisplayOrientedPose()).toMatrix(pose,0);
+        double[] p=new double[16];for(int i=0;i<16;i++)p[i]=projection[i];
+        double[] at=new double[accepted.size()],height=new double[at.length];for(int i=0;i<at.length;i++){at[i]=accepted.get(i)[0];height[i]=accepted.get(i)[1];}
+        shot=new Shot(reference,alignment.enu(pose),p,at,height,SystemClock.uptimeMillis());
     }
     private void paintArrow(float[][] points,float opacity,float pulse){
         mesh(points,false,.08f,.49f,.40f,opacity*.72f,0);
@@ -291,6 +317,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         for(int i=0;i<mesh.length;i++)mesh[i]=new float[]{(float)(SHAPE[i][1]*fx-SHAPE[i][0]*fz),.035f,(float)(SHAPE[i][1]*fz+SHAPE[i][0]*fx)};
         p.toMatrix(surfaceModel,0);Matrix.multiplyMM(surfaceMvp,0,vp,0,surfaceModel,0);
         if(!inViewport(surfaceMvp,new float[]{0,.035f,0}))return false;
+        if(external){accept(at,base.inverse().transformPoint(p.getTranslation())[1],surfaceMvp,new float[]{0,.035f,0});return true;}
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,surfaceMvp,0);
         paintArrow(mesh,opacity,pulse);
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,mvp,0);
@@ -382,7 +409,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             if(anchor==null){groundVisible=false;status="ARCore · arahkan kamera ke tanah";return;}
             if(anchor.getTrackingState()!=TrackingState.TRACKING||plane.getTrackingState()!=TrackingState.TRACKING){groundVisible=false;status="ARCore · melacak kembali bidang";return;}
             Pose anchorPose=anchor.getPose(),relative=anchorPose.inverse().compose(camera.getPose());
-            camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,80f);
+            camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,(float)Ar3dPlan.NEAR_PLANE,(float)Ar3dPlan.FAR_PLANE);accepted.clear();
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             anchorPose.toMatrix(model,0);Matrix.multiplyMM(mvp,0,vp,0,model,0);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);GLES20.glEnable(GLES20.GL_BLEND);
@@ -398,7 +425,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
                 if(SpatialHud.checkpoint(at,manoeuvre,in.progress))opacity=Math.min(1,opacity*1.18f);
                 if(opacity>.03f&&arrow(frame,camera,in,at,anchorPose,opacity,ArExperience.pulse(at,ArExperience.WORLD_INTERVAL,now,motion,in.fix.hasSpeed()?in.fix.getSpeed():0),hasDepth))count++;
             }
-            arrivalRing(in,anchorPose,now);
+            if(!external)arrivalRing(in,anchorPose,now);publish(camera,anchorPose);
             cardinals(relative,in);locked=count>0;tracking=true;groundFrameAt=SystemClock.uptimeMillis();groundVisible=count>0;
             edgeAngle=in.arrived?Double.NaN:ArExperience.targetAngle(in.route.points,in.route.lengths,new RouteGeometry.Point(in.fix.getLatitude(),in.fix.getLongitude()),in.progress,in.heading,in.fix.getAccuracy());
             status=(geoAligned?"Geo AR ±"+Math.round(geoAccuracy)+" m":"ARCore · GPS ±"+Math.round(in.fix.getAccuracy())+" m")+(hasDepth?" · Depth":"")+(count==0&&!in.arrived?" · pindai jalan":"");

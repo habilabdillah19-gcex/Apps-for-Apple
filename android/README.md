@@ -1,4 +1,4 @@
-# Map.AR Android v1.25.1
+# Map.AR Android v2.0.1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.25.1 artifact. Extract the ZIP, open
-Map.AR-v1.25.1.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v2.0.1 artifact. Extract the ZIP, open
+Map.AR-v2.0.1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -201,3 +201,16 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Landscape and resizable windows: a side panel from 560dp wide, a bottom card otherwise. Rotating the device keeps the active route. Sensor AR converts the rotation matrix, camera crop and field of view to the current screen rotation.
 - Accuracy gates are unchanged: 15 m for ARCore, 30 m for sensor arrows, 30–80 m for the amber approximate arrow, map only beyond that.
 - The 3D renderer is still the previous one. Physical checks in landscape on Xiaomi Pad 7 remain necessary.
+
+## v2.0.0 — 3D street view
+
+- Walking arrows, lit path, round turn sign with standing distance digits, destination pin with light beam, arrival rings and the ring at the traveller's feet are real 3D models, drawn by Filament 1.75.0 on a transparent layer over the camera. Models, materials and light are baked by `tools/ar3d` (see its README) and bundled; nothing is downloaded.
+- The AR screen has no cards. Compass ribbon and instruction at the top, radar with journey progress at the bottom left, round buttons at the bottom right. The end button asks for confirmation.
+- Accuracy gates are unchanged: ARCore up to 15 m, sensor arrows up to 30 m, amber symbol up to 80 m, otherwise the map. With a fix of 15 m or better in sensor mode the traveller is taken to be on the matched route, so arrows start 2 m ahead; with a weaker fix they start beyond the uncertainty. Closed mint ring: good position. Wide dashed amber ring: uncertain position.
+- With ARCore, the existing plane, anchor and depth checks still decide where an arrow may stand; Filament only draws it. An arrow behind a nearer surface is hidden as a whole, not partly.
+- Needs OpenGL ES 3.0. Older devices, low-memory devices, and devices whose graphics driver fails twice while starting keep the flat drawing. Settings > Tampilan AR 3D turns it off.
+- Checked with unit checks, rendered previews and the CI emulator. Not yet checked on a physical device: alignment, frame rate, heat, battery and outdoor readability.
+
+### v2.0.1
+
+- The turn instruction, turn sign, notification and voice stay on the current turn until 3 m before the corner. They used to move to the next step 12 m before it, which hid the turn just when it was needed.

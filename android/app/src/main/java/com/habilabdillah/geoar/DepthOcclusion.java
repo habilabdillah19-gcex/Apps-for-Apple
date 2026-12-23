@@ -56,6 +56,15 @@ final class DepthOcclusion {
         }catch(Exception ignored){ready=false;}
         return ready;
     }
+    /** True when a real surface stands clearly in front of a point, given in normalized device coordinates. */
+    boolean hides(float x,float y,float metres){
+        if(!ready||packed==null)return false;
+        float a=(x+1)/2,b=(y+1)/2,u=uv.get(0)+(uv.get(2)-uv.get(0))*a+(uv.get(4)-uv.get(0))*b,v=uv.get(1)+(uv.get(3)-uv.get(1))*a+(uv.get(5)-uv.get(1))*b;
+        if(u<0||v<0||u>=1||v>=1)return false;
+        int i=((int)(v*textureHeight)*textureWidth+(int)(u*textureWidth))*2;if(i+1>=packed.limit())return false;
+        float real=((packed.get(i)&255)|(packed.get(i+1)&255)<<8)*.001f;
+        return real>.15f&&real+.35f<metres;
+    }
     void bind(int program,int w,int h){
         GLES20.glUniform1f(GLES20.glGetUniformLocation(program,"uDepthReady"),ready?1:0);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(program,"uViewport"),w,h);

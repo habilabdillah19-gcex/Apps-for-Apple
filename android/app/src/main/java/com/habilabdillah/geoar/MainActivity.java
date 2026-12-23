@@ -730,7 +730,8 @@ public class MainActivity extends Activity implements LocationListener {
         option("Mini map AR","arMiniRoute",true);
         option("Suara arah AR (stereo)","arAudio",false);
         option("Getaran waypoint AR","arHaptic",true);
-        option("Kompas HUD AR","arAzimuth",false);
+        option("Kompas HUD AR","arAzimuth",true);
+        option("Tampilan AR 3D","ar3d",true);
         option("Navigasi latar belakang (notifikasi)","backgroundNav",false);
         option("Utamakan rute tanpa tol","avoidTolls",false);
         option("Utamakan rute tanpa feri","avoidFerries",false);
@@ -1071,8 +1072,8 @@ public class MainActivity extends Activity implements LocationListener {
         arInstallPending=false;
         if(worldSession==null)toast("Mode AR sensor · tanpa pelacakan permukaan");
         arArrival.reset();arArrived=false;
-        arView=new ArNavigationView(this,this::closeAR,worldSession,prefs.getBoolean("arAudio",false),prefs.getBoolean("arHaptic",true),prefs.getBoolean("arLandmark",true),prefs.getBoolean("arAzimuth",false));
-        arView.setMiniRoute(prefs.getBoolean("arMiniRoute",true));arView.setFinish(this::completeSegment);
+        arView=new ArNavigationView(this,this::closeAR,worldSession,prefs.getBoolean("arAudio",false),prefs.getBoolean("arHaptic",true),prefs.getBoolean("arLandmark",true),prefs.getBoolean("arAzimuth",true));
+        arView.setMiniRoute(prefs.getBoolean("arMiniRoute",true));arView.setFinish(this::completeSegment);arView.setEnd(()->{if(navigating)toggleNavigation();});
         startSpatialRefresh();
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         arView.setClickable(true);

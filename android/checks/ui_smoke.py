@@ -14,6 +14,14 @@ def sh(*args,check=True,timeout=25):return adb("shell",*args,check=check,timeout
 record_started=None;record_events=[]
 def event(kind,**fields):
     if record_started is not None:record_events.append({"t":round(time.monotonic()-record_started,3),"kind":kind,**fields})
+def mint_pixels():
+    # Mint pixels of the 3D arrows in the middle of the camera view, away from the HUD. White or missing models give almost none.
+    raw=adb("exec-out","screencap",timeout=15);w,h=int.from_bytes(raw[:4],"little"),int.from_bytes(raw[4:8],"little");px=raw[len(raw)-w*h*4:];n=0
+    for y in range(int(h*.35),int(h*.7),2):
+        for x in range(int(w*.25),int(w*.75),2):
+            r,g,b=px[(y*w+x)*4:(y*w+x)*4+3]
+            n+=g>120 and g-r>50 and b>90 and g>b
+    return n
 def shot(name):
     (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p",timeout=15))
     event("screen",name=name)
@@ -133,6 +141,16 @@ try:
     require("practice_progress",find("9%",exact=False) is not None)
     click("Kamera latihan");time.sleep(4);shot("19-practice-camera")
     require("practice_camera",find("Kembali ke latihan") is not None)
+    # The 3D layer must start on this device; a silent fallback to the flat drawing would hide a broken asset.
+    log=""
+    for _ in range(40):
+        log=sh("logcat","-d","-s","MapAR3D:*",check=False).decode(errors="replace")
+        if "first frame" in log or "2D fallback" in log:break
+        time.sleep(2)
+    (out/"ar3d.txt").write_text(log)
+    require("ar_3d_started","first frame" in log and "2D fallback" not in log)
+    time.sleep(2);count=mint_pixels();shot("19b-practice-3d");print("mint pixels",count,flush=True)
+    require("ar_3d_colour",count>=150)
     require("practice_camera_paused",find("Putar") is not None)
     require("practice_camera_label",find("SIMULASI · BUKAN NAVIGASI") is not None)
     require("practice_quest_progress",find("9% simulasi") is not None)

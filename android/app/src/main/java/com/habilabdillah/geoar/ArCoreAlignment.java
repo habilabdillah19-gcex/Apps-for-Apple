@@ -16,5 +16,14 @@ final class ArCoreAlignment {
     float[] point(double east,double north,float height){
         return new float[]{(float)(originX+ex*east+nx*north),height,(float)(originZ+ez*east+nz*north)};
     }
+    /** Turns a pose matrix from anchor axes to x east, y up, z south around the reference point. */
+    float[] enu(float[] m){
+        float[] r=m.clone();
+        for(int c=0;c<16;c+=4){
+            double x=m[c]-(c==12?originX:0),z=m[c+2]-(c==12?originZ:0);
+            r[c]=(float)(ex*x+ez*z);r[c+2]=(float)-(nx*x+nz*z);
+        }
+        return r;
+    }
     static boolean withinAnchor(float[] p){return Math.hypot(p[0],p[2])<=8;}
 }
