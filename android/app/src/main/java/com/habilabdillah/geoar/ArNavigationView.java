@@ -572,7 +572,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         if(scene==null&&previewReady&&fittedRotation!=displayRotation())fitCamera(camera.getWidth(),camera.getHeight());
         if(practice){
             setStatus(!cameraProblem.isEmpty()?cameraProblem:previewReady?"Kamera langsung · posisi simulasi":"Menunggu kamera…",true);
-            updateSceneContrast();overlay.invalidate();main.postDelayed(this,300);return;
+            updateSceneContrast();showDistance();overlay.invalidate();main.postDelayed(this,300);return;
         }
         if(discovery){
             compassTape.setVisibility(compassReady()?View.VISIBLE:View.GONE);compassTape.invalidate();
