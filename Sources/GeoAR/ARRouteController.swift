@@ -557,7 +557,7 @@ final class ARRouteController: ObservableObject {
 
     /// Trips end a few meters early or late, so the pin would often stand on the user. It keeps a small distance ahead.
     private static func arrivalSpot(_ trip: ARTrip, _ user: RoutePoint) -> RoutePoint {
-        let away = user.distance(to: trip.destination), gap = 4.0
+        let away = user.distance(to: trip.destination), gap = 6.0
         guard away < gap, let last = trip.route.segments.last(where: { $0.length > 0 }) else { return trip.destination }
         return RoutePoint(x: user.x + (last.end.x - last.start.x) / last.length * gap,
                           y: user.y + (last.end.y - last.start.y) / last.length * gap)
