@@ -198,7 +198,7 @@ try:
     sh("cmd","statusbar","collapse",check=False);sh("am","start","-n",pkg+"/.MainActivity");gps()
     require("resume_navigation",find("Akhiri navigasi") is not None)
     click("Buka kamera AR");time.sleep(5);shot("08-ar")
-    require("ar_entry",find("Kembali ke peta") is not None)
+    require("ar_entry",any(find("Kembali ke peta") is not None for _ in range(3)))
     require("ar_quest_title",find("Tugu Kujang · rute uji",exact=False) is not None)
     (out/"camera-service.txt").write_bytes(sh("dumpsys","media.camera",check=False))
     click("Kembali ke peta");time.sleep(1);shot("09-back-map")

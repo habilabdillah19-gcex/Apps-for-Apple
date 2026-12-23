@@ -250,9 +250,9 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         Waypoint waypoint=nextWaypoint();
         boolean finalLeg=waypoint!=null&&waypoint.destination;
         distance.setVisibility(lines.length>1&&!arrived?View.VISIBLE:View.GONE);
-        distance.setText(lines.length>1?lines[0]:"");
-        instruction.setText(arrived?"Di sekitar tujuan":finalLeg&&!unsafe?"Menuju tujuan":lines.length>1?lines[1]:next);
-        remaining.setText(left.isEmpty()?"Memeriksa rute…":left);
+        setTextWhenChanged(distance,lines.length>1?lines[0]:"");
+        setTextWhenChanged(instruction,arrived?"Di sekitar tujuan":finalLeg&&!unsafe?"Menuju tujuan":lines.length>1?lines[1]:next);
+        setTextWhenChanged(remaining,left.isEmpty()?"Memeriksa rute…":left);
         quest.setVisibility(landmark.isEmpty()?View.GONE:View.VISIBLE);
         setTextWhenChanged(quest,landmark);
         if(path!=null)updateQuest(SpatialHud.percent(matched,path.lengths[path.lengths.length-1],arrived),unsafe);
@@ -298,11 +298,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         orientationReliable=accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;feedScene();overlay.invalidate();
     }
     private void setStatus(String text,boolean caution){
-        if(!text.contentEquals(status.getText()))status.setText(text);
-        trackingCaution=caution;
-        String quality=practice?"Latihan kamera":discovery?"AR sensor":caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor";
-        if(!quality.contentEquals(tracking.getText()))tracking.setText(quality);
-        
+        setStatus(text,caution,practice?"Latihan kamera":discovery?"AR sensor":caution?"Tracking terbatas":scene!=null?"Tracking ARCore":"AR sensor");
+    }
+    private void setStatus(String text,boolean caution,String quality){
+        setTextWhenChanged(status,text);trackingCaution=caution;
+        setTextWhenChanged(tracking,quality);
     }
     private SceneContrast sceneContrast(){return scene!=null?scene.contrast():sensorContrast;}
     private boolean darkInk(float left,float top,float right,float bottom){
@@ -328,8 +328,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             }
             applyEdgeFade(true,CyberHud.scrimAlpha(upper/n));applyEdgeFade(false,CyberHud.scrimAlpha(lower/n));
         }else{applyEdgeFade(true,CyberHud.scrimAlpha(.5f));applyEdgeFade(false,CyberHud.scrimAlpha(.6f));}
-        tracking.setTextColor(trackingCaution?WARNING:MINT);status.setTextColor(trackingCaution?WARNING:MINT);
-        quest.setTextColor(MINT);
+        int ink=trackingCaution?WARNING:MINT;
+        if(tracking.getCurrentTextColor()!=ink)tracking.setTextColor(ink);if(status.getCurrentTextColor()!=ink)status.setTextColor(ink);
     }
     private void applyEdgeFade(boolean top,int alpha){
         if(Math.abs(alpha-(top?upperAlpha:lowerAlpha))<7)return;
@@ -338,7 +338,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             new int[]{(CyberHud.NAVY&0xffffff)|(alpha<<24),0x0010151d}));
     }
     private void updateQuest(int percent,boolean unsafe){
-        questProgress.setVisibility(practice||unsafe||percent==100?View.VISIBLE:View.GONE);progressTrack.setVisibility(View.VISIBLE);progressTrack.setContentDescription("Progres perjalanan "+percent+" persen"+(unsafe?" · posisi belum pasti":""));
+        questProgress.setVisibility(practice||unsafe||percent==100?View.VISIBLE:View.GONE);progressTrack.setVisibility(View.VISIBLE);String progressDescription="Progres perjalanan "+percent+" persen"+(unsafe?" · posisi belum pasti":"");
+        if(!progressDescription.contentEquals(progressTrack.getContentDescription()))progressTrack.setContentDescription(progressDescription);
         if(completion!=percent){completion=percent;progressTrack.invalidate();}
         setTextWhenChanged(questProgress,practice?percent+"% simulasi":unsafe?"Progres terakhir · posisi belum pasti":percent==100?"Tujuan terkonfirmasi":percent+"% perjalanan");
     }
@@ -416,12 +417,11 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         }
         double angle=approximateAngle();
         if(Double.isFinite(angle)){
-            setStatus(DeviceCapabilities.sourceName(position)+" ±"+Math.round(position.getAccuracy())+" m",true);
-            setTextWhenChanged(tracking,"Arah perkiraan");
+            setStatus(DeviceCapabilities.sourceName(position)+" ±"+Math.round(position.getAccuracy())+" m",true,"Arah perkiraan");
             setTextWhenChanged(caution,"Arah titik rute · bukan petunjuk permukaan.");
         }else if(Double.isFinite(lastManeuverAngle)){
-            setStatus(routeCurrent()?"AR/kompas belum stabil · lihat peta":"Posisi belum pasti · gunakan peta",true);
-            setTextWhenChanged(tracking,routeCurrent()?"Petunjuk rute":"Instruksi terakhir");
+            boolean current=routeCurrent();
+            setStatus(current?"AR/kompas belum stabil · lihat peta":"Posisi belum pasti · gunakan peta",true,current?"Petunjuk rute":"Instruksi terakhir");
             setTextWhenChanged(caution,"Ikon belokan · bukan arah kamera.");
         }else{
             setStatus(scene!=null?scene.status():blocker().isEmpty()?"Panah tidak terlihat · gunakan peta":blocker(),true);
