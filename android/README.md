@@ -1,4 +1,4 @@
-# Map.AR Android v1.17.0
+# Map.AR Android v1.17.1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.17.0 artifact. Extract the ZIP, open
-Map.AR-v1.17.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.17.1 artifact. Extract the ZIP, open
+Map.AR-v1.17.1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -131,7 +131,7 @@ The landmark name is displayed without the approximation prefix; the AR accuracy
 
 Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the default. Mapzen Terrarium terrain tiles provide a real bare-earth DEM for hillshade; the surface itself remains flat (2.5D only). Three-dimensional building rendering uses existing OpenMapTiles building data, including provider-derived approximate heights and exclusion of hidden building outlines. Missing building data remains unextruded, and raster/custom styles without building data remain usable. Buildings appear from zoom 14.5, with an adjustable perspective and persisted mode across themes. Routes and GPS overlays remain above map layers, and routing is still online-only. Terrain attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md ; AWS registry https://registry.opendata.aws/terrain-tiles/. Relief is not survey-grade elevation or obstacle detection. Field testing is required for rendering coverage, visual performance and online service availability.
 
-## v1.17.0 — tablet & no-GNSS rehearsal
+## v1.17.1 — tablet & no-GNSS rehearsal
 
 - Home → **Latihan tanpa GPS** works without location permission or internet, using a clearly labeled synthetic course. Playback is manual or accelerated; no real location, checkpoint, trip recording, background navigation, or routing request is generated.
 - Select a destination, pan the map to the intended start, and tap **Latihan rute dari pusat peta** to request a real online route for rehearsal only. An existing route can be rehearsed with **Latihan rute ini**. Routing failures are explicitly labeled when using a synthetic replacement.

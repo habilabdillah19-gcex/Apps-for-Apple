@@ -61,7 +61,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     private boolean portrait=true;
     private final boolean practice;
     private boolean practiceDone;
-    private double practiceRemaining;
+    private Button practicePlay;
 
     ArNavigationView(Activity host,Runnable onMap,com.google.ar.core.Session worldSession,boolean audio,boolean haptic,boolean landmark,boolean azimuth){
         this(host,onMap,worldSession,audio,haptic,landmark,azimuth,false);
@@ -104,12 +104,18 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         remaining=label("Memeriksa rute…",16,WHITE,true);remaining.setMaxLines(2);summary.addView(remaining);
         status=label("Menyiapkan kamera…",11,MINT,true);status.setMaxLines(2);summary.addView(status);
         bottomRow.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
-        Button map=new Button(host);map.setText(practice?"Kembali":"Peta");map.setContentDescription(practice?"Kembali ke latihan":"Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
+        Button map=new Button(host);map.setText(practice?"Tutup":"Peta");map.setContentDescription(practice?"Kembali ke latihan":"Kembali ke peta");map.setAllCaps(false);map.setTextSize(13);
         map.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));map.setTextColor(0xff103A33);map.setStateListAnimator(null);
         map.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
         map.setMinHeight(dp(48));map.setMinimumHeight(dp(48));map.setMinWidth(dp(64));map.setMinimumWidth(dp(64));
-        map.setPadding(dp(10),0,dp(10),0);map.setOnClickListener(v->onMap.run());
+        map.setPadding(dp(6),0,dp(6),0);map.setSingleLine(true);map.setOnClickListener(v->onMap.run());
         LinearLayout.LayoutParams m=new LinearLayout.LayoutParams(dp(68),dp(48));m.leftMargin=dp(10);bottomRow.addView(map,m);
+        if(practice){
+            practicePlay=new Button(host);practicePlay.setText("Putar");practicePlay.setAllCaps(false);practicePlay.setTextSize(13);
+            practicePlay.setTextColor(0xff103A33);practicePlay.setSingleLine(true);practicePlay.setPadding(dp(4),0,dp(4),0);
+            practicePlay.setBackground(new InsetDrawable(rounded(MINT,10),0,dp(5),0,dp(5)));
+            LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(64),dp(48));playParams.leftMargin=dp(6);bottomRow.addView(practicePlay,playParams);
+        }
         bottomHud.addView(bottomRow);
         caution=label(practice?"Panah ilustrasi · tidak terikat permukaan nyata.":"AR perkiraan · Perhatikan sekitar.",11,WHITE,false);bottomHud.addView(caution);
         LayoutParams bottomParams=new LayoutParams(-1,-2,Gravity.BOTTOM);bottomParams.setMargins(dp(16),0,dp(16),dp(12));addView(bottomHud,bottomParams);
@@ -236,11 +242,17 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     }
     void updatePractice(String direction,double left,boolean done){
         if(!practice)return;
-        practiceDone=done;practiceRemaining=left;
+        practiceDone=done;
         String value=left>=1000?String.format(Locale.US,"%.1f km",left/1000):Math.round(left)+" m";
-        distance.setText(value);instruction.setText(direction);remaining.setText(done?"Latihan selesai":"Sisa simulasi "+value);
+        setTextWhenChanged(distance,value);setTextWhenChanged(instruction,direction);setTextWhenChanged(remaining,done?"Latihan selesai":"Sisa simulasi "+value);
         overlay.invalidate();
     }
+    void practicePlayback(Runnable action,boolean playing,boolean done){
+        if(practicePlay==null)return;
+        setTextWhenChanged(practicePlay,playing?"Jeda":"Putar");
+        practicePlay.setEnabled(!done);practicePlay.setOnClickListener(v->action.run());
+    }
+    private static void setTextWhenChanged(TextView v,String text){if(!text.contentEquals(v.getText()))v.setText(text);}
     private String blocker(){
         if(!cameraProblem.isEmpty())return cameraProblem;
         if(!previewReady)return "Menunggu kamera…";
@@ -257,7 +269,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         if(!running)return;
         if(practice){
             setStatus(!cameraProblem.isEmpty()?cameraProblem:previewReady?"Kamera langsung · posisi simulasi":"Menunggu kamera…",true);
-            updateSceneContrast();overlay.invalidate();main.postDelayed(this,120);return;
+            updateSceneContrast();overlay.invalidate();main.postDelayed(this,300);return;
         }
         feedScene();
         boolean good;

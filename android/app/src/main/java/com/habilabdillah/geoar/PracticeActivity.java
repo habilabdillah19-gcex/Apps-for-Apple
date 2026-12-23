@@ -81,11 +81,16 @@ public final class PracticeActivity extends Activity {
         boolean ready=progress!=null&&!loading;play.setEnabled(ready&&!progress.done());advance.setEnabled(ready&&!progress.done());restart.setEnabled(ready);camera.setEnabled(ready&&DeviceCapabilities.camera(this));
         if(!ready)return;
         if(progress.done())playing=false;
-        String direction=progress.done()?"Latihan selesai":route.steps.get(route.nextStep(progress.meters())).instruction;
+        String direction=progress.done()?"Latihan selesai":practiceInstruction();
         metrics.setText("Sisa "+distance(progress.remaining())+" · "+progress.percent()+"%");
         steps.setText(direction);play.setText(playing?"Jeda":"Putar simulasi");sketch.invalidate();
-        if(ar!=null)ar.updatePractice(direction,progress.remaining(),progress.done());
+        if(ar!=null){ar.updatePractice(direction,progress.remaining(),progress.done());ar.practicePlayback(this::togglePlay,playing,progress.done());}
     }
+    private String practiceInstruction(){
+        for(Network.Step step:route.steps)if(route.lengths[step.index]>progress.meters()+.5)return step.instruction;
+        return "Menuju akhir latihan";
+    }
+    private void togglePlay(){if(progress!=null&&!progress.done()){playing=!playing;refresh();}}
     private final Runnable tick=new Runnable(){public void run(){if(!active)return;if(playing&&progress!=null){progress.advance(Math.max(2,route.lengths[route.lengths.length-1]/300));refresh();}handler.postDelayed(this,500);}};
     @Override protected void onResume(){super.onResume();active=true;if(ar!=null)ar.start();handler.post(tick);}
     @Override protected void onPause(){active=false;playing=false;handler.removeCallbacks(tick);if(ar!=null)ar.stop();refresh();super.onPause();}
@@ -97,9 +102,9 @@ public final class PracticeActivity extends Activity {
     private void openCamera(){
         if(ar!=null||progress==null)return;
         ar=new ArNavigationView(this,this::closeCamera,null,false,false,false,false,true);
-        setContentView(ar);playing=!progress.done();if(active)ar.start();refresh();
+        playing=false;setContentView(ar);if(active)ar.start();refresh();
     }
-    private void closeCamera(){if(ar==null)return;ar.stop();ar=null;setContentView(root);refresh();}
+    private void closeCamera(){if(ar==null)return;playing=false;ar.stop();ar=null;setContentView(root);refresh();}
     @Override public void onBackPressed(){if(ar!=null)closeCamera();else super.onBackPressed();}
     private final class RouteSketch extends View{
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);

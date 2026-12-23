@@ -110,6 +110,8 @@ try:
     require("practice_progress",find("9%",exact=False) is not None)
     click("Kamera latihan");time.sleep(4);shot("19-practice-camera")
     require("practice_camera",find("Kembali ke latihan") is not None)
+    require("practice_camera_paused",find("Putar") is not None)
+    require("practice_camera_label",find("SIMULASI · BUKAN NAVIGASI") is not None)
     click("Kembali ke latihan");click("Keluar")
     sh("cmd","location","set-location-enabled","true",check=False);gps()
     require("practice_return",find("Mau ke mana?") is not None)
