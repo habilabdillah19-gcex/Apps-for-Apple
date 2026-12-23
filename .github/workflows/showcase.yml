@@ -58,7 +58,8 @@ jobs:
           kill -INT $RECORDER
           wait $RECORDER
           grep "^SHOWCASE" /tmp/showcase/test.log >> /tmp/showcase/events.txt
-          tail -30 /tmp/showcase/test.log
+          cat /tmp/showcase/events.txt
+          grep -E "\.swift:[0-9]+: error:" /tmp/showcase/test.log
           exit $RESULT
 
       - name: Upload recording
