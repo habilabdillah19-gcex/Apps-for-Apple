@@ -442,6 +442,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
     double headingNow(){return headingReady()?ArMath.heading(rotation,declination):Double.NaN;}
     /** Steps between two location readings. Only the arrows move; text waits for the reading. */
     void advance(double matched){if(Double.isFinite(matched)&&matched>progress&&!arrived&&!warning)progress=matched;}
+    private int pathShade(double alpha,float light){return Color.argb((int)alpha,(int)(Color.red(pathInk)*light),(int)(Color.green(pathInk)*light),(int)(Color.blue(pathInk)*light));}
     private int displayRotation(){return activity.getWindowManager().getDefaultDisplay().getRotation();}
     private void setStatus(String text,boolean caution,String quality){
         setTextWhenChanged(status,text);trackingCaution=caution;
@@ -862,7 +863,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             path.reset();path.moveTo(q[0][0],q[0][1]);path.lineTo(q[1][0],q[1][1]);path.lineTo(q[2][0],q[2][1]);
             float width=Math.max(dp(2.5f),Math.min(dp(22),Math.min((float)Math.hypot(q[4][0]-q[3][0],q[4][1]-q[3][1]),(maxY-minY)*.42f+dp(2))));
             arrowTop=Math.min(arrowTop,minY-width);
-            roundStroke(c,path,width,Color.argb((int)(245*opacity),82,(int)(214+41*pulse),192));
+            roundStroke(c,path,width,pathShade(245*opacity,.84f+.16f*pulse));
             return true;
         }
         @Override protected void onDraw(Canvas canvas){
@@ -879,7 +880,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                     float w=dp(16+24*z),h=w*.42f;
                     float wave=motion?(float)(.5+.5*Math.sin(SystemClock.uptimeMillis()/420.0-i*.85)):1;
                     path.reset();path.moveTo(x-w,y+h*.7f);path.lineTo(x,y-h);path.lineTo(x+w,y+h*.7f);
-                    roundStroke(canvas,path,dp(5+7*z),Color.argb((int)(160+75*wave),82,255,192));
+                    roundStroke(canvas,path,dp(5+7*z),pathShade(160+75*wave,1));
                 }
                 return;
             }
@@ -1061,7 +1062,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             for(int i=0;i<2;i++){
                 float shift=dp(i*11);
                 path.reset();path.moveTo(-dp(8),dp(4)+shift);path.lineTo(0,-dp(5)+shift);path.lineTo(dp(8),dp(4)+shift);
-                roundStroke(c,path,dp(4),i==0?MINT:0x9952ffc0);
+                roundStroke(c,path,dp(4),i==0?pathInk:pathShade(0x99,1));
             }
             c.restore();
         }
