@@ -47,6 +47,8 @@ public final class Ar3dPlanChecks {
         check(!new Ar3dPlan().turn(path.get(1),o,0,0,46,90,"46 m",advance(),1,0,false),"far turn waits");
         check(!new Ar3dPlan().turn(path.get(1),o,0,0,20,Double.NaN,"20 m",advance(),1,0,false),"unknown turn has no sign");
         p=new Ar3dPlan();p.turn(at(o,0,2),o,0,0,2,90,"2 m",advance(),1,0,false);check(near(find(p,"turn_disc").matrix[14],-4.5,.05),"near sign keeps its distance");
+        check(Ar3dPlan.rest(33_000_000L)==0&&Ar3dPlan.rest(120_000_000L)==0,"no pause while the device keeps up");
+        check(Ar3dPlan.rest(300_000_000L)==600_000_000L&&Ar3dPlan.rest(5_000_000_000L)==1_000_000_000L,"pause when the graphics chip is far behind");
         p=new Ar3dPlan();check(!p.words("20 ft",advance(),0,0,-5,0,0,1,0)&&p.items.isEmpty(),"unknown glyph leaves nothing");
         check(p.words("1.2 km",advance(),0,0,-5,0,0,1,0)&&find(p,"g,_face")!=null,"decimal comma");
         for(Ar3dPlan.Item item:p.items)check(!item.mesh.endsWith("_glass"),"digits have no dark outline");

@@ -73,6 +73,9 @@ final class Ar3dPlan {
         boolean pointer=angle!=0&&Math.abs(angle)!=90;
         add(pointer||angle==0?"turn_up":angle<0?"turn_left":"turn_right",tint,x,y,z,yaw,pointer?-Math.toRadians(angle):0,scale*(1+.03*beat));
     }
+    static final long SLOW_NANOS=250_000_000L;
+    /** Pause after a picture that took this long to finish. Zero on every device that keeps up. */
+    static long rest(long took){return took<SLOW_NANOS?0:Math.min(2*took,1_000_000_000L);}
     /** Standing digits, centred on x. Anything that has no 3D glyph makes the whole text disappear rather than misread. */
     boolean words(String text,Map<String,Float> advance,double x,double y,double z,double eyeX,double eyeZ,double scale,int tint){
         String value=text.replace('.',',');double width=0;

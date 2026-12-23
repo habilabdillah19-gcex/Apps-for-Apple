@@ -230,5 +230,7 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Flat text over the camera (instruction, compass tape, names, distances, button labels)
   has only a wide, faint shade. The edge fades at the top and bottom still follow the
   brightness of the camera picture.
+- On a graphics chip that is far behind (a picture takes over 0.25 s) the 3D layer pauses
+  between pictures, so the screen keeps answering touches.
 - The emulator smoke test never reads a stale screen dump, and keeps asking while the
   software-rendered 3D view is too busy to answer.
