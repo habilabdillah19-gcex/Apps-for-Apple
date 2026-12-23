@@ -126,7 +126,8 @@ try:
     require("gps_reenabled_after_practice",find("GPS aktif",exact=False) is not None)
     gps();click("Eksplorasi AR");time.sleep(3)
     # AVD may lack a reliable compass; opening discovery is optional on unsupported hardware.
-    if find("Temukan landmark sekitar") is not None:
+    opened=any(find("Temukan landmark sekitar") is not None for _ in range(3))
+    if opened:
         shot("20-exploration-camera")
         require("discovery_filter",find("Filter") is not None)
         click("Filter");require("discovery_categories",find("Landmark") is not None);click("Semua")
