@@ -58,7 +58,8 @@ struct CompassTape: View {
             if let destination {
                 let delta = ARGuide.wrap(destination - Double(heading))
                 // Outside the strip the dot waits at the edge on the shorter side to turn to.
-                let dot = CGRect(x: middle + max(-52, min(52, delta)) * unit - 5, y: 26, width: 10, height: 10)
+                let shown = CGFloat(max(-52, min(52, delta)))
+                let dot = CGRect(x: middle + shown * unit - 5, y: 26, width: 10, height: 10)
                 context.fill(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(Theme.ink))
                 context.fill(Path(ellipseIn: dot), with: .color(Theme.arMagenta))
             }
