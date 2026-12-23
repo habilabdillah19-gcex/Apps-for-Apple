@@ -19,12 +19,40 @@ permissions:
   contents: read
 
 jobs:
+  street:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Render the walk
+        run: |
+          pip install opencv-python-headless numpy
+          python3 Showcase/frames.py /tmp/walk
+          du -sh /tmp/walk
+
+      - name: Upload frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: showcase-walk
+          path: /tmp/walk
+          compression-level: 0
+          retention-days: 3
+
   record:
+    needs: street
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download frames
+        uses: actions/download-artifact@v4
+        with:
+          name: showcase-walk
+          path: /tmp/walk
 
       - name: Generate Xcode project
         run: brew install xcodegen && xcodegen generate
@@ -52,7 +80,7 @@ jobs:
           until grep -q "Recording started" /tmp/showcase/record.log; do sleep 0.05; done
           python3 -c "import time; print('SHOWCASE %.3f start' % time.time())" > /tmp/showcase/events.txt
           set +e
-          TEST_RUNNER_SHOWCASE=1 TEST_RUNNER_PHOTO="$GITHUB_WORKSPACE/Showcase/tugu-kujang.jpg" xcodebuild test-without-building -project GeoAR.xcodeproj -scheme GeoAR \
+          TEST_RUNNER_SHOWCASE=1 TEST_RUNNER_WALK=/tmp/walk xcodebuild test-without-building -project GeoAR.xcodeproj -scheme GeoAR \
             -destination "id=$UDID" -derivedDataPath /tmp/sim -resultBundlePath /tmp/ui.xcresult \
             -only-testing:GeoARUITests/ShowcaseTests > /tmp/showcase/test.log 2>&1
           RESULT=$?

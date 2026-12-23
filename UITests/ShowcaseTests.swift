@@ -37,9 +37,14 @@ final class ShowcaseTests: XCTestCase {
             coordinate: coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date()))
     }
 
-    private struct Walk { let start: CLLocationCoordinate2D; let route: MKRoute; let gap: Double; let bend: Double; let turns: Int }
+    private struct Walk { let start: CLLocationCoordinate2D; let route: MKRoute; let gap: Double; let bend: Double; let turns: Int; let bearing: Double
+        /// Where the last turn is, in meters along the route.
+        var corner: Double {
+            route.steps.dropLast().reduce(0) { $0 + $1.distance }
+        }
+    }
 
-    /// A short walk to the monument that is as straight as possible, because the photo cannot turn.
+    /// The walk from the place of the photo, or else one that is as straight as possible.
     private func bestWalk(to place: MKMapItem) async throws -> Walk {
         let center = place.placemark.coordinate, end = MKMapPoint(center)
         var found: [Walk] = []
@@ -62,12 +67,14 @@ final class ShowcaseTests: XCTestCase {
                     bend += abs(atan2(sin(b - a), cos(b - a))) * 180 / .pi
                 }
                 let turns = route.steps.filter { $0.instructions.contains("left") || $0.instructions.contains("right") }.count
-                let walk = Walk(start: points[0].coordinate, route: route, gap: points[points.count - 1].distance(to: end), bend: bend, turns: turns)
+                let walk = Walk(start: points[0].coordinate, route: route, gap: points[points.count - 1].distance(to: end), bend: bend, turns: turns, bearing: bearing)
                 log(String(format: "candidate %.0f %.0f m %.0f gap %.0f bend %.0f turns %d ", bearing, meters, route.distance, walk.gap, bend, turns)
                     + route.steps.map(\.instructions).joined(separator: " | "))
                 found.append(walk)
             }
         }
+        // The photo was taken on the sidewalk of Jalan Raya Pajajaran, southeast of the monument.
+        if let real = found.first(where: { $0.bearing == 150 && $0.route.distance > 90 && $0.route.distance < 200 }) { return real }
         let good = found.filter { $0.gap < 50 && $0.route.distance > 90 && $0.route.distance < 330 }
         return try XCTUnwrap((good.isEmpty ? found : good).min { $0.bend - Double(min($0.turns, 2)) * 40 < $1.bend - Double(min($1.turns, 2)) * 40 })
     }
@@ -106,10 +113,14 @@ final class ShowcaseTests: XCTestCase {
         log(String(format: "chosen %.6f %.6f gap %.0f bend %.0f", walk.start.latitude, walk.start.longitude, walk.gap, walk.bend))
         start = walk.start
         let path = points(along: walk.route, spacing: 1.2)
+        let total = walk.route.distance, corner = walk.corner
+        log(String(format: "route %.0f m, corner %.0f m", total, corner) + walk.route.steps.map { String(format: " %.0f %@", $0.distance, $0.instructions) }.joined(separator: " |"))
+        let line = Array(UnsafeBufferPointer(start: walk.route.polyline.points(), count: walk.route.polyline.pointCount))
+        for p in line { log(String(format: "vertex %.6f %.6f", p.coordinate.latitude, p.coordinate.longitude)) }
         move(to: start)
 
         app = XCUIApplication()
-        app.launchEnvironment = ["GEOAR_SIM_PHOTO": environment["PHOTO"] ?? "", "GEOAR_SIM_FACE": "Kujang"]
+        app.launchEnvironment = ["GEOAR_SIM_WALK": environment["WALK"] ?? "", "GEOAR_SIM_SLOW": "3", "GEOAR_SIM_FACE": "Kujang"]
         app.launch()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20) || app.buttons["Atur Rumah"].exists)
         // Sent again, because a slow simulator can lose a position set before the launch.
@@ -140,18 +151,39 @@ final class ShowcaseTests: XCTestCase {
         pause(2)
         log("scene jalan")
         try tap(app.buttons["Mulai jalan"])
-        var opened = false
-        for (index, point) in path.enumerated() {
-            move(to: point)
+        // The camera opens 16 m before the last turn, or as far before the arrival as the photographed street is long.
+        let end = total - 12, opening = max(6, min(corner - 16, end - 24))
+        let fine = points(along: walk.route, spacing: 0.13)
+        func index(at meters: Double) -> Int { min(fine.count - 1, max(0, Int(Double(fine.count) * meters / total))) }
+        for i in stride(from: 0, to: index(at: opening), by: 9) {
+            move(to: fine[i])
             pause(0.3)
-            if !opened, index >= 12 {
-                opened = true
-                log("scene ar")
-                try tap(app.buttons["Buka kamera AR"], timeout: 5)
-            }
-            if index == path.count / 2, app.buttons["Lanjut jalan"].exists { try tap(app.buttons["Lanjut jalan"]) }
-            if index % 10 == 0 { log("walk \(index) of \(path.count)") }
         }
+        log("scene ar")
+        try tap(app.buttons["Buka kamera AR"], timeout: 5)
+        for _ in 0..<4 {
+            move(to: fine[index(at: opening)])
+            pause(0.5)
+        }
+        // Slow steps, because the video plays them three times faster.
+        func walk(from: Double, to: Double, named name: String) {
+            log("scene \(name)")
+            for i in index(at: from)...max(index(at: from), index(at: to)) {
+                move(to: fine[i])
+                pause(0.28)
+                if i % 20 == 0 { log("walk \(name) \(i) of \(fine.count)") }
+            }
+        }
+        let middle = min(opening + 17, end)
+        walk(from: opening, to: opening + 8, named: "mulai")
+        if app.buttons["Lanjut jalan"].exists { try tap(app.buttons["Lanjut jalan"]) }
+        walk(from: opening + 8, to: middle, named: "belok")
+        let near = max(middle, end - 14)
+        for i in stride(from: index(at: middle), to: index(at: near), by: 9) {
+            move(to: fine[i])
+            pause(0.3)
+        }
+        walk(from: near, to: end + 1, named: "dekat")
         let arrived = app.buttons["Selesai"]
         for index in 0..<30 where !arrived.exists {
             var end = path[path.count - 1]
@@ -170,22 +202,27 @@ final class ShowcaseTests: XCTestCase {
         try tap(app.buttons["Peta"])
         pause(1.5)
 
-        move(to: start)
+        // The spot of the photo, about 50 m before the monument.
+        let goal = MKMapPoint(monument.placemark.coordinate)
+        let spot = fine.firstIndex { MKMapPoint($0).distance(to: goal) < 52 } ?? 0
+        move(to: fine[spot])
         pause(1)
         log("scene jelajah")
         try tap(app.buttons["Jelajah"])
         XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
-        func stand(_ count: Int) {
-            for index in 0..<count {
-                move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index % 2) * 0.000004, longitude: start.longitude))
+        var explored = spot
+        func stroll(_ count: Int) {
+            for _ in 0..<count {
+                explored = min(explored + 1, fine.count - 1)
+                move(to: fine[explored])
                 pause(0.3)
             }
         }
-        stand(24)
+        stroll(36)
         try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
         pause(1.2)
         try tap(app.buttons["Landmark"].firstMatch)
-        stand(12)
+        stroll(16)
         try tap(app.buttons["Tutup Jelajah AR"])
         pause(2)
 

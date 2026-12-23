@@ -269,7 +269,7 @@ final class ARPin {
         root.addChild(models.part("pin_ring2", look.rimMaterial))
     }
 
-    static func scale(away: Double, arrived: Bool) -> Double { arrived ? 1.35 : max(1.1, 0.85 + 0.07 * away) }
+    static func scale(away: Double, arrived: Bool) -> Double { max(arrived ? 1.35 : 1.1, 0.85 + 0.07 * away) }
     /// Height of the top of the pin above the ground.
     static func top(away: Double, arrived: Bool) -> Double { 1.45 * scale(away: away, arrived: arrived) }
 

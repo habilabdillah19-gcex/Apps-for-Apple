@@ -43,6 +43,18 @@ struct ARPlace {
         name = place.name.count > 32 ? "\(place.name.prefix(29))…" : place.name
         point = frame.point(MKMapPoint(CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
     }
+
+    #if targetEnvironment(simulator)
+    private init(id: String, name: String, point: RoutePoint) {
+        self.id = id
+        self.name = name
+        self.point = point
+    }
+
+    func moved(by offset: RoutePoint) -> ARPlace {
+        ARPlace(id: id, name: name, point: RoutePoint(x: point.x + offset.x, y: point.y + offset.y))
+    }
+    #endif
 }
 
 /// A place name at its position on the screen.
@@ -104,6 +116,8 @@ final class ARRouteController: ObservableObject {
     private var lastRibbon: Double?
     private var hasRibbon = false
     private var clock = 0.0
+    /// Time for the animations, which the simulator can slow down for a recording.
+    private var motion = 0.0
     private var lastCheck = -Double.infinity
     private var lastLabels = -Double.infinity
     private var updates: Cancellable?
@@ -216,6 +230,7 @@ final class ARRouteController: ObservableObject {
             streetReady = false
             simulatedProgress = nil
             simulatedStart = nil
+            photoAxis = nil
             #endif
         }
         self.trip = trip
@@ -235,8 +250,12 @@ final class ARRouteController: ObservableObject {
         clock += delta
         #if targetEnvironment(simulator)
         simulatedStep = delta
-        #endif
+        motion += delta / SimulatedStreet.Walk.slowdown
+        guard let trip = self.trip.map(straightened) else { return }
+        #else
+        motion = clock
         guard let trip else { return }
+        #endif
         let camera = readCamera(trip)
         if let camera {
             if driving { alignCourse(trip, camera) }
@@ -283,12 +302,19 @@ final class ARRouteController: ObservableObject {
         if !alignment.isReady { simulatedBase = p }
         let position = SIMD3<Float>(Float(p.x - simulatedBase.x), 1.5, Float(p.y - simulatedBase.y))
         simulatedAxis = SIMD2(Float(d.x), Float(d.y))
-        var forward = SIMD3<Float>(Float(d.x), trip.exploring ? -0.1 : -0.25, Float(d.y))
-        if street.photo != nil {
-            typealias Photo = SimulatedStreet.Photo
-            let yaw = Photo.yaw + 0.006 * sin(Float(clock) * 1.3), pitch = Photo.pitch + 0.004 * sin(Float(clock) * 2.1)
+        // A phone in a mount stands almost upright.
+        var forward = SIMD3<Float>(Float(d.x), trip.exploring ? -0.1 : trip.driving ? -0.05 : -0.25, Float(d.y))
+        if street.walk != nil {
+            typealias Walk = SimulatedStreet.Walk
+            // The head follows the monument, and turns to it on arrival.
+            let bearing = Walk.bearing(simulatedMeters(trip))
+            let wanted = trip.arrived ? bearing - 0.12 : max(0.125, bearing - 0.2)
+            simulatedYaw += (wanted - simulatedYaw) * min(1, simulatedStep * 2 / Walk.slowdown)
+            // A step is about 0.7 m.
+            let stride = simulatedMeters(trip) * .pi / 0.7
+            let yaw = Float(simulatedYaw + 0.002 * sin(stride)), pitch = Walk.pitch + 0.0025 * Float(cos(2 * stride))
             forward = [simulatedAxis.x * cos(yaw) - simulatedAxis.y * sin(yaw), -pitch, simulatedAxis.y * cos(yaw) + simulatedAxis.x * sin(yaw)]
-            simulatedCamera.camera.fieldOfViewInDegrees = Photo.fieldOfView
+            simulatedCamera.camera.fieldOfViewInDegrees = Walk.fieldOfView
         }
         simulatedCamera.look(at: position + forward, from: position, relativeTo: nil)
         return Camera(position: position, forward: normalize(forward), trackingNormal: true)
@@ -305,6 +331,50 @@ final class ARRouteController: ObservableObject {
 
     #if targetEnvironment(simulator)
     private var simulatedBase = RoutePoint(x: 0, y: 0)
+    private var simulatedYaw = 0.125
+    private var photoAxis: RoutePoint?
+    private var photoStart = RoutePoint(x: 0, y: 0)
+
+    /// Meters along the photographed street. It is shorter than most routes, so the middle of a long one stands still.
+    private func simulatedMeters(_ trip: ARTrip) -> Double {
+        typealias Walk = SimulatedStreet.Walk
+        if trip.exploring { return min(10, trip.position?.distance(to: photoStart) ?? 0) }
+        guard let at = simulatedProgress, let start = simulatedStart else { return Walk.opening }
+        // The app announces the arrival 12 m before the end of the route.
+        return max(min(Walk.opening + at - start, Walk.corner), Walk.arrival - max(0, trip.route.total - 12 - at))
+    }
+
+    /// The photographed street is straight, so the route is laid along it, and the destination stands at the monument.
+    private func straightened(_ trip: ARTrip) -> ARTrip {
+        typealias Walk = SimulatedStreet.Walk
+        guard street.walk != nil else { return trip }
+        if trip.exploring {
+            if photoAxis == nil, let position = trip.position {
+                photoAxis = RoutePoint(x: 0, y: -1)
+                photoStart = position
+            }
+            return trip
+        }
+        guard let progress = trip.progress, let real = trip.route.point(at: simulatedProgress ?? progress) else { return trip }
+        if photoAxis == nil {
+            // The compass then shows the real direction to the monument.
+            let bearing = ARGuide.bearing(real, trip.destination) * .pi / 180 - Walk.bearing(Walk.opening)
+            photoAxis = RoutePoint(x: sin(bearing), y: -cos(bearing))
+            photoStart = RoutePoint(x: real.x - sin(bearing) * progress, y: real.y + cos(bearing) * progress)
+        }
+        guard let axis = photoAxis else { return trip }
+        func point(_ ahead: Double, _ right: Double = 0) -> RoutePoint {
+            RoutePoint(x: photoStart.x + axis.x * ahead - axis.y * right, y: photoStart.y + axis.y * ahead + axis.x * right)
+        }
+        var result = trip
+        result.route = RouteProgress(segments: [RouteSegment(start: point(0), end: point(trip.route.total), offset: 0, step: 0)])
+        let at = simulatedProgress ?? progress, user = point(at)
+        let monument = Walk.view(simulatedMeters(trip))
+        result.position = user
+        result.destination = point(at + monument.ahead, monument.right)
+        result.places = trip.places.filter { $0.point.distance(to: trip.destination) > 18 }.map { $0.moved(by: RoutePoint(x: user.x - real.x, y: user.y - real.y)) }
+        return result
+    }
 
     private func simulatedWalk(_ trip: ARTrip) -> (RoutePoint, RoutePoint)? {
         guard let target = trip.progress else { return nil }
@@ -328,18 +398,17 @@ final class ARRouteController: ObservableObject {
         guard let target = alignment.world(streetOrigin) else { return }
         street.root.position = [Float(target.x), 0, Float(target.y)]
         street.root.orientation = simd_quatf(angle: Float(alignment.yaw), axis: [0, 1, 0])
-        let walked = max(0, (simulatedProgress ?? 0) - (simulatedStart ?? 0))
-        street.follow(camera.position, axis: simulatedAxis, zoom: Float(1 + 0.3 * min(1, walked / 150)))
+        street.follow(camera.position, axis: simulatedAxis, walked: simulatedMeters(trip))
     }
     private var streetOrigin = RoutePoint(x: 0, y: 0)
 
     /// Faces the nearest place that can have a label, or north.
     private func simulatedView(_ trip: ARTrip, from user: RoutePoint) -> RoutePoint {
-        if street.photo != nil, let name = ProcessInfo.processInfo.environment["GEOAR_SIM_FACE"],
+        if street.walk != nil, let name = ProcessInfo.processInfo.environment["GEOAR_SIM_FACE"],
            let place = trip.places.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
             let meters = max(1, place.point.distance(to: user))
             let d = RoutePoint(x: (place.point.x - user.x) / meters, y: (place.point.y - user.y) / meters)
-            let c = cos(SimulatedStreet.Photo.landmark), s = sin(SimulatedStreet.Photo.landmark)
+            let turn = SimulatedStreet.Walk.bearing(simulatedMeters(trip)), c = cos(turn), s = sin(turn)
             return RoutePoint(x: d.x * c + d.y * s, y: d.y * c - d.x * s)
         }
         let near = trip.places.map { ($0.point, $0.point.distance(to: user)) }.filter { $0.1 > 5 && $0.1 <= 150 }
@@ -578,7 +647,7 @@ final class ARRouteController: ObservableObject {
     /// Arrows that flow forward along the route, growing in near the user and shrinking out ahead.
     private func drawArrows(_ trip: ARTrip, _ progress: Double) {
         let near = Self.arrowRange.lowerBound, far = Self.arrowRange.upperBound, spacing = Self.arrowSpacing
-        let phase = trip.reduceMotion ? 0 : (clock * 0.5).truncatingRemainder(dividingBy: 1) * spacing
+        let phase = trip.reduceMotion ? 0 : (motion * 0.5).truncatingRemainder(dividingBy: 1) * spacing
         let first = ((progress + near - phase) / spacing).rounded(.up) * spacing + phase
         let end = trip.route.total - 0.8
         for (i, arrow) in arrows.enumerated() {
@@ -587,7 +656,7 @@ final class ARRouteController: ObservableObject {
                   let d = trip.route.tangent(at: at) else { arrow.root.isEnabled = false; continue }
             func ramp(_ value: Double) -> Double { max(0, min(1, value)) }
             let size = ramp((ahead - near) / 0.95) * ramp((far - ahead) / 1.3) * ramp((end - at) / 1.2)
-            let lift = trip.reduceMotion ? 0.1 : 0.1 + 0.02 * sin(2 * .pi * (clock * 0.5 - ahead / 7))
+            let lift = trip.reduceMotion ? 0.1 : 0.1 + 0.02 * sin(2 * .pi * (motion * 0.5 - ahead / 7))
             arrow.place(local(p, 0), yaw: Float(atan2(-d.x, -d.y)), size: Float(size), lift: Float(lift))
         }
     }
@@ -609,7 +678,7 @@ final class ARRouteController: ObservableObject {
         sign.root.position = local(spot, Float(1.6 + 0.12 * shown))
         sign.root.scale = SIMD3(repeating: max(0.01, scale))
         sign.root.orientation = simd_quatf(angle: Float(atan2(user.x - spot.x, user.y - spot.y)), axis: [0, 1, 0])
-        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * clock * 0.6)
+        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * motion * 0.6)
         sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(at - progress), pulse: Float(pulse))
     }
 
@@ -635,7 +704,7 @@ final class ARRouteController: ObservableObject {
         sign.root.position = camera.position + ahead * shown + [0, (tilt + 0.1) * shown, 0]
         sign.root.scale = SIMD3(repeating: (0.65 + 0.0425 * shown) * Float(ARGuide.ease((Self.drivingTurnRange - left) / 20)))
         sign.root.orientation = simd_quatf(angle: atan2(-ahead.x, -ahead.z), axis: [0, 1, 0])
-        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * clock * 0.6)
+        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * motion * 0.6)
         sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(left), pulse: Float(pulse))
     }
 
@@ -644,14 +713,6 @@ final class ARRouteController: ObservableObject {
         if trip.arrived {
             if arrivalSpot == nil {
                 arrivalSpot = Self.arrivalSpot(trip, user)
-                #if targetEnvironment(simulator)
-                // The photo cannot turn, so the pin stands in front of the landmark in it.
-                if street.photo != nil {
-                    let c = cos(SimulatedStreet.Photo.landmark), s = sin(SimulatedStreet.Photo.landmark)
-                    let x = Double(simulatedAxis.x), y = Double(simulatedAxis.y)
-                    arrivalSpot = RoutePoint(x: user.x + (x * c - y * s) * 9, y: user.y + (y * c + x * s) * 9)
-                }
-                #endif
             }
             spot = arrivalSpot ?? spot
         } else {
@@ -660,7 +721,7 @@ final class ARRouteController: ObservableObject {
         let away = user.distance(to: spot)
         pin.place(local(spot, 0), yaw: Float(atan2(user.x - spot.x, user.y - spot.y)),
                   away: away, grow: trip.arrived ? 1 : ARGuide.ease((Self.destinationRange - away) / 8), arrived: trip.arrived,
-                  bob: trip.reduceMotion ? 0 : sin(clock * .pi))
+                  bob: trip.reduceMotion ? 0 : sin(motion * .pi))
     }
 
     /// Trips end a few meters early or late, so the pin would often stand on the user. It keeps a small distance ahead.
