@@ -38,7 +38,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
     private Engine engine;private Renderer renderer;private Scene scene;private View view;private Camera camera;private SwapChain chain;
     private Surface surface;private IndirectLight sky;private Texture skyTexture;private ColorGrading grading;private int cameraEntity,sun;
     private final float[] cameraMatrix=new float[16];private final double[] projection=new double[16];
-    private boolean running,failed,closed,ready;private long lastFrame,startedAt;private int frames,bufferWidth,bufferHeight;
+    private Fence first;private boolean running,failed,closed,ready,drawn;private long lastFrame,startedAt;private int frames,bufferWidth,bufferHeight;
     // Lit path: fixed topology, four rotating buffers so the GPU never reads one that is being written.
     private final ByteBuffer[] ribbonPositions=new ByteBuffer[4],ribbonColours=new ByteBuffer[4];
     private final float[] ribbonXyz=new float[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*3];private final byte[] ribbonRgba=new byte[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*4];
@@ -84,7 +84,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
     }
     /** The flat drawing stays until the first 3D picture is really on screen: compiling shaders can take a moment. */
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture){
-        if(!running||ready||frames==0)return;ready=true;android.util.Log.i("MapAR3D","first frame "+bufferWidth+"x"+bufferHeight);
+        if(!running||ready||!drawn)return;ready=true;android.util.Log.i("MapAR3D","first frame "+bufferWidth+"x"+bufferHeight);
     }
     private void attach(){
         if(engine==null||surface==null||chain!=null)return;
@@ -180,7 +180,14 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(now-lastFrame<FRAME_NANOS)return;lastFrame=now;
         try{draw(now);}catch(RuntimeException|LinkageError e){fail(e);}
     }
+    /** The first picture with objects compiles all shaders. No more frames are queued behind it, so the screen stays responsive. */
+    private boolean compiling(){
+        if(first==null)return false;
+        if(first.wait(Fence.Mode.DONT_FLUSH,0)==Fence.FenceStatus.TIMEOUT_EXPIRED)return true;
+        engine.destroyFence(first);first=null;drawn=true;return false;
+    }
     private void draw(long now){
+        if(compiling())return;
         Ar3dPlan plan=new Ar3dPlan();for(Pool p:pools.values())p.used=0;
         if(source.frame(plan,cameraMatrix,projection,(now-startedAt)/1e9,getWidth(),getHeight())){
             camera.setModelMatrix(cameraMatrix);camera.setCustomProjection(projection,Ar3dPlan.NEAR_PLANE,Ar3dPlan.FAR_PLANE);
@@ -195,6 +202,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         for(Pool p:pools.values()){while(p.shown>p.used)scene.removeEntity(p.entities.get(--p.shown));}
         if(renderer.beginFrame(chain,now)){
             renderer.render(view);renderer.endFrame();
+            if(!drawn&&!plan.items.isEmpty()){first=engine.createFence();engine.flush();}
             if(++frames==30)settle();
         }
     }
@@ -230,6 +238,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(sky!=null)e.destroyIndirectLight(sky);if(skyTexture!=null)e.destroyTexture(skyTexture);
         if(view!=null)e.destroyView(view);if(grading!=null)e.destroyColorGrading(grading);if(scene!=null)e.destroyScene(scene);if(renderer!=null)e.destroyRenderer(renderer);
         if(cameraEntity!=0){e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity);}
+        if(first!=null){e.destroyFence(first);first=null;}
         if(chain!=null){e.destroySwapChain(chain);chain=null;}
         e.destroy();
     }

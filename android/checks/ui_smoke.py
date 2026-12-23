@@ -143,14 +143,13 @@ try:
     require("practice_camera",find("Kembali ke latihan") is not None)
     # The 3D layer must start on this device; a silent fallback to the flat drawing would hide a broken asset.
     log=""
-    for _ in range(12):
+    for _ in range(40):
         log=sh("logcat","-d","-s","MapAR3D:*",check=False).decode(errors="replace")
         if "first frame" in log or "2D fallback" in log:break
         time.sleep(2)
     (out/"ar3d.txt").write_text(log)
     require("ar_3d_started","first frame" in log and "2D fallback" not in log)
-    time.sleep(2);shot("19b-practice-3d")
-    count=mint_pixels();print("mint pixels",count,flush=True)
+    time.sleep(2);count=mint_pixels();shot("19b-practice-3d");print("mint pixels",count,flush=True)
     require("ar_3d_colour",count>=150)
     require("practice_camera_paused",find("Putar") is not None)
     require("practice_camera_label",find("SIMULASI · BUKAN NAVIGASI") is not None)
