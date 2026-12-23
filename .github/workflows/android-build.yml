@@ -1,7 +1,7 @@
 name: Map.AR Android APK
 on:
   push:
-    branches: ["feature/geoar-android-v1"]
+    branches: ["main", "feature/geoar-android-v1"]
   workflow_dispatch:
 permissions:
   contents: read
