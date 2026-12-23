@@ -16,7 +16,7 @@ enum PathColor: String, CaseIterable, Identifiable {
 
     var color: Color {
         switch self {
-        case .mint: Theme.mint
+        case .mint: Theme.arMint
         case .magenta: Color(red: 1, green: 107 / 255, blue: 157 / 255)
         case .blue: Color(red: 90 / 255, green: 184 / 255, blue: 1)
         }
@@ -70,17 +70,15 @@ struct JournalView: View {
     @AppStorage(PathColor.key) private var pathColor = PathColor.mint
     @State private var confirmingDelete = false
     @State private var editingTargets = false
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    MapButton(symbol: "chevron.left", label: "Kembali ke peta") { dismiss() }
-                    Text("Jurnal perjalanan")
-                        .font(Theme.title(26, relativeTo: .title))
-                        .accessibilityAddTraits(.isHeader)
-                }
+                Text("Jurnal perjalanan")
+                    .font(Theme.title(28, relativeTo: .title))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
                 if journal.failed {
                     Text("Jurnal tidak dapat dibuka atau disimpan.")
                         .font(Theme.body()).foregroundStyle(Theme.danger)
@@ -102,7 +100,6 @@ struct JournalView: View {
         }
         .foregroundStyle(Theme.text)
         .background(Theme.navy)
-        .preferredColorScheme(.dark)
         .onAppear { journal.reload() }
         .confirmationDialog("Hapus semua tempat dan perjalanan?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Hapus", role: .destructive) { journal.deleteAll() }
@@ -176,7 +173,6 @@ struct JournalView: View {
             ForEach(journal.places) { place in
                 Menu {
                     Button("Rute ke sini", systemImage: "arrow.triangle.turn.up.right.diamond") {
-                        dismiss()
                         open(SavedPlace(name: place.name, latitude: place.latitude, longitude: place.longitude))
                     }
                     Button("Hapus dari jurnal", systemImage: "trash", role: .destructive) { journal.delete(place) }
@@ -218,7 +214,7 @@ struct JournalView: View {
                                 .overlay {
                                     if selected {
                                         Image(systemName: "checkmark").font(.system(size: 18, weight: .bold))
-                                            .foregroundStyle(Theme.navy)
+                                            .foregroundStyle(Theme.ink)
                                     }
                                 }
                                 .padding(5)

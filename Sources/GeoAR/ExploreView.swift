@@ -88,7 +88,7 @@ struct ExploreView: View {
     let headingAccuracy: Double?
     let close: () -> Void
     let open: (SavedPlace) -> Void
-    @StateObject private var controller = ARRouteController(color: UIColor(Theme.mint))
+    @StateObject private var controller = ARRouteController(color: UIColor(Theme.arMint))
     @StateObject private var nearby = NearbyPlaces()
     @State private var frame: LocalFrame?
     @State private var frameID = UUID()

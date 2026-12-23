@@ -78,10 +78,11 @@ struct ARNavigationCard: View {
     let compact: Bool
     let showMap: () -> Void
     let keepWalking: () -> Void
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 12) {
-            if !compact, let route { miniMap(route) }
+            if !compact, height != .compact, let route { miniMap(route) }
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {

@@ -4,7 +4,7 @@ import UIKit
 /// Flat artwork for the AR scene, drawn once with a soft glow.
 @MainActor
 enum ARSprites {
-    private static let magenta = UIColor(Theme.magenta)
+    private static let magenta = UIColor(Theme.arMagenta)
 
     static func chevron(_ color: UIColor) -> TextureResource? {
         texture(CGSize(width: 256, height: 256)) { context in

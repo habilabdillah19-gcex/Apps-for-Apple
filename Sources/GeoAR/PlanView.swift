@@ -7,6 +7,7 @@ struct PlanView: View {
     let start: (SavedPlace) -> Void
     @State private var importing = false
     @State private var importFailed = false
+    @State private var toast: Toast?
 
     var body: some View {
         List {
@@ -27,7 +28,11 @@ struct PlanView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                .onDelete { plan.remove(at: $0) }
+                .onDelete { offsets in
+                    let old = plan
+                    plan.remove(at: offsets)
+                    toast = Toast(text: "Titik dihapus dari rencana") { plan = old }
+                }
             } footer: {
                 if !plan.stops.isEmpty { Text("Rute tiap titik dihitung dari posisi Anda saat bagian itu dimulai.") }
             }
@@ -48,13 +53,18 @@ struct PlanView: View {
                 Button("Impor rencana") { importing = true }
                 if !plan.stops.isEmpty, let file = exportFile {
                     ShareLink("Ekspor rencana", item: file)
-                    Button("Hapus rencana", role: .destructive) { plan.clear() }
+                    Button("Hapus rencana", role: .destructive) {
+                        let old = plan
+                        plan.clear()
+                        toast = Toast(text: "Rencana dihapus") { plan = old }
+                    }
                 }
             } footer: {
                 Text("File rencana bisa dipakai bersama Map.AR di Android.")
             }
         }
         .sheetStyle()
+        .toast($toast)
         .navigationTitle("Rencana perjalanan")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }

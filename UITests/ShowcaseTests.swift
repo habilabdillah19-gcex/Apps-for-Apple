@@ -5,7 +5,7 @@ import XCTest
 /// Drives the app for the showcase video. It only runs in the Showcase workflow.
 /// Every tap and scene is printed with its time, so the video can show a pointer there.
 final class ShowcaseTests: XCTestCase {
-    private let start = CLLocationCoordinate2D(latitude: -0.5030, longitude: 117.1210)
+    private var start = CLLocationCoordinate2D(latitude: -6.6015, longitude: 106.8052)
     private var app: XCUIApplication!
 
     override func setUp() { continueAfterFailure = false }
@@ -34,15 +34,43 @@ final class ShowcaseTests: XCTestCase {
             coordinate: coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date()))
     }
 
-    private func walk(to home: CLLocationCoordinate2D, spacing: Double) async throws -> [CLLocationCoordinate2D] {
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: home))
-        request.transportType = .walking
-        request.requestsAlternateRoutes = true
-        let routes = try await MKDirections(request: request).calculate().routes
-        let route = try XCTUnwrap(routes.min { $0.expectedTravelTime < $1.expectedTravelTime })
-        let vertices = UnsafeBufferPointer(start: route.polyline.points(), count: route.polyline.pointCount)
+    private struct Walk { let start: CLLocationCoordinate2D; let route: MKRoute; let gap: Double; let bend: Double; let turns: Int }
+
+    /// A short walk to the monument that is as straight as possible, because the photo cannot turn.
+    private func bestWalk(to place: MKMapItem) async throws -> Walk {
+        let center = place.placemark.coordinate, end = MKMapPoint(center)
+        var found: [Walk] = []
+        for bearing in stride(from: 0.0, to: 360, by: 30) {
+            for meters in [150.0, 210] {
+                let start = CLLocationCoordinate2D(
+                    latitude: center.latitude + meters * cos(bearing * .pi / 180) / 111_000,
+                    longitude: center.longitude + meters * sin(bearing * .pi / 180) / (111_000 * cos(center.latitude * .pi / 180)))
+                let request = MKDirections.Request()
+                request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
+                request.destination = place
+                request.transportType = .walking
+                guard let route = try? await MKDirections(request: request).calculate().routes.first else { continue }
+                let points = Array(UnsafeBufferPointer(start: route.polyline.points(), count: route.polyline.pointCount))
+                guard points.count > 1 else { continue }
+                var bend = 0.0
+                for i in points.indices.dropFirst().dropLast() {
+                    let a = atan2(points[i].y - points[i - 1].y, points[i].x - points[i - 1].x)
+                    let b = atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x)
+                    bend += abs(atan2(sin(b - a), cos(b - a))) * 180 / .pi
+                }
+                let turns = route.steps.filter { $0.instructions.contains("left") || $0.instructions.contains("right") }.count
+                let walk = Walk(start: points[0].coordinate, route: route, gap: points[points.count - 1].distance(to: end), bend: bend, turns: turns)
+                log(String(format: "candidate %.0f %.0f m %.0f gap %.0f bend %.0f turns %d ", bearing, meters, route.distance, walk.gap, bend, turns)
+                    + route.steps.map(\.instructions).joined(separator: " | "))
+                found.append(walk)
+            }
+        }
+        let good = found.filter { $0.gap < 50 && $0.route.distance > 90 && $0.route.distance < 330 }
+        return try XCTUnwrap((good.isEmpty ? found : good).min { $0.bend - Double(min($0.turns, 2)) * 40 < $1.bend - Double(min($1.turns, 2)) * 40 })
+    }
+
+    private func points(along route: MKRoute, spacing: Double) -> [CLLocationCoordinate2D] {
+        let vertices = Array(UnsafeBufferPointer(start: route.polyline.points(), count: route.polyline.pointCount))
         var result = [vertices[0].coordinate]
         for (a, b) in zip(vertices, vertices.dropFirst()) {
             let steps = max(1, Int((a.distance(to: b) / spacing).rounded(.up)))
@@ -54,48 +82,59 @@ final class ShowcaseTests: XCTestCase {
         return result
     }
 
+    private func choose(theme: String) {
+        tap(app.buttons["Jenis peta dan tema"])
+        pause(1.2)
+        tap(app.buttons[theme])
+        pause(3)
+    }
+
     @MainActor
     func testShowcase() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHOWCASE"] == "1", "Only for the showcase video")
-        // About 330 m along a longer walk, so that there are two street turns on the way.
-        let far = try await walk(to: CLLocationCoordinate2D(latitude: -0.4950, longitude: 117.1480), spacing: 2)
-        let home = far[min(far.count - 1, 170)]
-        let points = try await walk(to: home, spacing: 2)
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["SHOWCASE"] == "1", "Only for the showcase video")
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = "Tugu Kujang"
+        request.region = MKCoordinateRegion(center: start, latitudinalMeters: 2000, longitudinalMeters: 2000)
+        let items = try await MKLocalSearch(request: request).start().mapItems
+        for item in items { log("found \(item.name ?? "-") \(item.placemark.coordinate.latitude) \(item.placemark.coordinate.longitude)") }
+        let monument = try XCTUnwrap(items.first { $0.name?.localizedCaseInsensitiveContains("Tugu Kujang") == true } ?? items.first)
+        let walk = try await bestWalk(to: monument)
+        log(String(format: "chosen %.6f %.6f gap %.0f bend %.0f", walk.start.latitude, walk.start.longitude, walk.gap, walk.bend))
+        start = walk.start
+        let path = points(along: walk.route, spacing: 1.2)
         move(to: start)
+
         app = XCUIApplication()
-        let book = """
-        {"home":{"name":"Rumah","latitude":\(home.latitude),"longitude":\(home.longitude)},"favorites":[],"historyEnabled":false,"recent":[]}
-        """
-        app.launchArguments = ["-geoar.places.v1", "<" + Data(book.utf8).map { String(format: "%02x", $0) }.joined() + ">"]
+        app.launchArguments = ["-geoar.appearance", "Gelap"]
+        app.launchEnvironment = ["GEOAR_SIM_PHOTO": environment["PHOTO"] ?? "", "GEOAR_SIM_FACE": "Kujang"]
         app.launch()
-        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20) || app.buttons["Atur Rumah"].exists)
         pause(8)
         log("scene beranda")
         pause(3)
-
-        let field = app.textFields["Cari tempat atau alamat"]
-        tap(field)
-        for letter in "Islamic Center" { field.typeText(String(letter)) }
-        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Islamic Center'")).firstMatch
+        tap(app.textFields["Cari tempat atau alamat"])
+        for letter in "Tugu Kujang" { app.textFields["Cari tempat atau alamat"].typeText(String(letter)) }
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Tugu Kujang'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 20))
         pause(2)
         tap(result)
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
         log("scene pratinjau")
-        pause(5)
-        tap(app.buttons["Bersihkan tujuan"])
-        pause(2)
-
-        tap(app.buttons["Rumah"])
-        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
-        pause(1)
+        pause(3)
         tap(app.buttons["Jalan kaki"])
         XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
-        pause(3)
+        pause(2.5)
+        tap(app.buttons["Petunjuk rute"])
+        pause(2.5)
+        tap(app.buttons["Kelola tujuan"])
+        pause(1)
+        tap(app.buttons["Tambah ke favorit"])
+        pause(2)
         log("scene jalan")
         tap(app.buttons["Mulai jalan"])
         var opened = false
-        for (index, point) in points.enumerated() {
+        for (index, point) in path.enumerated() {
             move(to: point)
             pause(0.3)
             if !opened, index >= 12 {
@@ -103,14 +142,12 @@ final class ShowcaseTests: XCTestCase {
                 log("scene ar")
                 tap(app.buttons["Buka kamera AR"], timeout: 5)
             }
-            if index == points.count / 2 {
-                let button = app.buttons["Lanjut jalan"]
-                if button.exists { tap(button) }
-            }
+            if index == path.count / 2, app.buttons["Lanjut jalan"].exists { tap(app.buttons["Lanjut jalan"]) }
+            if index % 10 == 0 { log("walk \(index) of \(path.count)") }
         }
-        let arrived = app.staticTexts["Anda sudah tiba"]
+        let arrived = app.buttons["Selesai"]
         for index in 0..<30 where !arrived.exists {
-            var end = points[points.count - 1]
+            var end = path[path.count - 1]
             if index % 2 == 0 { end.latitude += 0.00002 }
             move(to: end)
             pause(0.5)
@@ -118,47 +155,48 @@ final class ShowcaseTests: XCTestCase {
         XCTAssertTrue(arrived.waitForExistence(timeout: 5))
         log("scene tiba")
         pause(5)
-        tap(app.buttons["Selesai"])
-        pause(1.5)
+        tap(arrived)
+        pause(2)
         tap(app.buttons["Jurnal"])
-        XCTAssertTrue(app.staticTexts["Jurnal perjalanan"].waitForExistence(timeout: 5))
         log("scene jurnal")
         pause(4)
-        app.swipeUp(velocity: .slow)
-        pause(2)
-        let color = app.buttons["Magenta"]
-        if color.exists && color.isHittable { tap(color); pause(2) }
-        log("scene akhir-jurnal")
+        tap(app.buttons["Peta"])
+        pause(1.5)
 
-        // A fresh start is simpler than leaving every sheet.
-        app.terminate()
         move(to: start)
-        app.launch()
-        XCTAssertTrue(app.buttons["Jelajah"].waitForExistence(timeout: 20))
-        pause(5)
+        pause(1)
         log("scene jelajah")
         tap(app.buttons["Jelajah"])
         XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
-        for index in 0..<40 {
-            move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index) * 0.000004, longitude: start.longitude))
-            pause(0.3)
+        func stand(_ count: Int) {
+            for index in 0..<count {
+                move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index % 2) * 0.000004, longitude: start.longitude))
+                pause(0.3)
+            }
         }
+        stand(24)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
+        pause(1.2)
+        tap(app.buttons["Landmark"].firstMatch)
+        stand(12)
         tap(app.buttons["Tutup Jelajah AR"])
         pause(2)
 
-        log("scene pilih")
-        tap(app.buttons["Pilih titik di peta"])
-        pause(1.5)
-        tap(at: CGVector(dx: 0.35, dy: 0.6), named: "peta")
-        pause(1.5)
-        tap(app.buttons["Gunakan titik ini"])
-        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+        log("scene terang")
+        choose(theme: "Terang")
+        tap(app.buttons["Favorit"])
+        pause(2.5)
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tugu Kujang'")).firstMatch)
+        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30) || app.buttons["Mulai jalan"].exists)
         pause(3)
         tap(app.buttons["Petunjuk rute"])
-        pause(2.5)
-        log("scene simulasi")
+        pause(2)
         tap(app.buttons["Coba simulasi rute ini"])
-        pause(12)
+        pause(5)
+        log("scene mendatar")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        pause(9)
         log("scene selesai")
+        XCUIDevice.shared.orientation = .portrait
     }
 }

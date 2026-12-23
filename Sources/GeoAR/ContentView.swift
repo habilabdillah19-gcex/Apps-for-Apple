@@ -18,7 +18,6 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var mode: TravelMode = .driving
     @State private var showingResults = false
-    @State private var showingSteps = false
     @FocusState private var searchFocused: Bool
 
     @AppStorage("geoar.places.v1") private var placeData = Data()
@@ -28,7 +27,10 @@ struct ContentView: View {
     @State private var showingAR = false
     @State private var chosenText: String?
     @StateObject private var journal = Journal()
-    @State private var showingJournal = false
+    @State private var tab = AppTab.map
+    @State private var toast: Toast?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var journalNote: String?
     @AppStorage(PathColor.key) private var pathColor = PathColor.mint
     @State private var walking = false
@@ -79,20 +81,71 @@ struct ContentView: View {
 
     private var screen: some View {
         background
-            .safeAreaInset(edge: .top, spacing: 0) { topPanel }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+            .toast($toast)
+            .safeAreaInset(edge: .top, spacing: 0) { if !isWide { topPanel } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !isWide { bottomPanel } }
+            .safeAreaInset(edge: .leading, spacing: 0) { if isWide { sidePanel } }
             .overlay(alignment: .trailing) {
-                if !showingResults && !showingAR { mapButtons }
+                if !showingAR && (isWide || !showingResults) { mapButtons }
             }
+            .overlay { page }
             .tint(Theme.mint)
-            .preferredColorScheme(.dark)
             .sensoryFeedback(.impact, trigger: navigation.nextInstruction)
             .sensoryFeedback(.success, trigger: navigation.phase) { _, new in new == .arrived }
     }
 
+    /// An iPhone on its side: the cards move to the left and the map or street keeps the rest.
+    private var isWide: Bool { verticalSize == .compact }
+
+    private var sidePanel: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 0) { topPanel; Spacer(minLength: 0); bottomPanel }
+            ScrollView { VStack(spacing: 0) { topPanel; bottomPanel } }
+        }
+        .frame(width: 390)
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Trips and journal cover the map, which stays loaded underneath.
+    @ViewBuilder private var page: some View {
+        if tab == .journal || tab == .trips {
+            Group {
+                if tab == .journal {
+                    JournalView(journal: journal) { place in
+                        tab = .map
+                        if navigation.isActive { reset() }
+                        open(place)
+                    }
+                } else {
+                    NavigationStack {
+                        PlanView(plan: Binding(get: { plan }, set: { plan = $0 })) { place in
+                            tab = .map
+                            openPlanned(place)
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selected: tab, select: choose) }
+            .background(Theme.navy)
+        }
+    }
+
+    private func choose(_ next: AppTab) {
+        searchFocused = false
+        if next == .explore {
+            tab = .map
+            withCamera { showingExplore = true }
+        } else { tab = next }
+    }
+
     private func events(_ content: some View) -> some View {
         content
-            .onAppear { locationManager.requestAccess() }
+            .onAppear {
+                locationManager.requestAccess()
+                appearance.apply(overCamera: showingAR)
+            }
+            .onChange(of: appearance) { _, new in new.apply(overCamera: showingAR) }
+            .onChange(of: showingAR) { _, new in appearance.apply(overCamera: new) }
             .onReceive(locationManager.$location) { location in
                 if let location {
                     if !navigation.isActive { placeSearch.setRegion(around: location.coordinate) }
@@ -149,28 +202,9 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showingPlaces) {
-                SavedPlacesView(book: Binding(get: { book }, set: { book = $0 }),
-                                plan: Binding(get: { plan }, set: { plan = $0 }), startPlan: { place in
-                    showingPlaces = false
-                    openPlanned(place)
-                }) { place in
+                SavedPlacesView(book: Binding(get: { book }, set: { book = $0 })) { place in
                     showingPlaces = false
                     open(place)
-                }
-            }
-            .fullScreenCover(isPresented: $showingJournal) {
-                JournalView(journal: journal) { place in
-                    if navigation.isActive { reset() }
-                    open(place)
-                }
-            }
-            .sheet(isPresented: $showingSteps) {
-                if let route = routeManager.route {
-                    RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan") {
-                        showingSteps = false
-                        practiceMeters = 0
-                        beginNavigation(route)
-                    }
                 }
             }
     }
@@ -278,8 +312,18 @@ struct ContentView: View {
 
     private var mapButtons: some View {
         VStack(spacing: 8) {
-            MapButton(symbol: satellite ? "map" : "square.3.layers.3d",
-                      label: satellite ? "Tampilkan peta jalan" : "Tampilkan citra satelit") { satellite.toggle() }
+            Menu {
+                Picker("Peta", selection: $satellite) {
+                    Text("Peta jalan").tag(false)
+                    Text("Citra satelit").tag(true)
+                }
+                .pickerStyle(.inline)
+                Picker("Tema", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: { MapButton.icon("square.3.layers.3d") }
+                .accessibilityLabel("Jenis peta dan tema")
             MapButton(symbol: "location", label: "Ke lokasi saya") {
                 cameraPosition = .userLocation(fallback: .automatic)
                 followedFix = nil
@@ -333,7 +377,7 @@ struct ContentView: View {
         if navigation.phase == .arrived {
             ArrivalCard(destination: name, gap: gapToDestination, distance: travelled + navigation.total,
                         duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode,
-                        journalNote: journalNote, openJournal: { showingJournal = true },
+                        journalNote: journalNote, openJournal: { tab = .journal },
                         next: practiceMeters == nil && journalNote != nil ? plan.next : nil, openNext: openPlanned,
                         isPractice: practiceMeters != nil, done: reset)
         } else if showingAR {
@@ -356,11 +400,13 @@ struct ContentView: View {
         } else if showingResults {
             EmptyView()
         } else if routeManager.isCalculating {
-            HStack(spacing: 12) {
-                ProgressView().tint(Theme.mint)
-                Text("Menghitung rute…").font(Theme.body())
-                Spacer()
-                Button("Batal") { reset() }.buttonStyle(SecondaryButtonStyle())
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Text("Menghitung rute…").font(Theme.title(20, relativeTo: .title3))
+                    Spacer()
+                    Button("Batal") { reset() }.buttonStyle(SecondaryButtonStyle())
+                }
+                Skeleton(rows: 2)
             }
             .foregroundStyle(Theme.text)
             .padding(16).glassCard().padding(12)
@@ -370,8 +416,12 @@ struct ContentView: View {
                              book: Binding(get: { book }, set: { book = $0 }),
                              plan: Binding(get: { plan }, set: { plan = $0 }),
                              select: { routeManager.select($0); fitRoute() },
-                             refresh: recalculate, showSteps: { showingSteps = true },
-                             start: { if let route = routeManager.route { beginNavigation(route) } })
+                             refresh: recalculate, practice: {
+                                 guard let route = routeManager.route else { return }
+                                 practiceMeters = 0
+                                 beginNavigation(route)
+                             },
+                             start: { if let route = routeManager.route { beginNavigation(route) } }, toast: $toast)
         } else if routeManager.destination != nil {
             // Changing the mode here can find a route where the other mode had none.
             HStack(spacing: 12) {
@@ -380,10 +430,11 @@ struct ContentView: View {
             }
             .padding(16).glassCard().padding(12)
         } else {
-            HomePanel(book: book, unfinished: unfinished?.place, resume: resumeTrip, discard: { activeData = Data() },
-                      open: open, showPlaces: { showingPlaces = true },
-                      explore: { withCamera { showingExplore = true } },
-                      showJournal: { showingJournal = true })
+            VStack(spacing: 0) {
+                HomePanel(book: book, unfinished: unfinished?.place, resume: resumeTrip, discard: { activeData = Data() },
+                          open: open, showPlaces: { showingPlaces = true })
+                AppTabBar(selected: .map, select: choose)
+            }
         }
     }
 
@@ -425,6 +476,9 @@ struct ContentView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let message = placeSearch.errorMessage {
                     Text(message).font(Theme.body(14, relativeTo: .footnote)).padding(.vertical, 14)
+                }
+                if placeSearch.results.isEmpty && placeSearch.errorMessage == nil {
+                    Skeleton().padding(.vertical, 12)
                 }
                 ForEach(placeSearch.results, id: \.self) { completion in
                     Button { choose(completion) } label: {

@@ -4,6 +4,7 @@ import UIKit
 
 /// The simulator has no camera, so an invented street at dusk stands in for the picture.
 /// Never part of the app on a device. The buildings are not real places.
+/// With GEOAR_SIM_PHOTO set to an image file, that photo of a real street is shown instead.
 @MainActor
 final class SimulatedStreet {
     let root = Entity()
@@ -11,7 +12,28 @@ final class SimulatedStreet {
     private let sky = ModelEntity()
     private var random = SeededRandom()
 
+    /// How the photo was taken: focal length and vanishing point of the path, in pixels.
+    struct Photo {
+        static let focal: Float = 716, centerX: Float = 235, centerY: Float = 458, distance: Float = 160
+        /// The camera looks slightly right of and below the vanishing point, so the photo fills the screen.
+        static let yaw: Float = 0.125, pitch: Float = 0.149, fieldOfView: Float = 72
+        /// Bearing of the landmark in the photo, right of the path.
+        static let landmark = 0.265
+        let size: SIMD2<Float>
+        let entity: ModelEntity
+    }
+    let photo: Photo?
+
     init() {
+        photo = ProcessInfo.processInfo.environment["GEOAR_SIM_PHOTO"].flatMap { UIImage(contentsOfFile: $0)?.cgImage }.map { image in
+            let size = SIMD2(Float(image.width), Float(image.height)) / Photo.focal * Photo.distance
+            return Photo(size: SIMD2(Float(image.width), Float(image.height)),
+                         entity: ModelEntity(mesh: .generatePlane(width: size.x, height: size.y), materials: [Self.material(image)]))
+        }
+        if let photo {
+            root.addChild(photo.entity)
+            return
+        }
         root.addChild(city)
         root.addChild(sky)
         if let image = Self.gradient([(0, 0x141A3C), (0.36, 0x2C2F63), (0.47, 0x9A5A86), (0.5, 0xF0A07A), (0.52, 0x23263F), (1, 0x1B1E30)]) {
@@ -20,10 +42,24 @@ final class SimulatedStreet {
         }
     }
 
-    func follow(_ position: SIMD3<Float>) { sky.setPosition(position, relativeTo: nil) }
+    /// `axis` is the direction of the path, and `zoom` stands in for walking into the photo.
+    func follow(_ position: SIMD3<Float>, axis: SIMD2<Float>, zoom: Float) {
+        guard let photo else {
+            sky.setPosition(position, relativeTo: nil)
+            return
+        }
+        let scale = Photo.distance / Photo.focal * zoom
+        let right = (photo.size.x / 2 - Photo.centerX) * scale, up = (Photo.centerY - photo.size.y / 2) * scale
+        let place = SIMD3(position.x + axis.x * Photo.distance - axis.y * right, position.y + up,
+                          position.z + axis.y * Photo.distance + axis.x * right)
+        photo.entity.setPosition(place, relativeTo: nil)
+        photo.entity.setOrientation(simd_quatf(angle: atan2(-axis.x, -axis.y), axis: [0, 1, 0]), relativeTo: nil)
+        photo.entity.setScale([zoom, zoom, 1], relativeTo: nil)
+    }
 
     /// Coordinates are relative to `origin`. Without a route the user stands on a crossing.
     func build(_ route: RouteProgress, origin: RoutePoint) {
+        guard photo == nil else { return }
         city.children.removeAll()
         random = SeededRandom()
         let ground = ModelEntity(mesh: .generatePlane(width: 900, depth: 900), materials: [Self.color(0x262A42)])

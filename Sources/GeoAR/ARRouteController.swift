@@ -125,6 +125,8 @@ final class ARRouteController: ObservableObject {
     /// Follows the matched progress smoothly, because fixes arrive in steps.
     private var simulatedProgress: Double?
     private var simulatedStep = 0.0
+    private var simulatedAxis = SIMD2<Float>(0, -1)
+    private var simulatedStart: Double?
     #endif
 
     func start() {
@@ -163,6 +165,7 @@ final class ARRouteController: ObservableObject {
             #if targetEnvironment(simulator)
             streetReady = false
             simulatedProgress = nil
+            simulatedStart = nil
             #endif
         }
         self.trip = trip
@@ -215,7 +218,14 @@ final class ARRouteController: ObservableObject {
         // Relative to a fixed world point, like a real session.
         if !alignment.isReady { simulatedBase = p }
         let position = SIMD3<Float>(Float(p.x - simulatedBase.x), 1.5, Float(p.y - simulatedBase.y))
-        let forward = SIMD3<Float>(Float(d.x), trip.exploring ? -0.1 : -0.25, Float(d.y))
+        simulatedAxis = SIMD2(Float(d.x), Float(d.y))
+        var forward = SIMD3<Float>(Float(d.x), trip.exploring ? -0.1 : -0.25, Float(d.y))
+        if street.photo != nil {
+            typealias Photo = SimulatedStreet.Photo
+            let yaw = Photo.yaw + 0.006 * sin(Float(clock) * 1.3), pitch = Photo.pitch + 0.004 * sin(Float(clock) * 2.1)
+            forward = [simulatedAxis.x * cos(yaw) - simulatedAxis.y * sin(yaw), -pitch, simulatedAxis.y * cos(yaw) + simulatedAxis.x * sin(yaw)]
+            simulatedCamera.camera.fieldOfViewInDegrees = Photo.fieldOfView
+        }
         simulatedCamera.look(at: position + forward, from: position, relativeTo: nil)
         return Camera(position: position, forward: normalize(forward), trackingNormal: true)
         #else
@@ -236,6 +246,7 @@ final class ARRouteController: ObservableObject {
         guard let target = trip.progress else { return nil }
         let at = simulatedProgress.map { $0 + (target - $0) * min(1, simulatedStep * 2.5) } ?? target
         simulatedProgress = at
+        if simulatedStart == nil { simulatedStart = at }
         guard let p = trip.route.point(at: at), let a = trip.route.point(at: at - 2), let b = trip.route.point(at: at + 4),
               a.distance(to: b) > 0.1 else { return nil }
         let length = a.distance(to: b)
@@ -253,12 +264,20 @@ final class ARRouteController: ObservableObject {
         guard let target = alignment.world(streetOrigin) else { return }
         street.root.position = [Float(target.x), 0, Float(target.y)]
         street.root.orientation = simd_quatf(angle: Float(alignment.yaw), axis: [0, 1, 0])
-        street.follow(camera.position)
+        let walked = max(0, (simulatedProgress ?? 0) - (simulatedStart ?? 0))
+        street.follow(camera.position, axis: simulatedAxis, zoom: Float(1 + 0.3 * min(1, walked / 150)))
     }
     private var streetOrigin = RoutePoint(x: 0, y: 0)
 
     /// Faces the nearest place that can have a label, or north.
     private func simulatedView(_ trip: ARTrip, from user: RoutePoint) -> RoutePoint {
+        if street.photo != nil, let name = ProcessInfo.processInfo.environment["GEOAR_SIM_FACE"],
+           let place = trip.places.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
+            let meters = max(1, place.point.distance(to: user))
+            let d = RoutePoint(x: (place.point.x - user.x) / meters, y: (place.point.y - user.y) / meters)
+            let c = cos(SimulatedStreet.Photo.landmark), s = sin(SimulatedStreet.Photo.landmark)
+            return RoutePoint(x: d.x * c + d.y * s, y: d.y * c - d.x * s)
+        }
         let near = trip.places.map { ($0.point, $0.point.distance(to: user)) }.filter { $0.1 > 5 && $0.1 <= 150 }
         guard let (point, meters) = near.min(by: { $0.1 < $1.1 }) else { return RoutePoint(x: 0, y: -1) }
         return RoutePoint(x: (point.x - user.x) / meters, y: (point.y - user.y) / meters)
@@ -328,7 +347,11 @@ final class ARRouteController: ObservableObject {
     private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
         guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return [] }
         let limit = trip.exploring ? 6 : 2
-        let bounds = view.bounds.insetBy(dx: 60, dy: 0)
+        var bounds = view.bounds.insetBy(dx: 60, dy: 0)
+        // On a wide screen the route cards cover the left side.
+        if !trip.exploring, bounds.width > bounds.height {
+            bounds = CGRect(x: 480, y: 0, width: max(0, view.bounds.width - 540), height: bounds.height)
+        }
         let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
         var result: [ARLabel] = []
         var nearby: [(place: ARPlace, meters: Double)] = []
