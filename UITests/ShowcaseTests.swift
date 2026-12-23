@@ -137,6 +137,10 @@ final class ShowcaseTests: XCTestCase {
         log("scene beranda")
         pause(3)
         try tap(app.textFields["Cari tempat atau alamat"])
+        // A slow simulator shows the keyboard late, or loses the first tap.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 15) { app.textFields["Cari tempat atau alamat"].tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        pause(1)
         for letter in "Tugu Kujang" { app.textFields["Cari tempat atau alamat"].typeText(String(letter)) }
         let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Tugu Kujang'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 20))
