@@ -82,7 +82,10 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(surface!=null){surface.release();surface=null;}
         return true;
     }
-    @Override public void onSurfaceTextureUpdated(SurfaceTexture texture){}
+    /** The flat drawing stays until the first 3D picture is really on screen: compiling shaders can take a moment. */
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture texture){
+        if(!running||ready||frames==0)return;ready=true;android.util.Log.i("MapAR3D","first frame "+bufferWidth+"x"+bufferHeight);
+    }
     private void attach(){
         if(engine==null||surface==null||chain!=null)return;
         chain=engine.createSwapChain(surface,SwapChainFlags.CONFIG_TRANSPARENT);view.setViewport(new Viewport(0,0,bufferWidth,bufferHeight));
@@ -191,7 +194,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         }
         for(Pool p:pools.values()){while(p.shown>p.used)scene.removeEntity(p.entities.get(--p.shown));}
         if(renderer.beginFrame(chain,now)){
-            renderer.render(view);renderer.endFrame();if(!ready){ready=true;android.util.Log.i("MapAR3D","first frame "+bufferWidth+"x"+bufferHeight);}
+            renderer.render(view);renderer.endFrame();
             if(++frames==30)settle();
         }
     }

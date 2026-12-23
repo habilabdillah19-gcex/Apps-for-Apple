@@ -123,7 +123,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front none
+          emulator-options: -no-window -gpu swangle_indirect -memory 4096 -cores 4 -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front none
           script: python3 android/checks/ui_smoke.py smoke-input/Map.AR-v2.0.0.apk smoke-output
       - uses: actions/upload-artifact@v4
         if: always()

@@ -10,11 +10,11 @@ const tangent=n=>{ // normal -> quaternion in Filament's SHORT4 tangent frame en
  else{const s=Math.sqrt(1+m[2][2]-m[0][0]-m[1][1])*2;q=[(m[2][0]+m[0][2])/s,(m[2][1]+m[1][2])/s,s/4,(m[0][1]-m[1][0])/s]}
  l=Math.hypot(...q)*(q[3]<0?-1:1);q=q.map(x=>x/l);const e=1/32767;if(q[3]<e){const f=Math.sqrt(1-e*e);q=[q[0]*f,q[1]*f,q[2]*f,e]}
  return q.map(x=>Math.max(-32767,Math.min(32767,Math.round(x*32767))))};
-const half=v=>{if(v<=0)return 0;const f=new Float32Array([v]),x=new Uint32Array(f.buffer)[0],e=((x>>23)&255)-112;return e<=0?0:e>=31?0x7bff:(e<<10)|((x&0x7fffff)>>13)};
+const half=v=>{if(v<=0)return 0;const f=new Float32Array([v]),x=new Uint32Array(f.buffer)[0],e=((x>>23)&255)-112;if(Number.isNaN(v))throw Error('sky has no value');return e<=0?0:e>=31?0x7bff:(e<<10)|((x&0x7fffff)>>13)};
 function sky(){ // small studio light: bright sky, mint and pink side lamps
  const ss=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
  const env=([x,y,z],r)=>{const b=.04+r*.9,L=y>0?[.75+.55*y,.86+.6*y,1+.62*y]:[.34+.12*(1+y),.35+.12*(1+y),.37+.12*(1+y)];
-  const lamp=(c,w,col,g)=>{const q=Math.acos(Math.min(1,x*c[0]+y*c[1]+z*c[2])),k=(1-ss(w-b*.6,w+b,q))*g/(1+3*r);for(let i=0;i<3;i++)L[i]+=col[i]*k};
+  const lamp=(c,w,col,g)=>{const q=Math.acos(Math.max(-1,Math.min(1,x*c[0]+y*c[1]+z*c[2]))),k=(1-ss(w-b*.6,w+b,q))*g/(1+3*r);for(let i=0;i<3;i++)L[i]+=col[i]*k};
   lamp([.35,.86,-.37],.26,[1,1,.97],7);lamp([-.80,.45,.40],.30,[.35,1,.95],2.6);lamp([.86,.3,.42],.26,[1,.42,.8],2.2);
   const k=(1-ss(.02,.12+b,Math.abs(y-.05)))*.12;return L.map(v=>Math.max(.02,v-k))};
  const face=(f,u,v)=>{const q=[[1,-v,-u],[-1,-v,u],[u,1,v],[u,-1,-v],[u,-v,1],[-u,-v,-1]][f],l=Math.hypot(...q);return q.map(a=>a/l)};
