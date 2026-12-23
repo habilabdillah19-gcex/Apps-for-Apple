@@ -422,7 +422,10 @@ final class ARRouteController: ObservableObject {
         let scale = Float(max(1, min(3, away / 12)))
         ring.position = local(trip.destination, 0.03)
         pillar.position = local(trip.destination, 0)
-        pin.position = local(trip.destination, 1.2 + bob)
+        // Slightly in front of the pillar, so the two flat images never intersect.
+        let toward = away > 1 ? 0.3 / away : 0
+        pin.position = local(RoutePoint(x: trip.destination.x + (user.x - trip.destination.x) * toward,
+                                        y: trip.destination.y + (user.y - trip.destination.y) * toward), 1.2 + bob)
         pin.scale = [scale, scale, scale]
         face(pillar, user)
         face(pin, user)

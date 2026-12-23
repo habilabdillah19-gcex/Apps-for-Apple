@@ -70,6 +70,8 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(Theme.body(15, bold: true, relativeTo: .subheadline))
             .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 18)
             .frame(minHeight: 48)
             .background(Theme.text.opacity(configuration.isPressed ? 0.3 : 0.18), in: Capsule())
