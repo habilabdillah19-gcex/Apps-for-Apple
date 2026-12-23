@@ -111,6 +111,9 @@ struct ArrivalCard: View {
     let distance: Double
     let duration: TimeInterval
     let mode: TravelMode
+    /// Nil when the trip is not in the journal.
+    let journalNote: String?
+    let openJournal: () -> Void
     let done: () -> Void
 
     var body: some View {
@@ -126,6 +129,25 @@ struct ArrivalCard: View {
             HStack(alignment: .top, spacing: 12) {
                 figure(TravelFormat.distance(distance), mode == .walking ? "jalan kaki" : "naik mobil")
                 figure(TravelFormat.duration(duration), "waktu tempuh")
+            }
+            if let journalNote {
+                Button(action: openJournal) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Theme.mint)
+                            .frame(width: 48, height: 48)
+                            .background(Theme.mint.opacity(0.16), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tersimpan di jurnal").font(Theme.body(15, bold: true))
+                            Text(journalNote).font(Theme.body(13, relativeTo: .footnote))
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             Button("Selesai", action: done).buttonStyle(PrimaryButtonStyle())
         }

@@ -4,8 +4,13 @@ import SwiftUI
 
 /// Camera view with the route drawn on the ground.
 struct ARRouteView: View {
-    @StateObject private var controller = ARRouteController()
+    @StateObject private var controller: ARRouteController
     let trip: ARTrip
+
+    init(trip: ARTrip, color: PathColor) {
+        _controller = StateObject(wrappedValue: ARRouteController(color: UIColor(color.color)))
+        self.trip = trip
+    }
 
     var body: some View {
         ZStack {

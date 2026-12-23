@@ -98,8 +98,13 @@ final class GeoARUITests: XCTestCase {
             XCTAssertTrue(arrived.waitForExistence(timeout: 5))
             sleep(1)
             snap("8-tiba")
+            XCTAssertTrue(app.staticTexts["Tersimpan di jurnal"].exists || app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tersimpan di jurnal'")).firstMatch.exists)
             app.buttons["Selesai"].tap()
             XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+            app.buttons["Jurnal"].tap()
+            XCTAssertTrue(app.staticTexts["Jurnal perjalanan"].waitForExistence(timeout: 5))
+            sleep(1)
+            snap("9-jurnal")
         }
     }
 
@@ -115,7 +120,7 @@ final class GeoARUITests: XCTestCase {
             usleep(900_000)
         }
         XCTAssertTrue(app.buttons["Akhiri navigasi"].exists)
-        snap("9-keluar-rute")
+        snap("10-keluar-rute")
     }
 
     /// The same request the app makes, resampled to about 25 m between fixes.

@@ -25,6 +25,10 @@ struct ContentView: View {
     @State private var showingPlaces = false
     @State private var satellite = false
     @State private var showingAR = false
+    @StateObject private var journal = Journal()
+    @State private var showingJournal = false
+    @State private var journalNote: String?
+    @AppStorage(PathColor.key) private var pathColor = PathColor.mint
     @State private var walking = false
     @State private var lastStep = Date.distantPast
     /// "Lanjut jalan" keeps the AR card small until the user walks and stops again.
@@ -85,6 +89,12 @@ struct ContentView: View {
                     open(place)
                 }
             }
+            .fullScreenCover(isPresented: $showingJournal) {
+                JournalView(journal: journal) { place in
+                    if navigation.isActive { reset() }
+                    open(place)
+                }
+            }
             .sheet(isPresented: $showingSteps) {
                 if let route = routeManager.route {
                     RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan")
@@ -94,7 +104,7 @@ struct ContentView: View {
 
     @ViewBuilder private var background: some View {
         if showingAR, let destination = routeManager.destination {
-            ARRouteView(trip: trip(to: destination))
+            ARRouteView(trip: trip(to: destination), color: pathColor)
         } else {
             map
         }
@@ -209,7 +219,8 @@ struct ContentView: View {
         let name = routeManager.destination?.name ?? "Tujuan"
         if navigation.phase == .arrived {
             ArrivalCard(destination: name, distance: travelled + navigation.total,
-                        duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode, done: reset)
+                        duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode,
+                        journalNote: journalNote, openJournal: { showingJournal = true }, done: reset)
         } else if showingAR {
             ARNavigationCard(navigation: navigation, destination: name, route: routeManager.route,
                              compact: walking || compactUntilWalking,
@@ -244,7 +255,8 @@ struct ContentView: View {
             }
             .padding(16).glassCard().padding(12)
         } else {
-            HomePanel(book: book, open: open, showPlaces: { showingPlaces = true })
+            HomePanel(book: book, open: open, showPlaces: { showingPlaces = true },
+                      showJournal: { showingJournal = true })
         }
     }
 
@@ -360,10 +372,19 @@ struct ContentView: View {
     private func updateNavigation(_ location: CLLocation?) {
         guard navigation.isActive else { return }
         navigation.update(location)
-        if navigation.phase == .arrived && tripEnd == nil { tripEnd = Date() }
+        if navigation.phase == .arrived && tripEnd == nil { finishTrip() }
         if navigation.phase == .offRoute && !routeManager.isCalculating &&
             Date().timeIntervalSince(lastReroute) >= 45 {
             reroute()
+        }
+    }
+
+    private func finishTrip() {
+        let end = Date()
+        tripEnd = end
+        journalNote = routeManager.destination.flatMap {
+            journal.record(SavedPlace($0), mode: mode, meters: travelled + navigation.total,
+                           seconds: end.timeIntervalSince(tripStart))
         }
     }
 

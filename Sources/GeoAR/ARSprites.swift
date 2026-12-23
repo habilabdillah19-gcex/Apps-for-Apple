@@ -4,21 +4,20 @@ import UIKit
 /// Flat artwork for the AR scene, drawn once with a soft glow.
 @MainActor
 enum ARSprites {
-    private static let mint = UIColor(Theme.mint)
     private static let magenta = UIColor(Theme.magenta)
 
-    static func chevron() -> TextureResource? {
+    static func chevron(_ color: UIColor) -> TextureResource? {
         texture(CGSize(width: 256, height: 256)) { context in
             let path = UIBezierPath()
             path.move(to: CGPoint(x: 52, y: 176))
             path.addLine(to: CGPoint(x: 128, y: 84))
             path.addLine(to: CGPoint(x: 204, y: 176))
-            glowStroke(path, 38, context)
+            glowStroke(path, 38, color, context)
         }
     }
 
     /// Bent arrow for a turn, or a straight one when `turn` is nil. Positive turns right.
-    static func sign(turn: Double?) -> TextureResource? {
+    static func sign(turn: Double?, _ color: UIColor) -> TextureResource? {
         texture(CGSize(width: 512, height: 512)) { context in
             let path = UIBezierPath()
             if let turn {
@@ -40,7 +39,7 @@ enum ARSprites {
                 path.addLine(to: CGPoint(x: 256, y: 90))
                 path.addLine(to: CGPoint(x: 366, y: 200))
             }
-            glowStroke(path, 62, context)
+            glowStroke(path, 62, color, context)
         }
     }
 
@@ -81,14 +80,14 @@ enum ARSprites {
     }
 
     /// Path ribbon: bright edges, fading into the distance.
-    static func ribbon() -> TextureResource? {
+    static func ribbon(_ color: UIColor) -> TextureResource? {
         texture(CGSize(width: 128, height: 512)) { context in
             for x in 0..<128 {
                 let fromEdge = min(Double(x), 127 - Double(x))
                 let line = max(0, 1 - abs(fromEdge - 12) / 4)
                 let glow = max(0, 1 - abs(fromEdge - 12) / 12) * 0.35
                 let fill = fromEdge > 12 ? 0.22 : 0
-                gradient(context, mint, from: min(1, line + glow + fill), CGRect(x: x, y: 0, width: 1, height: 512))
+                gradient(context, color, from: min(1, line + glow + fill), CGRect(x: x, y: 0, width: 1, height: 512))
             }
         }
     }
@@ -103,12 +102,12 @@ enum ARSprites {
         context.restoreGState()
     }
 
-    private static func glowStroke(_ path: UIBezierPath, _ width: CGFloat, _ context: CGContext) {
+    private static func glowStroke(_ path: UIBezierPath, _ width: CGFloat, _ color: UIColor, _ context: CGContext) {
         path.lineWidth = width
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
-        context.setShadow(offset: .zero, blur: 30, color: mint.cgColor)
-        mint.setStroke()
+        context.setShadow(offset: .zero, blur: 30, color: color.cgColor)
+        color.setStroke()
         path.stroke()
     }
 

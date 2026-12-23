@@ -69,7 +69,7 @@ final class ARRouteController: ObservableObject {
     private static let chevronRange = 1.5...14.0
     private static let destinationRange = 60.0
 
-    init() {
+    init(color: UIColor) {
         #if targetEnvironment(simulator)
         view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
         view.environment.background = .color(UIColor(red: 0.42, green: 0.44, blue: 0.47, alpha: 1))
@@ -85,7 +85,7 @@ final class ARRouteController: ObservableObject {
         view.accessibilityLabel = "Kamera AR dengan jalur rute"
         view.scene.addAnchor(anchor)
         anchor.addChild(content)
-        buildScene()
+        buildScene(color)
     }
 
     #if targetEnvironment(simulator)
@@ -253,19 +253,19 @@ final class ARRouteController: ObservableObject {
 
     // MARK: Objects
 
-    private func buildScene() {
+    private func buildScene(_ color: UIColor) {
         content.isEnabled = false
-        chevronTexture = ARSprites.chevron()
-        signTextures["left"] = ARSprites.sign(turn: -90)
-        signTextures["right"] = ARSprites.sign(turn: 90)
-        signTextures["straight"] = ARSprites.sign(turn: nil)
+        chevronTexture = ARSprites.chevron(color)
+        signTextures["left"] = ARSprites.sign(turn: -90, color)
+        signTextures["right"] = ARSprites.sign(turn: 90, color)
+        signTextures["straight"] = ARSprites.sign(turn: nil, color)
         let group = ModelSortGroup(depthPass: nil)
         func add(_ entity: ModelEntity, _ mesh: MeshResource?, _ texture: TextureResource?, order: Int32) {
             if let mesh { entity.model = ModelComponent(mesh: mesh, materials: [material(texture, 1)]) }
             entity.components.set(ModelSortGroupComponent(group: group, order: order))
             content.addChild(entity)
         }
-        add(ribbon, ARMeshes.flat(width: 0.01, depth: 0.01), ARSprites.ribbon(), order: 0)
+        add(ribbon, ARMeshes.flat(width: 0.01, depth: 0.01), ARSprites.ribbon(color), order: 0)
         add(ring, ARMeshes.flat(width: 1.6, depth: 1.6), ARSprites.ring(), order: 1)
         for _ in 0..<6 {
             let chevron = ModelEntity()

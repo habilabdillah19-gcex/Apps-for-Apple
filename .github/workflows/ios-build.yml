@@ -28,6 +28,11 @@ jobs:
           swiftc Sources/GeoAR/RouteProgress.swift Sources/GeoAR/ARGuide.swift Tests/ARGuideChecks.swift -o /tmp/geoar-ar-checks
           /tmp/geoar-ar-checks
 
+      - name: Test journal database
+        run: |
+          swiftc Sources/GeoAR/JournalStore.swift Tests/JournalChecks.swift -lsqlite3 -o /tmp/geoar-journal-checks
+          /tmp/geoar-journal-checks
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

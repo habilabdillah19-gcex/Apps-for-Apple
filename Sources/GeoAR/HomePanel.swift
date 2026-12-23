@@ -5,12 +5,14 @@ struct HomePanel: View {
     let book: PlaceBook
     let open: (SavedPlace) -> Void
     let showPlaces: () -> Void
+    let showJournal: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             shortcut("Rumah", "house", isSet: book.home != nil) { go(book.home) }
             shortcut("Kantor", "briefcase", isSet: book.work != nil) { go(book.work) }
             shortcut("Favorit", "star", isSet: true, action: showPlaces)
+            shortcut("Jurnal", "book", isSet: true, action: showJournal)
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
