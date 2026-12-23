@@ -166,7 +166,7 @@ final class ShowcaseTests: XCTestCase {
             pause(0.5)
         }
         // Slow steps, because the video plays them three times faster.
-        func walk(from: Double, to: Double, named name: String) {
+        func advance(from: Double, to: Double, named name: String) {
             log("scene \(name)")
             for i in index(at: from)...max(index(at: from), index(at: to)) {
                 move(to: fine[i])
@@ -175,15 +175,15 @@ final class ShowcaseTests: XCTestCase {
             }
         }
         let middle = min(opening + 17, end)
-        walk(from: opening, to: opening + 8, named: "mulai")
+        advance(from: opening, to: opening + 8, named: "mulai")
         if app.buttons["Lanjut jalan"].exists { try tap(app.buttons["Lanjut jalan"]) }
-        walk(from: opening + 8, to: middle, named: "belok")
+        advance(from: opening + 8, to: middle, named: "belok")
         let near = max(middle, end - 14)
         for i in stride(from: index(at: middle), to: index(at: near), by: 9) {
             move(to: fine[i])
             pause(0.3)
         }
-        walk(from: near, to: end + 1, named: "dekat")
+        advance(from: near, to: end + 1, named: "dekat")
         let arrived = app.buttons["Selesai"]
         for index in 0..<30 where !arrived.exists {
             var end = path[path.count - 1]
