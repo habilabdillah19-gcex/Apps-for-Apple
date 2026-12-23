@@ -17,6 +17,8 @@ extension SavedPlace {
 
 struct SavedPlacesView: View {
     @Binding var book: PlaceBook
+    @Binding var plan: TripPlan
+    let startPlan: (SavedPlace) -> Void
     let select: (SavedPlace) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -33,8 +35,16 @@ struct SavedPlacesView: View {
                             .swipeActions { Button("Hapus", role: .destructive) { book.work = nil } }
                     }
                     if book.home == nil || book.work == nil {
-                        Text("Cari tujuan, lalu ketuk ikon penanda di ringkasan rute untuk mengatur Rumah atau Kantor.")
+                        Text("Cari tujuan, lalu ketuk ikon bintang di ringkasan rute untuk mengatur Rumah atau Kantor.")
                             .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        PlanView(plan: $plan, start: startPlan)
+                    } label: {
+                        Label(plan.stops.isEmpty ? "Rencana perjalanan"
+                              : "Rencana perjalanan · \(plan.completed) dari \(plan.stops.count) selesai", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                 }
                 Section("Favorit") {
@@ -53,9 +63,11 @@ struct SavedPlacesView: View {
                     Text("Hingga 10 tujuan terakhir disimpan di perangkat saat navigasi dimulai. Menonaktifkan riwayat akan menghapus daftar ini.")
                 }
             }
+            .sheetStyle()
             .navigationTitle("Tujuan saya")
             .toolbar { Button("Tutup") { dismiss() } }
         }
+        .tint(Theme.mint)
     }
 
     private func row(_ place: SavedPlace, _ title: String, _ symbol: String) -> some View {

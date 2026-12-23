@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push makes the running check of a pull request pointless.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: macos-15
@@ -22,6 +27,81 @@ jobs:
         run: |
           swiftc Sources/GeoAR/PlaceBook.swift Tests/PlaceBookChecks.swift -o /tmp/geoar-place-checks
           /tmp/geoar-place-checks
+
+      - name: Test AR guide geometry
+        run: |
+          swiftc Sources/GeoAR/RouteProgress.swift Sources/GeoAR/ARGuide.swift Tests/ARGuideChecks.swift -o /tmp/geoar-ar-checks
+          /tmp/geoar-ar-checks
+
+      - name: Test instruction text
+        run: |
+          swiftc Sources/GeoAR/InstructionText.swift Tests/InstructionTextChecks.swift -o /tmp/geoar-text-checks
+          /tmp/geoar-text-checks
+
+      - name: Test trip plan
+        run: |
+          swiftc Sources/GeoAR/PlaceBook.swift Sources/GeoAR/TripPlan.swift Tests/TripPlanChecks.swift -o /tmp/geoar-plan-checks
+          /tmp/geoar-plan-checks
+
+      - name: Test journal database
+        run: |
+          swiftc Sources/GeoAR/JournalStore.swift Tests/JournalChecks.swift -lsqlite3 -o /tmp/geoar-journal-checks
+          /tmp/geoar-journal-checks
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned IPA for iPhone
+        run: |
+          xcodebuild \
+            -project GeoAR.xcodeproj \
+            -scheme GeoAR \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath /tmp/device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP=/tmp/device/Build/Products/Release-iphoneos/GeoAR.app
+          test "$(lipo -archs "$APP/GeoAR")" = arm64
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          test -f "$APP/Assets.car"
+          plutil -p "$APP/Info.plist"
+          test "$(plutil -extract UIBackgroundModes json -o - "$APP/Info.plist")" = '["audio","location"]'
+          plutil -extract UILaunchScreen xml1 -o - "$APP/Info.plist"
+          plutil -extract CFBundleIcons xml1 -o - "$APP/Info.plist"
+          mkdir -p /tmp/ipa/Payload
+          cp -R "$APP" /tmp/ipa/Payload/
+          VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
+          BUILD=$(plutil -extract CFBundleVersion raw "$APP/Info.plist")
+          cd /tmp/ipa
+          zip -qry "GeoAR-v$VERSION-$BUILD-unsigned.ipa" Payload
+          shasum -a 256 ./*.ipa | tee GeoAR.sha256
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoAR-iOS-unsigned
+          path: |
+            /tmp/ipa/*.ipa
+            /tmp/ipa/GeoAR.sha256
+          if-no-files-found: error
+
+  ui-test:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone 16
+            artifact: iPhone16
+          - device: iPhone SE (3rd generation)
+            artifact: iPhoneSE
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -40,51 +120,27 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Launch in simulator
+      # Real MapKit network calls: search, route, navigate and arrive in Samarinda.
+      - name: UI test in simulator
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")][-1])')
+          NAME="${{ matrix.device }}"
+          UDID=$(xcrun simctl list devices available | grep -F "    $NAME (" | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" /tmp/sim/Build/Products/Debug-iphonesimulator/GeoAR.app
           xcrun simctl privacy "$UDID" grant location com.habilabdillah.GeoAR
           xcrun simctl location "$UDID" set -0.5030,117.1210
-          PID=$(xcrun simctl launch "$UDID" com.habilabdillah.GeoAR | awk '{print $2}')
-          sleep 25
-          xcrun simctl io "$UDID" screenshot /tmp/GeoAR-simulator.png
-          # Simulator apps are host processes, so a crash means the PID is gone.
-          kill -0 "$PID"
+          xcodebuild test -project GeoAR.xcodeproj -scheme GeoAR -destination "id=$UDID" \
+            -derivedDataPath /tmp/sim -resultBundlePath /tmp/ui.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
 
-      - name: Build unsigned IPA for iPhone
-        run: |
-          xcodebuild \
-            -project GeoAR.xcodeproj \
-            -scheme GeoAR \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath /tmp/device \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-          APP=/tmp/device/Build/Products/Release-iphoneos/GeoAR.app
-          test "$(lipo -archs "$APP/GeoAR")" = arm64
-          test -f "$APP/PrivacyInfo.xcprivacy"
-          test -f "$APP/Assets.car"
-          plutil -p "$APP/Info.plist"
-          plutil -extract UILaunchScreen xml1 -o - "$APP/Info.plist"
-          plutil -extract CFBundleIcons xml1 -o - "$APP/Info.plist"
-          mkdir -p /tmp/ipa/Payload
-          cp -R "$APP" /tmp/ipa/Payload/
-          VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
-          BUILD=$(plutil -extract CFBundleVersion raw "$APP/Info.plist")
-          cd /tmp/ipa
-          zip -qry "GeoAR-v$VERSION-$BUILD-unsigned.ipa" Payload
-          shasum -a 256 ./*.ipa | tee GeoAR.sha256
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path /tmp/ui.xcresult --output-path /tmp/screens
 
-      - name: Upload IPA
+      - name: Upload screenshots
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: GeoAR-iOS-unsigned
-          path: |
-            /tmp/ipa/*.ipa
-            /tmp/ipa/GeoAR.sha256
-            /tmp/GeoAR-simulator.png
-          if-no-files-found: error
+          name: GeoAR-screenshots-${{ matrix.artifact }}
+          path: /tmp/screens

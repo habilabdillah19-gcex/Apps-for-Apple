@@ -18,35 +18,40 @@ final class NavigationSession: ObservableObject {
             else if phase == .guiding { speak(instruction) }
         }
     }
-    private var geometry = RouteProgress(segments: [])
-    private var origin = MKMapPoint(x: 0, y: 0)
-    private var scale = 1.0
+    private(set) var geometry = RouteProgress(segments: [])
+    /// Changes with every new route, because each one has its own local origin.
+    private(set) var routeID = UUID()
+    private(set) var frame = LocalFrame(MKMapPoint(x: 0, y: 0))
     private var labels: [Int: String] = [:]
-    private var stepStarts: [Int: Double] = [:]
-    private var progress: Double?
+    private var stepEnds: [Int: Double] = [:]
+    private var lastStep: Int?
+    private(set) var progress: Double?
     private var lastTimestamp: Date?
     private var lastMatchTimestamp: Date?
     private var misses = 0
     private var arrivalSamples = 0
     private var spokenStep: Int?
     private var spokenUpcoming: Int?
-    private let speech = AVSpeechSynthesizer()
+    private let speech = SpeechOutput()
 
     var isActive: Bool { phase != .idle }
+    /// Length of the current route and the distance matched along it so far, in meters.
+    var total: Double { geometry.total }
+    var covered: Double { progress ?? 0 }
 
     @discardableResult
     func start(route: MKRoute) -> Bool {
         stop()
         guard route.polyline.pointCount > 0 else { return false }
         let first = route.polyline.points()[0]
-        origin = first
-        scale = MKMetersPerMapPointAtLatitude(first.coordinate.latitude)
+        frame = LocalFrame(first)
+        routeID = UUID()
         var segments: [RouteSegment] = []
         var offset = 0.0
         for (index, step) in route.steps.enumerated() {
             let points = step.polyline.points()
             guard step.polyline.pointCount >= 2 else { continue }
-            let label = step.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = InstructionText.indonesian(step.instructions)
             labels[index] = label.isEmpty ? "Ikuti rute" : label
             let stepOffset = offset
             for i in 0..<(step.polyline.pointCount - 1) {
@@ -57,9 +62,12 @@ final class NavigationSession: ObservableObject {
                 segments.append(segment)
                 offset += segment.length
             }
-            if offset > stepOffset { stepStarts[index] = stepOffset }
+            if offset > stepOffset {
+                stepEnds[index] = offset
+                lastStep = index
+            }
         }
-        guard !segments.isEmpty, offset.isFinite, scale.isFinite, scale > 0 else { return false }
+        guard !segments.isEmpty, offset.isFinite, frame.scale.isFinite, frame.scale > 0 else { return false }
         geometry = RouteProgress(segments: segments)
         remaining = geometry.total
         instruction = "Menunggu GPS akurat"
@@ -122,24 +130,32 @@ final class NavigationSession: ObservableObject {
         phase = .guiding
         instruction = labels[step] ?? "Ikuti rute"
         remaining = max(0, geometry.total - along)
-        if let next = stepStarts.keys.sorted().first(where: { $0 > step }),
-           let start = stepStarts[next] {
-            nextInstruction = labels[next]
-            distanceToNext = max(0, start - along)
-            if spokenStep != step {
-                spokenStep = step
-                speak(instruction)
-            } else if let distanceToNext, distanceToNext <= 100, spokenUpcoming != next,
-                      let nextInstruction, nextInstruction != "Ikuti rute" {
-                spokenUpcoming = next
-                speak("Dalam sekitar \(Int(distanceToNext.rounded())) meter: \(nextInstruction)")
-            }
+        // MapKit describes the maneuver at the END of each step, so the current step
+        // holds the next turn. The last one only says that the destination is there.
+        if step != lastStep, let end = stepEnds[step] {
+            let distance = max(0, end - along)
+            nextInstruction = labels[step]
+            distanceToNext = distance
+            if distance <= 100 {
+                if spokenUpcoming != step { announce(instruction, in: distance) }
+                spokenUpcoming = step
+            } else if spokenStep != step { announce(instruction, in: distance) }
         } else {
             nextInstruction = nil
             distanceToNext = nil
-            if spokenStep != step { spokenStep = step; speak(instruction) }
+            instruction = "Menuju tujuan"
+            if spokenStep != step { speak(instruction) }
         }
+        spokenStep = step
     }
+
+    private func announce(_ text: String, in distance: Double) {
+        guard text != "Ikuti rute" else { return }
+        speak(distance < 15 ? text : "Dalam \(TravelFormat.spoken(distance)), \(text)")
+    }
+
+    /// A coordinate in the same local plane as `geometry`.
+    func local(_ coordinate: CLLocationCoordinate2D) -> RoutePoint { metric(MKMapPoint(coordinate)) }
 
     func beginRerouting() { pause(.rerouting, "Menghitung ulang rute…") }
 
@@ -158,7 +174,8 @@ final class NavigationSession: ObservableObject {
         remaining = nil
         geometry = RouteProgress(segments: [])
         labels = [:]
-        stepStarts = [:]
+        stepEnds = [:]
+        lastStep = nil
         progress = nil
         lastTimestamp = nil
         lastMatchTimestamp = nil
@@ -168,9 +185,7 @@ final class NavigationSession: ObservableObject {
         spokenUpcoming = nil
     }
 
-    private func metric(_ point: MKMapPoint) -> RoutePoint {
-        RoutePoint(x: (point.x - origin.x) * scale, y: (point.y - origin.y) * scale)
-    }
+    private func metric(_ point: MKMapPoint) -> RoutePoint { frame.point(point) }
 
     private func pause(_ phase: Phase, _ message: String) {
         if self.phase != phase { silence() }
@@ -181,11 +196,43 @@ final class NavigationSession: ObservableObject {
         remaining = nil
     }
 
-    private func silence() { speech.stopSpeaking(at: .immediate) }
+    private func silence() { speech.stop() }
     private func speak(_ text: String) {
         guard voiceEnabled, !text.isEmpty else { return }
         silence()
-        speech.speak(AVSpeechUtterance(string: text))
+        speech.speak(text)
+    }
+}
+
+/// Speaks over music, also with the screen locked, and lets the music return afterward.
+private final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
+    private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func speak(_ text: String) {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? session.setActive(true)
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: "id-ID")
+        synthesizer.speak(utterance)
+    }
+
+    func stop() {
+        guard synthesizer.isSpeaking else { return }
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { release() }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { release() }
+
+    private func release() {
+        guard !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
