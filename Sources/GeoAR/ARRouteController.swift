@@ -67,6 +67,8 @@ final class ARRouteController: ObservableObject {
     /// Degrees from straight ahead to the route, for the approximate mode.
     @Published private(set) var approximateAngle: Double?
     @Published private(set) var labels: [ARLabel] = []
+    /// The turn sign with its distance is inside the picture.
+    @Published private(set) var showsSign = false
     /// Degrees clockwise from north that the camera faces. Kept while it points up or down.
     @Published private(set) var heading: Int?
 
@@ -254,6 +256,8 @@ final class ARRouteController: ObservableObject {
             lastLabels = clock
             let new = camera.map { placeLabels(trip, $0) } ?? []
             if labels != new { labels = new }
+            let seen = camera.map(seesSign) ?? false
+            if showsSign != seen { showsSign = seen }
             if let facing = camera.flatMap({ bearing($0) }), heading != facing { heading = facing }
         }
         let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
@@ -484,6 +488,13 @@ final class ARRouteController: ObservableObject {
         return result
     }
 
+    private func seesSign(_ camera: Camera) -> Bool {
+        guard driving || content.isEnabled, sign.root.isEnabled else { return false }
+        let place = sign.root.position(relativeTo: nil)
+        guard dot(place - camera.position, camera.forward) > 1, let spot = view.project(place) else { return false }
+        return view.bounds.insetBy(dx: 40, dy: 40).contains(spot)
+    }
+
     /// Keeps the whole name on the screen.
     private func labelX(_ x: CGFloat) -> CGFloat { min(max(x, 112), max(112, view.bounds.width - 112)).rounded() }
 
@@ -602,7 +613,8 @@ final class ARRouteController: ObservableObject {
         sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(at - progress), pulse: Float(pulse))
     }
 
-    /// Stands in the direction of the turn at the height of the horizon, because the road surface is not tracked.
+    /// Stands in the direction of the turn, a little above the middle of the picture however the mount is tilted,
+    /// because the road surface is not tracked and the instruction needs the space above.
     private func drawDrivingSign(_ trip: ARTrip, _ camera: Camera?) {
         sign.root.isEnabled = false
         guard mode == .driving, trip.guiding, let camera, let matched = trip.progress, let at = trip.nextTurn else { return }
@@ -619,7 +631,8 @@ final class ARRouteController: ObservableObject {
         let shown = Float(ARGuide.signDistance(left, range: Self.drivingTurnRange))
         let ahead = SIMD3<Float>(Float(direction.x), 0, Float(direction.y))
         sign.root.isEnabled = true
-        sign.root.position = camera.position + ahead * shown + [0, 0.1 + 0.12 * shown, 0]
+        let tilt = camera.forward.y / max(0.25, hypot(camera.forward.x, camera.forward.z))
+        sign.root.position = camera.position + ahead * shown + [0, (tilt + 0.1) * shown, 0]
         sign.root.scale = SIMD3(repeating: (0.65 + 0.0425 * shown) * Float(ARGuide.ease((Self.drivingTurnRange - left) / 20)))
         sign.root.orientation = simd_quatf(angle: atan2(-ahead.x, -ahead.z), axis: [0, 1, 0])
         let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * clock * 0.6)

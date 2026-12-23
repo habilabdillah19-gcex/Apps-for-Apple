@@ -252,12 +252,12 @@ struct ARHud: View {
         Text(text).font(Theme.body(14, bold: true, relativeTo: .footnote)).foregroundStyle(Theme.yellow)
     }
 
-    /// Left out while the same number stands in the street, at the turn or above the pin.
+    /// Left out while the same number is visible in the street, at the turn or above the pin.
     private var distanceText: String? {
         guard navigation.phase == .guiding, let distance = navigation.distanceToNext ?? navigation.remaining else { return nil }
-        let limit = navigation.distanceToNext == nil ? (driving ? 0 : ARRouteController.destinationRange - 4)
-            : (driving ? ARRouteController.drivingTurnRange : ARRouteController.turnRange) - 4
-        return certain && distance < limit ? nil : TravelFormat.distance(distance)
+        let isSeen = navigation.distanceToNext == nil
+            ? controller.labels.contains { $0.isDestination && !$0.isFar } : controller.showsSign
+        return certain && isSeen ? nil : TravelFormat.distance(distance)
     }
 
     private var bottom: some View {
