@@ -23,7 +23,8 @@ targets:
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Lokasi digunakan untuk menampilkan posisi pengguna dan menghitung rute navigasi jalan umum."
         INFOPLIST_KEY_NSCameraUsageDescription: "Kamera menampilkan jalur rute di atas jalan di depan Anda. Gambar tidak disimpan atau dikirim."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UIBackgroundModes: "audio location"
+        # Keys that Xcode cannot generate; the rest is merged in from the settings here.
+        INFOPLIST_FILE: Support/Info.plist
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDefault
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
