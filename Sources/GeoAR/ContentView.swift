@@ -241,8 +241,7 @@ struct ContentView: View {
             messages: messages, distance: travelled + navigation.total,
             duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), gap: gapToDestination, inJournal: journalNote != nil,
             showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true }, end: endNavigation,
-            // The next planned stop is offered on the map.
-            done: { if journalNote != nil && plan.next != nil { showingAR = false } else { reset() } })
+            done: reset, next: journalNote == nil ? nil : plan.next.map { stop in { openPlanned(stop) } })
     }
 
     private func trip(to destination: MKMapItem) -> ARTrip {

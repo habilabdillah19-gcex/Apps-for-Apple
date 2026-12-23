@@ -37,7 +37,7 @@ struct CompassTape: View {
             let middle = size.width / 2, unit = min(middle, 330) / 54
             for bearing in stride(from: 0, to: 360, by: 5) {
                 let delta = ARGuide.wrap(Double(bearing - heading))
-                guard abs(delta) <= 52, abs(delta) >= 9 else { continue }
+                guard abs(delta) <= 52, abs(delta) >= (bearing % 45 == 0 ? 13 : 9) else { continue }
                 var tick = context
                 tick.opacity = max(0.25, 1 - pow(abs(delta) / 52, 2) * 0.75)
                 let x = middle + delta * unit
@@ -185,6 +185,8 @@ struct ARHudContent {
     var keepWalking: () -> Void
     var end: () -> Void
     var done: () -> Void
+    /// Goes on to the next stop of the trip plan.
+    var next: (() -> Void)?
 }
 
 struct ARHud: View {
@@ -337,7 +339,10 @@ struct ARHud: View {
             }
             HStack(alignment: .bottom, spacing: 28) {
                 Button(action: content.showMap) { AROrb(symbol: "map", title: "Peta") }.accessibilityLabel("Kembali ke peta")
-                Button(action: content.done) { AROrb(symbol: "checkmark", title: "Selesai", main: true) }.accessibilityLabel("Selesai")
+                Button(action: content.done) { AROrb(symbol: "checkmark", title: "Selesai", main: content.next == nil) }.accessibilityLabel("Selesai")
+                if let next = content.next {
+                    Button(action: next) { AROrb(symbol: "arrow.right", title: "Berikutnya", main: true) }.accessibilityLabel("Lanjut ke titik berikutnya")
+                }
             }
             .buttonStyle(.plain)
             caution("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.")

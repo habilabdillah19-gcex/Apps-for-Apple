@@ -98,6 +98,7 @@ final class ARRouteController: ObservableObject {
     private let feet: ARFeet
     private let beacon = ARBeacon()
     private var beaconPlace: SIMD3<Float>?
+    private var arrivalSpot: RoutePoint?
 
     private static let ribbonLength = 25.0
     /// Arrows start in front of the feet and stay within a distance that is easy to follow.
@@ -386,7 +387,7 @@ final class ARRouteController: ObservableObject {
            dot(beaconPlace - camera.position, camera.forward) > 1, view.bounds.insetBy(dx: 60, dy: 0).contains(CGPoint(x: spot.x, y: view.bounds.midY)) {
             let y = min(max(spot.y - 40, view.bounds.height * 0.3), view.bounds.height * (mode == .full ? 0.5 : 0.3))
             result.append(ARLabel(id: ARLabel.destination, name: trip.destinationName,
-                                  meters: position.distance(to: trip.destination).rounded(), x: spot.x.rounded(), y: y.rounded(), isFar: true))
+                                  meters: position.distance(to: trip.destination).rounded(), x: labelX(spot.x), y: y.rounded(), isFar: true))
         }
         guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return result }
         let limit = trip.exploring ? 6 : 3
@@ -412,16 +413,23 @@ final class ARRouteController: ObservableObject {
             let position = SIMD3<Float>(Float(world.x), item.height, Float(world.y))
             guard dot(position - camera.position, camera.forward) > 1, let spot = view.project(position),
                   spot.x >= bounds.minX, spot.x <= bounds.maxX, spot.y > -0.2 * view.bounds.height, spot.y <= band.upperBound else { continue }
+            // The name of the destination stands above its pin.
+            let isPin = item.id == ARLabel.destination
+            let lowest = isPin ? view.bounds.height * 0.19 : band.lowerBound
+            let x = labelX(spot.x), wanted = spot.y - (isPin ? 26 : 0)
             // With the phone tilted down the horizon leaves the band, so names line up below the instruction.
-            let clamped = spot.y < band.lowerBound
-            var y = max(spot.y, band.lowerBound)
-            func overlaps(_ label: ARLabel) -> Bool { abs(label.x - spot.x) < 170 && abs(label.y - y) < 52 }
+            let clamped = wanted < lowest
+            var y = max(wanted, lowest)
+            func overlaps(_ label: ARLabel) -> Bool { abs(label.x - x) < 170 && abs(label.y - y) < 52 }
             while result.contains(where: overlaps) { y += clamped ? 54 : -54 }
-            guard band.contains(y) else { continue }
-            result.append(ARLabel(id: item.id, name: item.name, meters: item.meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
+            guard y >= lowest, y <= band.upperBound else { continue }
+            result.append(ARLabel(id: item.id, name: item.name, meters: item.meters.rounded(), x: x, y: y.rounded()))
         }
         return result
     }
+
+    /// Keeps the whole name on the screen.
+    private func labelX(_ x: CGFloat) -> CGFloat { min(max(x, 112), max(112, view.bounds.width - 112)).rounded() }
 
     /// Glides to the corrected position instead of jumping with every fix.
     private func place() {
@@ -534,10 +542,25 @@ final class ARRouteController: ObservableObject {
     }
 
     private func drawPin(_ trip: ARTrip, _ user: RoutePoint) {
-        let away = user.distance(to: trip.destination)
-        pin.place(local(trip.destination, 0), yaw: Float(atan2(user.x - trip.destination.x, user.y - trip.destination.y)),
+        var spot = trip.destination
+        if trip.arrived {
+            if arrivalSpot == nil { arrivalSpot = Self.arrivalSpot(trip, user) }
+            spot = arrivalSpot ?? spot
+        } else {
+            arrivalSpot = nil
+        }
+        let away = user.distance(to: spot)
+        pin.place(local(spot, 0), yaw: Float(atan2(user.x - spot.x, user.y - spot.y)),
                   away: away, grow: trip.arrived ? 1 : ARGuide.ease((Self.destinationRange - away) / 8), arrived: trip.arrived,
                   bob: trip.reduceMotion ? 0 : sin(clock * .pi))
+    }
+
+    /// Trips end a few meters early or late, so the pin would often stand on the user. It keeps a small distance ahead.
+    private static func arrivalSpot(_ trip: ARTrip, _ user: RoutePoint) -> RoutePoint {
+        let away = user.distance(to: trip.destination), gap = 4.0
+        guard away < gap, let last = trip.route.segments.last(where: { $0.length > 0 }) else { return trip.destination }
+        return RoutePoint(x: user.x + (last.end.x - last.start.x) / last.length * gap,
+                          y: user.y + (last.end.y - last.start.y) / last.length * gap)
     }
 
     /// Points toward a destination that is out of sight. It needs the compass but not an exact position,

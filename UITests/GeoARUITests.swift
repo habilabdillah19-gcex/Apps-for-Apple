@@ -190,7 +190,7 @@ final class GeoARUITests: XCTestCase {
 
     /// The camera also guides toward a destination that is kilometers away.
     func testFarDestination() async throws {
-        let home = CLLocationCoordinate2D(latitude: -0.4560, longitude: 117.1560)
+        let home = CLLocationCoordinate2D(latitude: -0.4740, longitude: 117.1660)
         let points = try await walkingRoute(to: home)
         let app = await MainActor.run { launch(home: home) }
         await MainActor.run {

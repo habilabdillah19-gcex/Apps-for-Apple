@@ -282,6 +282,8 @@ final class ARPin {
         head.position.y = Float(0.42 + 0.05 * bob)
         eye.position = [0.2 * sin(yaw), 0.68, 0.2 * cos(yaw)]
         beams.orientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+        // Up close the beam would cover the whole screen.
+        beams.components.set(OpacityComponent(opacity: Float(ARGuide.ease((away - 3) / 5))))
         beams.scale = [1, (arrived ? 14 : 30) / size, 1]
         arrival.isEnabled = arrived
     }
