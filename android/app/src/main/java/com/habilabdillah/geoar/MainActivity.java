@@ -236,6 +236,12 @@ public class MainActivity extends Activity implements LocationListener {
         b.setBackground(new InsetDrawable(ripple(primary?CyberHud.MINT:PALE,26,0),0,dp(3),0,dp(3)));
         b.setPadding(dp(10),dp(6),dp(10),dp(6));b.setOnClickListener(v->action.run());pressFeedback(b);return b;
     }
+    /** One option out of a few. The chosen one is outlined, so it does not compete with the main action. */
+    private Button choice(String s,boolean chosen,Runnable action){
+        Button b=button(s,false,action);if(!chosen)return b;
+        b.setTextColor(TEAL);b.setBackground(new InsetDrawable(ripple(dark?CyberHud.SOFT:0x1F0B7A5C,26,TEAL),0,dp(3),0,dp(3)));b.setPadding(dp(10),dp(6),dp(10),dp(6));b.setSelected(true);return b;
+    }
+    private String title(Network.Place p){return p.name.startsWith("Titik ")?p.name:ArExperience.shortName(p.name);}
     private ImageButton iconButton(int icon,String label,Runnable action){
         ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setContentDescription(label);if(Build.VERSION.SDK_INT>=26)b.setTooltipText(label);
         b.setColorFilter(INK);b.setScaleType(ImageView.ScaleType.CENTER);
@@ -356,7 +362,9 @@ public class MainActivity extends Activity implements LocationListener {
         });
         sheetHeader.setOnClickListener(v->handlePanel());
         bodyScroll=new BoundedScroll();sheetBody=column();bodyScroll.addView(sheetBody,new ScrollView.LayoutParams(-1,-2));
-        sheet.addView(bodyScroll,new LinearLayout.LayoutParams(-1,-2));
+        // The scroll bar sits in the card's own margin, not over the content.
+        bodyScroll.setPadding(0,0,dp(10),0);bodyScroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);bodyScroll.setScrollBarSize(dp(3));
+        LinearLayout.LayoutParams scrollParams=new LinearLayout.LayoutParams(-1,-2);scrollParams.setMarginEnd(-dp(10));sheet.addView(bodyScroll,scrollParams);
         footer=column();sheet.addView(footer);
         root.addView(sheet,new FrameLayout.LayoutParams(-1,-2));
         View.OnLayoutChangeListener settle=(v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)v.post(this::placeFloating);};
@@ -452,7 +460,7 @@ public class MainActivity extends Activity implements LocationListener {
         UiState.Stage s=stage();
         heading.setContentDescription(null);
         searchOverlay.setVisibility(navigating||panel==Panel.PICK?View.GONE:View.VISIBLE);
-        pickMapButton.setVisibility(!navigating&&request==Request.NONE&&(panel==Panel.MAIN||panel==Panel.RESULTS)?View.VISIBLE:View.GONE);
+        pickMapButton.setVisibility(!navigating&&arrivalDistance==null&&request==Request.NONE&&(panel==Panel.MAIN||panel==Panel.RESULTS)?View.VISIBLE:View.GONE);
         clearButton.setVisibility(destination!=null?View.VISIBLE:View.GONE);
         guideOverlay.setVisibility(navigating?View.VISIBLE:View.GONE);
         navInstruction.setText(guideText(guidance));
@@ -510,12 +518,12 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_explore,"Jelajah","Eksplorasi AR",this::requestDiscovery),1,false);
         append(sheetBody,shortcuts,0);
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",true,this::resumeSavedNavigation),4);
-        append(sheetBody,linkRow(R.drawable.ic_geoar_routes,"Rute & perjalanan","Rute tersimpan, impor, perjalanan jauh",()->open(Panel.ROUTES)),4);
+        append(sheetBody,linkRow(R.drawable.ic_geoar_routes,"Rute & perjalanan","Tersimpan, impor, perjalanan jauh",()->open(Panel.ROUTES)),4);
     }
     /** Shown once after a finished walk or drive. Distance and time come from the matched route, not from a server. */
     private void arrivalPanel(){
         append(sheetBody,text("Anda sudah tiba",13,MUTED,false),6);
-        TextView name=text(destination.name,24,INK,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,name,2);
+        TextView name=text(title(destination),24,INK,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,name,2);
         LinearLayout metrics=row();weighted(metrics,metric(arrivalDistance,walking?"jalan kaki":"mobil"),1,true);
         if(!arrivalTime.isEmpty())weighted(metrics,metric(arrivalTime,"waktu tempuh"),1,false);
         append(sheetBody,metrics,6);
@@ -567,21 +575,21 @@ public class MainActivity extends Activity implements LocationListener {
         append(sheetBody,r,8);append(footer,button("Batal",false,this::cancelRequest),8);
     }
     private void destinationPanel(boolean preview){
-        heading.setText(destination.name);if(preview)headingValue.setText(km(route));
+        heading.setText(title(destination));if(preview)headingValue.setText(km(route));
         heading.setContentDescription(destination.name);
         if(!collapsed){
             if(preview){
                 if(alternatives.size()>1){
                     LinearLayout choices=row();
                     for(int i=0;i<alternatives.size();i++){final int selected=i;
-                        weighted(choices,button("Rute "+(i+1)+" · "+eta(alternatives.get(i)),i==routeIndex,()->selectAlternative(selected)),1,i==0);
+                        weighted(choices,choice("Rute "+(i+1)+" · "+eta(alternatives.get(i)),i==routeIndex,()->selectAlternative(selected)),1,i==0);
                     }
                     append(sheetBody,choices,8);
                 }
                 append(sheetBody,text(eta(route)+(walking?" jalan kaki":" naik mobil"),14,MUTED,false),0);
             }
             LinearLayout modes=row();
-            Button car=button("Mobil",!walking,()->selectMode(false));Button foot=button("Jalan kaki",walking,()->selectMode(true));
+            Button car=choice("Mobil",!walking,()->selectMode(false));Button foot=choice("Jalan kaki",walking,()->selectMode(true));
             car.setSelected(!walking);foot.setSelected(walking);car.setContentDescription("Mobil"+(!walking?", dipilih":""));foot.setContentDescription("Jalan kaki"+(walking?", dipilih":""));
             weighted(modes,car,1,true);weighted(modes,foot,1,false);append(sheetBody,modes,8);
             LinearLayout secondary=row();
@@ -606,7 +614,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void navigationPanel(){
         if(journeyLeg>=0)append(sheetBody,text("Segmen "+(journeyLeg+1)+"/"+journey.stops.size()+" · "+journey.prepared()+" tersimpan",12,MUTED,true),4);
         navRemaining=text(remainingLabel.isEmpty()?"Memeriksa posisi…":remainingLabel,20,INK,true);append(sheetBody,navRemaining,6);
-        TextView dest=text(destination.name,13,MUTED,false);dest.setMaxLines(1);dest.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,dest,2);
+        TextView dest=text(title(destination),13,MUTED,false);dest.setMaxLines(1);dest.setEllipsize(TextUtils.TruncateAt.END);append(sheetBody,dest,2);
         navBar=(ProgressBar)bar(routePercent());navBar.setContentDescription("Progres perjalanan");
         LinearLayout.LayoutParams barParams=new LinearLayout.LayoutParams(-1,dp(6));barParams.topMargin=dp(10);barParams.bottomMargin=dp(6);sheetBody.addView(navBar,barParams);
         LinearLayout secondary=row();
@@ -640,7 +648,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private Button placeRow(String label,Runnable action){
         Button b=button(label,false,action);b.setTypeface(Fonts.body(this));b.setTextSize(14);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(16),dp(10),dp(16),dp(10));b.setBackground(new InsetDrawable(ripple(CARD,18,0),0,dp(2),0,dp(2)));return b;
+        b.setBackground(new InsetDrawable(ripple(CARD,18,0),0,dp(2),0,dp(2)));b.setPadding(dp(16),dp(10),dp(16),dp(10));return b;
     }
     private void savedPanel(){
         heading.setText("Tujuan tersimpan");
@@ -692,9 +700,9 @@ public class MainActivity extends Activity implements LocationListener {
         append(sheetBody,text("Tema",14,INK,true),0);
         LinearLayout themes=row();
         String theme=prefs.getString("theme","system");
-        weighted(themes,button("Sistem",theme.equals("system"),()->changeTheme("system")),1,true);
-        weighted(themes,button("Terang",theme.equals("light"),()->changeTheme("light")),1,false);
-        weighted(themes,button("Gelap",theme.equals("dark"),()->changeTheme("dark")),1,false);
+        weighted(themes,choice("Sistem",theme.equals("system"),()->changeTheme("system")),1,true);
+        weighted(themes,choice("Terang",theme.equals("light"),()->changeTheme("light")),1,false);
+        weighted(themes,choice("Gelap",theme.equals("dark"),()->changeTheme("dark")),1,false);
         append(sheetBody,themes,8);
         append(sheetBody,placeRow("Kompatibilitas perangkat",()->new AlertDialog.Builder(this).setTitle("Kompatibilitas perangkat").setMessage(DeviceCapabilities.report(this)).setPositiveButton("Tutup",null).show()),8);
         append(sheetBody,placeRow("AR Sandbox",()->PracticeActivity.launch(this,route,null,null,walking)),8);
@@ -1247,7 +1255,7 @@ public class MainActivity extends Activity implements LocationListener {
             if(ready==total){ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(1000);bar.setProgress((int)(1000*journey.coveredKm()/Math.max(.001,journey.totalKm())));append(sheetBody,bar,8);}
         }
         LinearLayout modes=row();
-        Button car=button("Mobil",!journey.walking,()->journeyMode(false)),foot=button("Jalan kaki",journey.walking,()->journeyMode(true));
+        Button car=choice("Mobil",!journey.walking,()->journeyMode(false)),foot=choice("Jalan kaki",journey.walking,()->journeyMode(true));
         car.setEnabled(!journeyBusy);foot.setEnabled(!journeyBusy);weighted(modes,car,1,true);weighted(modes,foot,1,false);append(sheetBody,modes,8);
         for(int i=0;i<total;i++){
             String status=i<journey.active?"Selesai":i==journey.active?"Aktif":"Berikutnya";

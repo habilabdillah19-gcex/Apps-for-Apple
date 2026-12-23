@@ -637,6 +637,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         private final List<String> poiNames=new ArrayList<>();
         private final List<Double> poiMetres=new ArrayList<>();
         private String touchedPoi;
+        /** Highest ground chevron in this frame; the turn symbol stays above it. */
+        private float arrowTop;
         /** Free area between the cards. In landscape the cards sit in the corners, so the full height is free. */
         private float freeTop(){return wide()?insetTop+dp(8):topHud.getBottom();}
         private float freeBottom(){return wide()?getHeight()-insetBottom-dp(8):arrived?arrivalCard.getTop():bottomHud.getTop();}
@@ -650,6 +652,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         private void roundStroke(Canvas c,Path shape,float width,int color){
             p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
             p.setColor((color&0xffffff)|((color>>>26)<<24));p.setStrokeWidth(width*1.9f);c.drawPath(shape,p);
+            // Thin dark edge: keeps the shape visible on a bright pavement or sky.
+            p.setColor(((color>>>24)*3/5)<<24|(CyberHud.NAVY&0xffffff));p.setStrokeWidth(width*1.22f);c.drawPath(shape,p);
             p.setColor(color);p.setStrokeWidth(width);c.drawPath(shape,p);p.setStyle(Paint.Style.FILL);
         }
         /** Arrow without a frame. Zero degrees points up; a turn bends at the corner. */
@@ -683,7 +687,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             RouteGeometry.Point centre=ArMath.at(route.points,route.lengths,at);
             double[] t=ArMath.tangent(route.points,route.lengths,at);
             // Left end, tip, right end on the ground; the last pair measures the stroke width at that distance.
-            double[][] shape={{-.62,-.30},{0,.62},{.62,-.30},{-.17,.1},{.17,.1}};
+            double[][] shape={{-.66,-.65},{0,.95},{.66,-.65},{-.17,.1},{.17,.1}};
             float[][] q=new float[shape.length][];
             float minX=Float.MAX_VALUE,maxX=-Float.MAX_VALUE,minY=Float.MAX_VALUE,maxY=-Float.MAX_VALUE;
             for(int i=0;i<shape.length;i++){
@@ -693,7 +697,8 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             }
             if(maxX<0||minX>getWidth()||maxY<freeTop()||minY>freeBottom())return false;
             path.reset();path.moveTo(q[0][0],q[0][1]);path.lineTo(q[1][0],q[1][1]);path.lineTo(q[2][0],q[2][1]);
-            float width=Math.max(dp(2.5f),Math.min(dp(22),(float)Math.hypot(q[4][0]-q[3][0],q[4][1]-q[3][1])));
+            float width=Math.max(dp(2.5f),Math.min(dp(22),Math.min((float)Math.hypot(q[4][0]-q[3][0],q[4][1]-q[3][1]),(maxY-minY)*.42f+dp(2))));
+            arrowTop=Math.min(arrowTop,minY-width);
             roundStroke(c,path,width,faded(Color.argb((int)(245*opacity),82,(int)(214+41*pulse),192)));
             return true;
         }
@@ -727,7 +732,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 if(scene.locked())drawMiniRoute(canvas);
                 postInvalidateDelayed(33);return;
             }
-            sensorArrowsVisible=false;
+            sensorArrowsVisible=false;arrowTop=Float.MAX_VALUE;
             if(!blocker().isEmpty()){drawMiniRoute(canvas);drawFallback(canvas);return;}
             RouteGeometry.Point from=positionPoint();
             double total=route.lengths[route.lengths.length-1],look=Math.max(10,position.getAccuracy()+4);
@@ -896,21 +901,21 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             float x=getWidth()*.5f,y=top+area*.47f,scale=Math.min(1,area/dp(190));
             // Amber always means an uncertain position; it never looks like the mint ground arrows.
             turnArrow(c,x,y,dp(1.15f)*scale,angle,!bearing&&angle!=0,WARNING);
-            p.setTextAlign(Paint.Align.CENTER);p.setTypeface(displayBold);p.setTextSize(dp(16));p.setColor(WARNING);
-            p.setShadowLayer(dp(4),0,dp(1),0xee091422);
             String label=bearing?"Arah perkiraan":routeCurrent()?"Belokan berikutnya":"Instruksi terakhir";
-            c.drawText(label,x,y+dp(64)*scale,p);
             p.setTypeface(bodyRegular);p.setTextSize(dp(12));
-            String detail=bearing?"Lihat peta untuk jalur sebenarnya":lastManeuverText;
-            detail=TextUtils.ellipsize(detail,new android.text.TextPaint(p),Math.max(dp(40),getWidth()-dp(36)),TextUtils.TruncateAt.END).toString();
-            c.drawText(detail,x,y+dp(82)*scale,p);p.clearShadowLayer();
+            String detail=TextUtils.ellipsize(bearing?"Lihat peta untuk jalur sebenarnya":lastManeuverText,new android.text.TextPaint(p),Math.max(dp(40),Math.min(dp(300),getWidth()-dp(64))),TextUtils.TruncateAt.END).toString();
+            float half=p.measureText(detail);p.setTypeface(displayBold);p.setTextSize(dp(16));half=Math.max(half,p.measureText(label))/2+dp(18);
+            float upper=y+dp(50)*scale;RectF plate=new RectF(x-half,upper,x+half,upper+dp(52));
+            p.setStyle(Paint.Style.FILL);p.setColor(CyberHud.CARD);c.drawRoundRect(plate,dp(20),dp(20),p);
+            p.setTextAlign(Paint.Align.CENTER);p.setColor(WARNING);c.drawText(label,x,upper+dp(22),p);
+            p.setTypeface(bodyRegular);p.setTextSize(dp(12));p.setColor(WHITE);c.drawText(detail,x,upper+dp(40),p);
         }
         /** Turn symbol shortly before a turn, only while the position on the route is good. */
         private void drawTurn(Canvas c){
             if(arrived||warning||!Double.isFinite(lastManeuverAngle)||lastManeuverAngle==0)return;
             Waypoint next=nextWaypoint();if(next==null||next.destination||next.at-progress>45)return;
             float top=freeTop(),area=freeBottom()-top;if(area<dp(200))return;
-            float x=getWidth()*.5f,y=top+area*.24f;RectF box=new RectF(x-dp(44),y-dp(44),x+dp(44),y+dp(44));
+            float x=getWidth()*.5f,y=scene!=null?top+area*.24f:Math.min(top+area*.24f,arrowTop-dp(48));if(y<top+dp(46))return;RectF box=new RectF(x-dp(44),y-dp(44),x+dp(44),y+dp(44));
             if(RectF.intersects(box,landmarkPin)||RectF.intersects(box,landmarkHit)||underCard(box))return;
             turnArrow(c,x,y,dp(1),lastManeuverAngle,true,faded(MINT));
         }
