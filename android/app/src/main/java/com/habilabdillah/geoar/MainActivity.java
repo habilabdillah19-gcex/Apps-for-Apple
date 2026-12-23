@@ -31,6 +31,7 @@ import org.maplibre.android.camera.CameraPosition;
 import org.maplibre.android.geometry.*;
 import org.maplibre.android.style.sources.GeoJsonSource;
 import org.maplibre.android.style.layers.CircleLayer;
+import org.maplibre.android.style.layers.FillLayer;
 import org.maplibre.android.style.layers.LineLayer;
 import static org.maplibre.android.style.layers.PropertyFactory.*;
 import java.io.*;
@@ -73,7 +74,7 @@ public class MainActivity extends Activity implements LocationListener {
     private EditText search;
     private Button searchButton, primaryButton, recalcButton;
     private ImageButton settingsButton, panelControl, locationButton, clearButton;
-    private LocationManager locationManager;
+    private LiveLocation liveLocation;
     private Location fix,lastDrawnFix;
     private Network.Place destination;
     private Network.Route route;
@@ -138,7 +139,7 @@ public class MainActivity extends Activity implements LocationListener {
         MapLibre.getInstance(this);offlineMaps=new OfflineMaps(this);
         HttpRequestUtil.setOkHttpClient(new OkHttpClient.Builder().addInterceptor(chain -> chain.proceed(
             chain.request().newBuilder().header("User-Agent",Network.AGENT).build())).build());
-        locationManager=(LocationManager)getSystemService(LOCATION_SERVICE);
+        liveLocation=new LiveLocation(this,this);
         tts=new TextToSpeech(this,status -> { if(status==TextToSpeech.SUCCESS && tts!=null){
             int lang=tts.setLanguage(new Locale("id","ID"));
             if(lang<TextToSpeech.LANG_AVAILABLE)lang=tts.setLanguage(Locale.US);
@@ -267,11 +268,11 @@ public class MainActivity extends Activity implements LocationListener {
         guideOverlay=column();guideOverlay.setBackground(shape(TEAL,16));guideOverlay.setPadding(dp(12),dp(8),dp(12),dp(8));guideOverlay.setElevation(dp(3));
         navInstruction=text("Menentukan posisi pada rute…",18,PRIMARY_TEXT,true);navInstruction.setMaxLines(3);
         guideOverlay.addView(navInstruction);topOverlay.addView(guideOverlay);guideOverlay.setVisibility(View.GONE);
-        gps=text("Menunggu GPS…",12,AMBER,true);gps.setPadding(dp(12),dp(6),dp(12),dp(6));
+        gps=text("Menentukan lokasi…",12,AMBER,true);gps.setPadding(dp(12),dp(6),dp(12),dp(6));
         gps.setBackground(shape(SURFACE,12));gps.setElevation(dp(2));
         LinearLayout.LayoutParams gpsParams=new LinearLayout.LayoutParams(-2,-2);gpsParams.topMargin=dp(8);topOverlay.addView(gps,gpsParams);
 
-        locationButton=iconButton(R.drawable.ic_geoar_location,"GPS saya",()->recenter(true));
+        locationButton=iconButton(R.drawable.ic_geoar_location,"Lokasi saya",()->recenter(true));
         locationButton.setElevation(dp(4));
         FrameLayout.LayoutParams loc=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
         loc.setMargins(0,0,dp(16),dp(16));mapRegion.addView(locationButton,loc);
@@ -656,17 +657,18 @@ public class MainActivity extends Activity implements LocationListener {
         map.setStyle(new Style.Builder().fromUri(url),loaded->{
                 if(destroyed||token!=styleGeneration)return;
                 immersiveMap.install(loaded,dark);immersiveMap.apply(loaded,mapMode);
-                loaded.addSource(new GeoJsonSource("mapar-route"));loaded.addSource(new GeoJsonSource("mapar-gps"));loaded.addSource(new GeoJsonSource("mapar-destination"));
+                loaded.addSource(new GeoJsonSource("mapar-accuracy"));loaded.addSource(new GeoJsonSource("mapar-route"));loaded.addSource(new GeoJsonSource("mapar-gps"));loaded.addSource(new GeoJsonSource("mapar-destination"));
                 loaded.addLayer(new LineLayer("mapar-route-outline","mapar-route").withProperties(lineColor(dark?0xff182528:0xffffffff),lineWidth(9f)));
                 loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(0xff1789dc),lineWidth(6f)));
+                loaded.addLayer(new FillLayer("mapar-accuracy-fill","mapar-accuracy").withProperties(fillColor(0xff176dff),fillOpacity(.15f),fillOutlineColor(0xff176dff)));
                 loaded.addLayer(new CircleLayer("mapar-gps-dot","mapar-gps").withProperties(circleRadius(8f),circleColor(0xff176dff),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
                 loaded.addLayer(new CircleLayer("mapar-dest-dot","mapar-destination").withProperties(circleRadius(9f),circleColor(0xffc74134),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
-                style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);
+                style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);
         });
         // External style unavailable: preserve a route/location overlay with the OSM raster fallback.
         clock.postDelayed(()->{if(!destroyed&&token==styleGeneration&&style==null){
             ++styleGeneration;mapCredit.setText("© OpenStreetMap contributors · MapLibre · Valhalla");
-            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;immersiveMap.install(loaded,dark);style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(usable())recenter(false);});
+            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;immersiveMap.install(loaded,dark);style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);});
         }},12000);
     }
     private void offlinePanel(){
@@ -706,12 +708,14 @@ public class MainActivity extends Activity implements LocationListener {
         {"version":8,"sources":{
           "osm":{"type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],"tileSize":256,"maxzoom":19,"attribution":"© OpenStreetMap contributors"},
           "route":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
+          "accuracy":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
           "gps":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}},
           "destination":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}
         },"layers":[
           {"id":"base","type":"raster","source":"osm","paint":{%s}},
           {"id":"route-outline","type":"line","source":"route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#ffffff","line-width":9}},
           {"id":"route-line","type":"line","source":"route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#1678cb","line-width":6}},
+          {"id":"accuracy-fill","type":"fill","source":"accuracy","paint":{"fill-color":"#176DFF","fill-opacity":0.15,"fill-outline-color":"#176DFF"}},
           {"id":"gps-dot","type":"circle","source":"gps","paint":{"circle-radius":8,"circle-color":"#176DFF","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}},
           {"id":"destination-dot","type":"circle","source":"destination","paint":{"circle-radius":9,"circle-color":"#c74134","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}}
         ]}
@@ -729,8 +733,9 @@ public class MainActivity extends Activity implements LocationListener {
         return line.append("]},\"properties\":{}}").toString();
     }
     private void draw(){
-        lastDrawnFix=fix==null?null:new Location(fix);
-        source("gps",pointJSON(fix==null?null:new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude())));
+        lastDrawnFix=mapUsable()?new Location(fix):null;
+        source("gps",pointJSON(lastDrawnFix==null?null:new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude())));
+        source("accuracy",accuracyJSON(lastDrawnFix));
         source("destination",pointJSON(destination==null?null:destination.point));
         if(journeyOverview!=null&&!navigating){source("route",journeyOverview);lastRouteDrawn=null;return;}
         long bucket=navigating?(long)(progress/250):-1;
@@ -744,33 +749,33 @@ public class MainActivity extends Activity implements LocationListener {
         source("route",lineJSON(JourneyMath.overview(geometry,6000)));
     }
     private boolean hasLocation(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
-    @android.annotation.SuppressLint("MissingPermission")
+    private String accuracyJSON(Location l){
+        if(l==null)return EMPTY_FEATURES;
+        StringBuilder json=new StringBuilder("{\"type\":\"Feature\",\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[");
+        double lat=Math.toRadians(l.getLatitude()),lon=Math.toRadians(l.getLongitude()),d=l.getAccuracy()/6371000.0;
+        for(int i=0;i<=48;i++){
+            double a=2*Math.PI*(i%48)/48, y=Math.asin(Math.sin(lat)*Math.cos(d)+Math.cos(lat)*Math.sin(d)*Math.cos(a));
+            double x=lon+Math.atan2(Math.sin(a)*Math.sin(d)*Math.cos(lat),Math.cos(d)-Math.sin(lat)*Math.sin(y));
+            if(i>0)json.append(',');json.append('[').append(Math.toDegrees(x)).append(',').append(Math.toDegrees(y)).append(']');
+        }
+        return json.append("]]},\"properties\":{}}").toString();
+    }
     private void startGPS(){
-        if(!hasLocation()){updateGPS();return;}
-        try{
-            if(locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)){
-                // Register even when disabled: Android delivers updates after re-enabling GPS.
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);
-                if(gpsEnabled()){
-                    Location last=locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                    if(last!=null)onLocationChanged(last);
-                }
-            }
-        }catch(SecurityException|IllegalArgumentException ignored){}
+        if(hasLocation()&&foreground)liveLocation.start();
         updateGPS();
     }
-    private boolean gpsEnabled(){try{return locationManager!=null&&locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);}catch(RuntimeException e){return false;}}
-    private boolean usable(){return hasLocation()&&gpsEnabled()&&DeviceCapabilities.realFix(fix,80,30_000_000_000L);}
+    private boolean mapUsable(){return hasLocation()&&liveLocation!=null&&liveLocation.enabled()&&DeviceCapabilities.actualFix(fix,5000,120_000_000_000L);}
+    private boolean usable(){return mapUsable()&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED&&DeviceCapabilities.actualFix(fix,80,30_000_000_000L);}
     @Override public void onLocationChanged(Location location){
-        if(!gpsEnabled()||!DeviceCapabilities.realFix(location,80,30_000_000_000L))return;
-        if(fix!=null&&location.getElapsedRealtimeNanos()<fix.getElapsedRealtimeNanos())return;
-        if(fix!=null&&usable()&&location.getAccuracy()>fix.getAccuracy()*2&&location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<5_000_000_000L)return;
-        fix=location;
+        if(!foreground||!hasLocation()||!liveLocation.enabled()||!DeviceCapabilities.actualFix(location,5000,120_000_000_000L))return;
+        if(mapUsable()&&!LocationPolicy.prefer(fix.getAccuracy(),location.getElapsedRealtimeNanos()-fix.getElapsedRealtimeNanos(),location.getAccuracy()))return;
+        fix=new Location(location);
         boolean moved=lastDrawnFix==null||lastDrawnFix.distanceTo(fix)>=1.5f;
-        if(arView==null&&moved)draw();
-        if(navigating&&recording)recordPoint(location);
+        boolean accuracyChanged=lastDrawnFix==null||Math.abs(lastDrawnFix.getAccuracy()-fix.getAccuracy())>=1;
+        if(arView==null&&(moved||accuracyChanged))draw();
+        if(navigating&&recording&&usable())recordPoint(location);
         updateGPS();updateAR();
-        if(!centered&&usable()&&map!=null&&style!=null)recenter(false);
+        if(!centered&&mapUsable()&&map!=null&&style!=null)recenter(false);
         if(navigating&&usable()){
             if(arView==null&&moved&&following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
             updateProgress();
@@ -778,7 +783,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     @Override public void onProviderEnabled(String provider){updateGPS();}
     @Override public void onProviderDisabled(String provider){
-        if(LocationManager.GPS_PROVIDER.equals(provider)){fix=null;lastDrawnFix=null;if(arView==null)draw();updateAR();}
+        if(!liveLocation.enabled()||(fix!=null&&provider.equals(fix.getProvider()))){fix=null;if(arView==null)draw();updateAR();}
         updateGPS();
     }
     @Override public void onStatusChanged(String p,int status,Bundle b){}
@@ -907,8 +912,8 @@ public class MainActivity extends Activity implements LocationListener {
     private void updateAR(){
         if(arView==null)return;
         maybeRefreshSpatial();
-        if(discoveryOpen){arView.updateDiscovery(usable()?fix:null);return;}
-        arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination,arArrived);
+        if(discoveryOpen){arView.updateDiscovery(usable()&&DeviceCapabilities.realFix(fix,15,15_000_000_000L)?fix:null);return;}
+        arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable()||!DeviceCapabilities.realFix(fix,30,15_000_000_000L),destination,arArrived);
     }
     private void closeAR(){
         if(arView==null)return;
@@ -920,15 +925,15 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void updateGPS(){
         if(gps==null)return;
-        if(!hasLocation()){gps.setText("GPS: izin belum diberikan");gps.setTextColor(AMBER);}
-        else if(usable()){gps.setText("GPS aktif · ±"+Math.round(fix.getAccuracy())+" m");gps.setTextColor(GREEN);}
-        else{gps.setText(DeviceCapabilities.gps(this)?"GPS: menunggu posisi akurat":"GNSS internal tidak terdeteksi · latihan tersedia");gps.setTextColor(AMBER);}
+        if(!hasLocation()){gps.setText("Lokasi: izin belum diberikan");gps.setTextColor(AMBER);}
+        else if(mapUsable()){gps.setText(DeviceCapabilities.sourceName(fix)+" · ±"+Math.round(fix.getAccuracy())+" m"+(usable()?"":" · perkiraan"));gps.setTextColor(usable()?GREEN:AMBER);}
+        else{gps.setText(liveLocation.enabled()?"Menentukan lokasi Android…":"Aktifkan lokasi perangkat");gps.setTextColor(AMBER);}
         updateActions();
     }
     private final Runnable tick=new Runnable(){public void run(){
-        if(destroyed)return;updateGPS();maybeRefreshSpatial();
+        if(destroyed)return;if(lastDrawnFix!=null&&!mapUsable()&&arView==null)draw();updateGPS();maybeRefreshSpatial();
         if(navigating&&checkpointEnabled&&"stopped".equals(NavCheckpoint.prefs(MainActivity.this).getString("state",""))){stopNav();render(false);return;}
-        if(navigating&&!usable()){arArrival.reset();arArrived=false;showGuidance("GPS lemah — menunggu posisi terbaru",true,remainingLabel);}
+        if(navigating&&!usable()){arArrival.reset();arArrived=false;showGuidance("Lokasi lemah — menunggu posisi terbaru",true,remainingLabel);}
         clock.postDelayed(this,3000);
     }};
     private void camera(org.maplibre.android.camera.CameraUpdate update,int millis){
@@ -937,8 +942,8 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void recenter(boolean requested){
         if(!hasLocation()){if(requested)requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},4);return;}
-        if(!usable()){if(requested){toast("Menunggu posisi GPS yang akurat");startGPS();}return;}
-        if(map!=null){centered=true;following=navigating;camera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(fix.getLatitude(),fix.getLongitude())).zoom(16).tilt(MapPresentation.pitch(mapMode,map.getCameraPosition().tilt)).build()),250);}
+        if(!mapUsable()){if(requested){toast("Menunggu lokasi Android · aktifkan Wi-Fi dan lokasi");startGPS();}return;}
+        if(map!=null){centered=true;following=navigating;camera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(new LatLng(fix.getLatitude(),fix.getLongitude())).zoom(LocationPolicy.zoom(fix.getAccuracy())).tilt(MapPresentation.pitch(mapMode,map.getCameraPosition().tilt)).build()),250);}
     }
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void search(){
@@ -994,7 +999,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void calculate(boolean resume){
         if(request!=Request.NONE||destination==null)return;
-        if(!usable()){toast("Menunggu GPS akurat");return;}
+        if(!usable()){toast("Lokasi belum cukup akurat untuk rute");return;}
         generation++;stopNav();journeyOverview=null;resumePending=false;route=null;alternatives=new ArrayList<>();routeIndex=0;progress=0;message="";messageError=false;panel=Panel.MAIN;collapsed=false;draw();
         final int token=++generation;request=Request.ROUTE;render(true);
         final Network.Place dest=destination;final boolean mode=walking;final int leg=journeyLeg;final long je=journeyEpoch;
@@ -1113,7 +1118,7 @@ public class MainActivity extends Activity implements LocationListener {
                 runOnUiThread(()->{journeyBusy=false;if(destroyed)return;if(panel!=Panel.JOURNEY)return;applyLoaded(l);journeyLeg=i;journeyEpoch=journey.epoch;render(false);});
             }catch(Exception e){runOnUiThread(()->{journeyBusy=false;if(!destroyed){toast("Segmen tidak valid. Hitung ulang.");render(false);}});}});return;
         }
-        if(!usable()){toast("Tunggu posisi GPS");return;}
+        if(!usable()){toast("Tunggu lokasi yang akurat");return;}
         try{if(i==0)journey.startAt(new Network.Place("Lokasi awal",fix.getLatitude(),fix.getLongitude()));}
         catch(Exception e){toast("Gagal menyimpan titik awal");return;}
         choose(journey.stops.get(i));walking=journey.walking;journeyLeg=i;journeyEpoch=journey.epoch;calculate(false);
@@ -1122,7 +1127,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(journeyBusy)return;int i=journey.active;while(i<journey.stops.size()&&journey.ready(i))i++;
         if(i>=journey.stops.size())return;
         if(i==0&&journey.origin==null){
-            if(!usable()){toast("Tunggu posisi GPS");return;}
+            if(!usable()){toast("Tunggu lokasi yang akurat");return;}
             try{journey.startAt(new Network.Place("Lokasi awal",fix.getLatitude(),fix.getLongitude()));}catch(Exception e){toast("Gagal menyimpan titik awal");return;}
         }
         final int index=i;final long epoch=journey.epoch;final boolean mode=journey.walking;
@@ -1197,7 +1202,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void toggleNavigation(){
         if(navigating){generation++;stopNav();message="";messageError=false;panel=Panel.MAIN;render(true);fitRoute();return;}
         if(route!=null&&route.offline){toast("Hitung ulang online sebelum navigasi.");return;}
-        if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan GPS akurat");return;}
+        if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan lokasi akurat");return;}
         navigating=true;following=true;progress=resumePending?Math.min(resumeProgress,route.lengths[route.lengths.length-1]):0;resumePending=false;arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();saveCheckpoint();startBackgroundNavigation();render(true);recenter(false);updateProgress();
@@ -1337,7 +1342,7 @@ public class MainActivity extends Activity implements LocationListener {
             if(NavigationService.active&&checkpointEnabled){backgrounded=true;NavigationService.uiActive=false;if(tts!=null)tts.stop();}
             else{stopNav(true);message="Navigasi dijeda. Lanjutkan sesi tersimpan.";messageError=false;panel=Panel.MAIN;}
         }
-        locationManager.removeUpdates(this);mapView.onPause();super.onPause();
+        liveLocation.stop();mapView.onPause();super.onPause();
     }
     @Override protected void onStop(){mapView.onStop();super.onStop();}
     @Override public void onLowMemory(){super.onLowMemory();mapView.onLowMemory();}

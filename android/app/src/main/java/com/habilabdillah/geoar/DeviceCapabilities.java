@@ -26,17 +26,24 @@ final class DeviceCapabilities {
     }
     // Debug CI runs on the Android virtual device only. Physical devices never accept mock fixes.
     private static boolean emulatorTest(){return BuildConfig.DEBUG&&("ranchu".equals(android.os.Build.HARDWARE)||"goldfish".equals(android.os.Build.HARDWARE));}
+    static boolean actualFix(Location l,float limit,long maxAge){
+        if(l==null||!l.hasAccuracy()||!Double.isFinite(l.getLatitude())||!Double.isFinite(l.getLongitude())
+            ||Math.abs(l.getLatitude())>90||Math.abs(l.getLongitude())>180)return false;
+        return LocationPolicy.valid(l.getProvider(),l.getAccuracy(),SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos(),
+            limit,maxAge,l.isFromMockProvider(),emulatorTest());
+    }
     static boolean realFix(Location l,float limit,long maxAge){
-        if(l==null||!LocationManager.GPS_PROVIDER.equals(l.getProvider())||(l.isFromMockProvider()&&!emulatorTest())
-            ||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<0||l.getAccuracy()>limit)return false;
-        long age=SystemClock.elapsedRealtimeNanos()-l.getElapsedRealtimeNanos();
-        return age>=0&&age<=maxAge;
+        return actualFix(l,limit,maxAge)&&LocationPolicy.arSource(l.getProvider());
+    }
+    static String sourceName(Location l){
+        if(l==null)return "Lokasi";
+        return "gps".equals(l.getProvider())?"GPS aktif":"fused".equals(l.getProvider())?"Lokasi gabungan":"Lokasi jaringan";
     }
     static String report(Context c){
         return "GNSS internal: "+(gps(c)?"terdeteksi":"tidak terdeteksi")
             +"\nKamera belakang: "+(camera(c)?"tersedia":"tidak terdeteksi")
             +"\nSensor orientasi: "+(orientation(c)?"tersedia":"tidak terdeteksi")
             +"\nARCore: "+arCore(c)
-            +"\n\nLatihan tidak memerlukan GPS, ARCore, atau GNSS eksternal. Kamera latihan bukan pelacakan dunia nyata. Navigasi aktual membutuhkan fix GNSS asli yang akurat dari Android. Penerima eksternal tidak wajib; koneksi Bluetooth/NMEA langsung belum didukung.";
+            +"\n\nLatihan tidak memerlukan GPS, ARCore, atau GNSS eksternal. Kamera latihan bukan pelacakan dunia nyata. Peta menerima lokasi Android (GNSS, gabungan, atau jaringan). Navigasi memerlukan lokasi terbaru dan akurat; AR menggunakan lokasi GNSS/gabungan dengan batas lebih ketat. Penerima eksternal tidak wajib; koneksi Bluetooth/NMEA langsung belum didukung.";
     }
 }

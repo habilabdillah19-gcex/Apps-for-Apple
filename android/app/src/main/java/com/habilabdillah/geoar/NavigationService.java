@@ -16,14 +16,15 @@ public final class NavigationService extends Service implements LocationListener
     static final String STOP="com.habilabdillah.geoar.NAV_STOP";
     private static final String CHANNEL="mapar-navigation";
     private static final int ID=981;
-    private LocationManager manager;private NotificationManager notifications;
+    private LiveLocation liveLocation;private NotificationManager notifications;
     private final Handler main=new Handler(Looper.getMainLooper());
     private Network.Route route;private Network.Place destination;private boolean walking,voiceReady;
     private TextToSpeech tts;private long revision=-1,lastFix=0,lastMatch=0,lastNotice=0;
+    private Location lastAccepted;
     private double progress=0;private int spoken=-1;
     private final ArExperience.Arrival arrival=new ArExperience.Arrival();
     @Override public void onCreate(){
-        super.onCreate();manager=(LocationManager)getSystemService(LOCATION_SERVICE);notifications=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        super.onCreate();liveLocation=new LiveLocation(this,this);notifications=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
         if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"Navigasi Map.AR",NotificationManager.IMPORTANCE_LOW);c.setShowBadge(false);notifications.createNotificationChannel(c);}
     }
     private Notification notification(String text,String detail){
@@ -44,8 +45,7 @@ public final class NavigationService extends Service implements LocationListener
             startForeground(ID,notification("Map.AR · navigasi aktif","Ketuk untuk membuka peta"));
             active=true;reload();
             if(tts==null)tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS&&tts!=null){int lang=tts.setLanguage(new Locale("id","ID"));if(lang<TextToSpeech.LANG_AVAILABLE)lang=tts.setLanguage(Locale.US);voiceReady=lang>=TextToSpeech.LANG_AVAILABLE;}});
-            for(String provider:new String[]{LocationManager.GPS_PROVIDER})
-                if(manager.isProviderEnabled(provider))manager.requestLocationUpdates(provider,2000,0,this);
+            liveLocation.start();
             main.removeCallbacks(tick);main.postDelayed(tick,5000);
         }catch(Exception e){active=false;NavCheckpoint.state(this,"paused");stopSelf();}
         return START_NOT_STICKY;
@@ -63,7 +63,7 @@ public final class NavigationService extends Service implements LocationListener
     }
     private final Runnable tick=new Runnable(){public void run(){
         if(!active)return;
-        if(!uiActive&&SystemClock.elapsedRealtime()-lastFix>30000)notifyText("Map.AR · GPS belum stabil","Buka peta bila posisi tidak tersedia.");
+        if(!uiActive&&SystemClock.elapsedRealtime()-lastFix>30000)notifyText("Map.AR · lokasi belum stabil","Buka peta bila posisi tidak tersedia.");
         main.postDelayed(this,5000);
     }};
     @Override public void onLocationChanged(Location fix){
@@ -71,8 +71,9 @@ public final class NavigationService extends Service implements LocationListener
         try{
             reload();
             long age=SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos();
-            if(!DeviceCapabilities.realFix(fix,35,15_000_000_000L)){arrival.reset();notifyText("Map.AR · GPS belum stabil","Panduan suara dijeda.");return;}
-            long now=SystemClock.elapsedRealtime();lastFix=now;
+            if(!liveLocation.enabled()||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED||!DeviceCapabilities.actualFix(fix,35,15_000_000_000L)){arrival.reset();notifyText("Map.AR · lokasi belum stabil","Panduan suara dijeda.");return;}
+            if(lastAccepted!=null&&!LocationPolicy.prefer(lastAccepted.getAccuracy(),fix.getElapsedRealtimeNanos()-lastAccepted.getElapsedRealtimeNanos(),fix.getAccuracy()))return;
+            lastAccepted=new Location(fix);long now=SystemClock.elapsedRealtime();lastFix=now;
             RouteGeometry.Point p=new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude());
             double limit=NavigationPolicy.advanceLimit(walking,(now-lastMatch)/1000.,fix.getAccuracy());lastMatch=now;
             RouteGeometry.Match m=RouteGeometry.match(route.points,route.lengths,p,progress,limit);
@@ -92,11 +93,11 @@ public final class NavigationService extends Service implements LocationListener
         }catch(Exception e){notifyText("Map.AR · sesi perlu dimuat ulang","Buka aplikasi di tempat aman.");}
     }
     @Override public void onProviderEnabled(String provider){}
-    @Override public void onProviderDisabled(String provider){if(!uiActive)notifyText("Map.AR · lokasi dinonaktifkan","Aktifkan GPS untuk melanjutkan.");}
+    @Override public void onProviderDisabled(String provider){if(!uiActive&&!liveLocation.enabled())notifyText("Map.AR · lokasi dinonaktifkan","Aktifkan lokasi untuk melanjutkan.");}
     @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     @Override public android.os.IBinder onBind(Intent intent){return null;}
     @Override public void onDestroy(){
-        active=false;main.removeCallbacks(tick);if(manager!=null)manager.removeUpdates(this);if(tts!=null){tts.stop();tts.shutdown();tts=null;}
+        active=false;main.removeCallbacks(tick);if(liveLocation!=null)liveLocation.stop();if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if("active".equals(NavCheckpoint.prefs(this).getString("state","")))NavCheckpoint.state(this,"paused");
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }

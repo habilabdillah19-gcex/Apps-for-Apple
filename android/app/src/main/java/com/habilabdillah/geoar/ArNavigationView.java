@@ -319,10 +319,10 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         if(!previewReady)return "Menunggu kamera…";
         if(!portrait)return "Pegang ponsel dalam posisi potret";
         if(rotationSensor==null)return "Kompas tidak tersedia · gunakan peta";
-        if(position==null||!position.hasAccuracy()||position.getAccuracy()>30||position.getAccuracy()<0
-            ||SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()<0||SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()>15_000_000_000L)return "GPS belum akurat · gunakan peta";
+        if(position==null||!DeviceCapabilities.realFix(position,30,15_000_000_000L)||!position.hasAccuracy()||position.getAccuracy()>30||position.getAccuracy()<0
+            ||SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()<0||SystemClock.elapsedRealtimeNanos()-position.getElapsedRealtimeNanos()>15_000_000_000L)return "Lokasi AR belum akurat · gunakan peta";
         if(!orientationReady||!orientationReliable)return "Kompas belum stabil · gunakan peta";
-        if(discovery){if(!DeviceCapabilities.realFix(position,15,15_000_000_000L))return "GPS belum cukup akurat";return Double.isFinite(ArMath.heading(rotation,declination))?"":"Arahkan kamera ke depan";}
+        if(discovery){if(!DeviceCapabilities.realFix(position,15,15_000_000_000L))return "Lokasi AR belum cukup akurat";return Double.isFinite(ArMath.heading(rotation,declination))?"":"Arahkan kamera ke depan";}
         if(route==null||warning||offRoute>Math.max(25,position.getAccuracy()*1.3))return "Posisi pada rute belum pasti · gunakan peta";
         if(!Double.isFinite(ArMath.heading(rotation,declination)))return "Angkat ponsel menghadap ke depan";
         return "";
@@ -334,14 +334,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             updateSceneContrast();overlay.invalidate();main.postDelayed(this,300);return;
         }
         if(discovery){
-            String why=blocker();setStatus(why.isEmpty()?"Eksplorasi · GPS ±"+Math.round(position.getAccuracy())+" m":why,!why.isEmpty());
+            String why=blocker();setStatus(why.isEmpty()?"Eksplorasi · "+DeviceCapabilities.sourceName(position)+" ±"+Math.round(position.getAccuracy())+" m":why,!why.isEmpty());
             setTextWhenChanged(remaining,spatialRefreshing?"Memperbarui POI…":spatialPois.isEmpty()?"Belum ada POI peta":"POI peta · "+poiCategory);
             updateSceneContrast();overlay.invalidate();main.postDelayed(this,300);return;
         }
         feedScene();
         boolean good;
         if(scene!=null){good=scene.locked();setStatus(scene.status(),!good);}
-        else{String why=blocker();good=why.isEmpty();setStatus(good?"GPS ±"+Math.round(position.getAccuracy())+" m · AR sensor":why,!good);}
+        else{String why=blocker();good=why.isEmpty();setStatus(good?DeviceCapabilities.sourceName(position)+" ±"+Math.round(position.getAccuracy())+" m · AR sensor":why,!good);}
         updateSceneContrast();
         double angle=arrived?Double.NaN:scene!=null?scene.edgeAngle():good?targetAngle():Double.NaN;
         int side=ArExperience.edge(angle,scene!=null?35:Math.max(26,hfov*.55),edgeDirection);
