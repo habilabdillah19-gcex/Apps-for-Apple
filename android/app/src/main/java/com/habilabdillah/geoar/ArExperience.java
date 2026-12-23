@@ -27,6 +27,29 @@ final class ArExperience {
         if(RouteGeometry.distance(from,target)<3)return Double.NaN;
         return ArMath.wrap(ArMath.bearing(from,target)-heading);
     }
+    /** Bearing to a point on the current route, never an asserted ground path. Do not aim across a turn or within the uncertainty radius. */
+    static double fallbackBearing(List<RouteGeometry.Point> path,double[] lengths,RouteGeometry.Point from,double progress,double nextAt,double heading,double accuracy,double away){
+        if(path.size()<2||lengths.length!=path.size()||!Double.isFinite(progress)||progress<0||!Double.isFinite(nextAt)
+            ||!Double.isFinite(heading)||!Double.isFinite(accuracy)||accuracy<=0||accuracy>80
+            ||!Double.isFinite(away)||away<0||away>Math.min(30,Math.max(15,accuracy)))return Double.NaN;
+        double total=lengths[lengths.length-1],minimum=Math.max(15,2*accuracy);
+        double at=Math.min(Math.min(total,nextAt),progress+Math.max(30,2.5*accuracy));
+        if(at<=progress||at-progress<minimum)return Double.NaN;
+        RouteGeometry.Point target=ArMath.at(path,lengths,at);
+        if(RouteGeometry.distance(from,target)<minimum)return Double.NaN;
+        return ArMath.wrap(ArMath.bearing(from,target)-heading);
+    }
+    /** Symbolic next maneuver only. Never use a turn symbol as an absolute compass bearing. */
+    static double maneuverAngle(String instruction){
+        if(instruction==null)return Double.NaN;
+        String s=instruction.trim().toLowerCase(java.util.Locale.ROOT);
+        if(s.matches("^(belok|berbelok|turn|bear)\\b.*")){
+            boolean left=s.matches(".*\\b(kiri|left)\\b.*"),right=s.matches(".*\\b(kanan|right)\\b.*");
+            if(left!=right)return left?-90:90;
+        }
+        if(s.matches("^(lurus|terus lurus|lanjutkan lurus|jalan lurus|go straight|continue straight)\\b.*"))return 0;
+        return Double.NaN;
+    }
     /** Hysteresis prevents a rapidly flickering left/right cue near the viewport edge. */
     static int edge(double angle,double threshold,int previous){
         if(!Double.isFinite(angle))return 0;

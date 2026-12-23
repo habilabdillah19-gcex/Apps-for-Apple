@@ -845,12 +845,12 @@ public class MainActivity extends Activity implements LocationListener {
         boolean accuracyChanged=lastDrawnFix==null||Math.abs(lastDrawnFix.getAccuracy()-fix.getAccuracy())>=1;
         if(arView==null&&(moved||accuracyChanged))draw();
         if(navigating&&recording&&usable())recordPoint(location);
-        updateGPS();updateAR();
+        updateGPS();
         if(panel!=Panel.PICK&&!centered&&mapUsable()&&map!=null&&style!=null)recenter(false);
         if(navigating&&usable()){
             if(arView==null&&moved&&following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
             updateProgress();
-        }
+        }else updateAR();
     }
     @Override public void onProviderEnabled(String provider){updateGPS();}
     @Override public void onProviderDisabled(String provider){
@@ -984,7 +984,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(arView==null)return;
         maybeRefreshSpatial();
         if(discoveryOpen){arView.updateDiscovery(usable()&&DeviceCapabilities.realFix(fix,15,15_000_000_000L)?fix:null);return;}
-        arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable()||!DeviceCapabilities.realFix(fix,30,15_000_000_000L),destination,arArrived);
+        arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination,arArrived);
     }
     private void closeAR(){
         if(arView==null)return;
@@ -1346,7 +1346,7 @@ public class MainActivity extends Activity implements LocationListener {
         double goalDistance=RouteGeometry.distance(pos,destination.point);
         double endDistance=RouteGeometry.distance(pos,route.points.get(route.points.size()-1));
         if(arView!=null){
-            arArrived=arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12&&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L);
+            arArrived=arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12&&DeviceCapabilities.realFix(fix,10,15_000_000_000L));
             if(arArrived){showGuidance("Di sekitar tujuan",false,"Tujuan dekat · periksa lingkungan");return;}
             if(remaining<=12&&endDistance<=12&&fix.getAccuracy()<=10&&m.offRoute<=12&&goalDistance>12){
                 showGuidance("Akhir jalur · periksa akses tujuan",false,"POI "+distance(goalDistance)+" · periksa akses aman");return;

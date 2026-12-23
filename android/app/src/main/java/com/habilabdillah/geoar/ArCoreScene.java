@@ -29,7 +29,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             route=r;fix=f==null?null:new Location(f);progress=p;away=a;heading=h;unsafe=u;this.reliable=reliable;this.landmark=landmark;this.arrived=arrived;this.pois=pois;
         }
         boolean valid(){
-            return route!=null&&route.lengths.length>1&&fix!=null&&fix.hasAccuracy()&&fix.getAccuracy()>=0&&fix.getAccuracy()<=15
+            return route!=null&&route.lengths.length>1&&DeviceCapabilities.realFix(fix,15,15_000_000_000L)&&fix.hasAccuracy()&&fix.getAccuracy()>=0&&fix.getAccuracy()<=15
                 &&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()>=0&&SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos()<15_000_000_000L
                 &&Double.isFinite(heading)&&Double.isFinite(progress)&&Double.isFinite(away)&&reliable&&!unsafe
                 &&away<=Math.max(15,fix.getAccuracy()*1.3);
@@ -47,6 +47,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     private volatile Marker[] markers=EMPTY;
     private volatile double edgeAngle=Double.NaN;
     private volatile boolean tracking=false;
+    private volatile boolean groundVisible=false;
+    private volatile long groundFrameAt=0,cameraFrameAt=0;
     private volatile SceneContrast contrast;
     private long lastContrast;
     private final float[] viewSamples=SceneContrast.viewPoints(),imageSamples=new float[SceneContrast.COUNT*2];
@@ -103,6 +105,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
     }
     String status(){return status;}
     boolean locked(){return tracking;}
+    boolean cameraReady(){return started&&!failed&&!closed&&cameraFrameAt>0&&SystemClock.uptimeMillis()-cameraFrameAt<1500;}
+    boolean groundVisible(){return groundVisible&&SystemClock.uptimeMillis()-groundFrameAt<500;}
     double edgeAngle(){return edgeAngle;}
     Marker[] markers(){return markers;}
     boolean start(){
@@ -117,7 +121,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         session.close();
     }
     private void fail(){
-        if(failed||closed)return;failed=true;started=false;locked=false;tracking=false;edgeAngle=Double.NaN;markers=EMPTY;
+        if(failed||closed)return;failed=true;started=false;locked=false;tracking=false;groundVisible=false;edgeAngle=Double.NaN;markers=EMPTY;
         post(failure);
     }
     private void clearAnchor(){
@@ -220,6 +224,10 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         GLES20.glDrawArrays(outline?GLES20.GL_LINE_LOOP:GLES20.GL_TRIANGLES,0,outline?points.length:TRIANGLES.length);
         GLES20.glDisableVertexAttribArray(pos);
     }
+    private boolean inViewport(float[] matrix,float[] point){
+        float[] clip=new float[4];Matrix.multiplyMV(clip,0,matrix,0,new float[]{point[0],point[1],point[2],1},0);
+        return clip[3]>0&&Math.abs(clip[0])<=clip[3]&&Math.abs(clip[1])<=clip[3]&&Math.abs(clip[2])<=clip[3];
+    }
     private boolean arrow(Frame frame,Camera camera,Input in,double at,Pose anchorPose,float opacity,float pulse,boolean hasDepth){
         RouteGeometry.Point point=ArMath.at(in.route.points,in.route.lengths,at);
         double e=ArMath.east(reference,point),n=ArMath.north(reference,point);
@@ -233,6 +241,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             if(!plane.isPoseInPolygon(anchorPose.compose(Pose.makeTranslation(points[i][0],0,points[i][2]))))inside=false;
         }
         if(!inside)return hasDepth&&surfaceArrow(frame,camera,at,anchorPose,e,n,tangent,opacity,pulse);
+        if(!inViewport(mvp,alignment.point(e,n,.025f)))return false;
         paintArrow(points,opacity,pulse);return true;
     }
     private void paintArrow(float[][] points,float opacity,float pulse){
@@ -274,6 +283,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         float[][] mesh=new float[SHAPE.length][];
         for(int i=0;i<mesh.length;i++)mesh[i]=new float[]{(float)(SHAPE[i][1]*fx-SHAPE[i][0]*fz),.035f,(float)(SHAPE[i][1]*fz+SHAPE[i][0]*fx)};
         p.toMatrix(surfaceModel,0);Matrix.multiplyMM(surfaceMvp,0,vp,0,surfaceModel,0);
+        if(!inViewport(surfaceMvp,new float[]{0,.035f,0}))return false;
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,surfaceMvp,0);
         paintArrow(mesh,opacity,pulse);
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(meshProgram,"uMvp"),1,false,mvp,0);
@@ -345,15 +355,15 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             int rotation=host.getWindowManager().getDefaultDisplay().getRotation();
             if(rotation!=displayRotation){session.setDisplayGeometry(rotation,width,height);displayRotation=rotation;}
             if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
-            Frame frame=session.update();background(frame);sampleContrast(frame);Camera camera=frame.getCamera();
+            Frame frame=session.update();background(frame);if(frame.getTimestamp()!=0)cameraFrameAt=SystemClock.uptimeMillis();sampleContrast(frame);Camera camera=frame.getCamera();
             locked=false;tracking=false;edgeAngle=Double.NaN;markers=EMPTY;
             if(camera.getTrackingState()!=TrackingState.TRACKING){
-                status="ARCore · gerakkan perlahan";return;
+                groundVisible=false;status="ARCore · gerakkan perlahan";return;
             }
             boolean hasDepth=depth.update(frame);
             GeospatialPose geo=bestGeo();
             Input in=input;
-            if(in==null||!in.valid()){status="ARCore · GPS/kompas belum stabil";return;}
+            if(in==null||!in.valid()){groundVisible=false;status="ARCore · GPS/kompas belum stabil";return;}
             if(anchor!=null){
                 Plane merged=plane.getSubsumedBy();if(merged!=null)plane=merged;
                 Pose relative=anchor.getPose().inverse().compose(camera.getPose());
@@ -362,8 +372,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
                     Math.abs(in.progress-anchorProgress)>8)clearAnchor();
             }
             if(anchor==null)acquire(frame,camera,in,geo);
-            if(anchor==null){status="ARCore · arahkan kamera ke tanah";return;}
-            if(anchor.getTrackingState()!=TrackingState.TRACKING||plane.getTrackingState()!=TrackingState.TRACKING){status="ARCore · melacak kembali bidang";return;}
+            if(anchor==null){groundVisible=false;status="ARCore · arahkan kamera ke tanah";return;}
+            if(anchor.getTrackingState()!=TrackingState.TRACKING||plane.getTrackingState()!=TrackingState.TRACKING){groundVisible=false;status="ARCore · melacak kembali bidang";return;}
             Pose anchorPose=anchor.getPose(),relative=anchorPose.inverse().compose(camera.getPose());
             camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,80f);
             Matrix.multiplyMM(vp,0,projection,0,view,0);
@@ -382,7 +392,7 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
                 if(opacity>.03f&&arrow(frame,camera,in,at,anchorPose,opacity,ArExperience.pulse(at,ArExperience.WORLD_INTERVAL,now,motion,in.fix.hasSpeed()?in.fix.getSpeed():0),hasDepth))count++;
             }
             arrivalRing(in,anchorPose,now);
-            cardinals(relative,in);locked=count>0;tracking=true;
+            cardinals(relative,in);locked=count>0;tracking=true;groundFrameAt=SystemClock.uptimeMillis();groundVisible=count>0;
             edgeAngle=in.arrived?Double.NaN:ArExperience.targetAngle(in.route.points,in.route.lengths,new RouteGeometry.Point(in.fix.getLatitude(),in.fix.getLongitude()),in.progress,in.heading,in.fix.getAccuracy());
             status=(geoAligned?"Geo AR ±"+Math.round(geoAccuracy)+" m":"ARCore · GPS ±"+Math.round(in.fix.getAccuracy())+" m")+(hasDepth?" · Depth":"")+(count==0&&!in.arrived?" · pindai jalan":"");
             GLES20.glDisable(GLES20.GL_BLEND);

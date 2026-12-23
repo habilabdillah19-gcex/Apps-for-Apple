@@ -1,4 +1,4 @@
-# Map.AR Android v1.22.0
+# Map.AR Android v1.23.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.22.0 artifact. Extract the ZIP, open
-Map.AR-v1.22.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.23.0 artifact. Extract the ZIP, open
+Map.AR-v1.23.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -170,3 +170,10 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Tap **Pilih di peta** on the map or long-press a map point. Tap again to move the pin; pan/zoom normally. Coordinates are shown in the confirmation sheet. Press **Gunakan titik ini** to commit, or Back/close to cancel and retain the previous selected destination and route.
 - Manual destination selection works without location permission or a GNSS fix. Route calculation still requires a recent sufficiently accurate device position and internet. The selected point is a coordinate, not a verified address or access entrance; the online routing service determines the reachable road path. The existing fused/network location behavior from v1.21.0 remains unchanged.
 - The red map pin uses a bottom anchor on the selected coordinate, with the same symbol on raster and vector maps. The draft survives activity recreation; a previously calculated route is not submitted again until the user chooses to calculate.
+
+## v1.23.0 — degraded AR guidance
+
+- Ground chevrons require fresh real GNSS, reliable heading and a detected visible surface.
+- If grounding fails, a distinct amber screen-fixed arrow can indicate the approximate bearing toward the next route point, only with a recent matched location and reliable compass.
+- If the bearing is uncertain, show a known route maneuver symbol (or explicitly labeled last instruction), not a fabricated ground arrow. No route guidance is invented when neither is available.
+- This is not indoor routing or a guarantee of walkable surfaces. Physical validation on Xiaomi Pad 7 remains necessary.
