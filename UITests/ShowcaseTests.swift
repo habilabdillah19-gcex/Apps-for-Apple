@@ -226,10 +226,10 @@ final class ShowcaseTests: XCTestCase {
             }
         }
         stroll(20)
-        let near = app.buttons.matching(NSPredicate(format: "label CONTAINS ', jarak '")).firstMatch
-        if near.exists {
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS ', jarak '")).firstMatch
+        if item.exists {
             log("scene geser")
-            near.swipeLeft(velocity: .slow)
+            item.swipeLeft(velocity: .slow)
             stroll(8)
         }
         try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
