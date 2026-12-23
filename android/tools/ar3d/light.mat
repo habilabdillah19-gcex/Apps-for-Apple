@@ -1,0 +1,12 @@
+material {
+    name : ar_light,
+    shadingModel : unlit,
+    parameters : [ { type : float3, name : base } ],
+    variantFilter : [ skinning, dynamicLighting, directionalLighting, shadowReceiver, vsm, fog, stereo, ssr ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.base, 1.0);
+    }
+}

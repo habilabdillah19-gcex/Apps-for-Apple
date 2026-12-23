@@ -42,6 +42,11 @@ public class ArMathChecks {
         local=eastAnchor.point(0,3,0);
         check(Math.abs(local[0]+3)<1e-6&&Math.abs(local[2])<1e-6,"heading aligns true north");
         check(ArCoreAlignment.fromHeading(0,0,0,0,0)==null,"vertical camera rejected");
+        for(double turn:new double[]{0,37,90,200}){
+            ArCoreAlignment frame=ArCoreAlignment.fromHeading(.3,-.8,turn,1,2);float[] there=frame.point(5,7,.4f),pose={1,0,0,0,0,1,0,0,0,0,1,0,there[0],there[1],there[2],1},enu=frame.enu(pose);
+            check(Math.abs(enu[12]-5)<1e-4&&Math.abs(enu[13]-.4)<1e-4&&Math.abs(enu[14]+7)<1e-4,"anchor point back to east, up, south "+turn);
+            check(Math.abs(enu[0]*enu[10]-enu[8]*enu[2]-1)<1e-4,"pose stays a rotation "+turn);
+        }
         check(ArCoreAlignment.withinAnchor(new float[]{3,0,4})&&!ArCoreAlignment.withinAnchor(new float[]{6,0,6}),"anchor range bound");
         // Regression: route ends straight ahead while the selected landmark is on the right.
         RouteGeometry.Point user=new RouteGeometry.Point(0,0),endpoint=new RouteGeometry.Point(.0003,0),poi=new RouteGeometry.Point(.0003,.00015);
