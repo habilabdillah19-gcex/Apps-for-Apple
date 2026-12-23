@@ -24,4 +24,13 @@ final class JourneyMath {
         int l=0,h=indices.length;while(l<h){int m=(l+h)>>>1;if(lengths[indices[m]]<=progress+12)l=m+1;else h=m;}
         return Math.min(indices.length-1,Math.max(1,l));
     }
+    /** Travel time that stops at the first arrival, and runs on only when the traveller really walks away again. */
+    static final class TripClock {
+        static final double LEFT_METRES=40;
+        private long started=0,arrived=0;
+        void start(long now){started=now;arrived=0;}
+        void arrive(long now){if(started>0&&arrived==0)arrived=now;}
+        void leave(){arrived=0;}
+        long elapsed(long now){return started<=0?0:Math.max(0,(arrived>0?arrived:now)-started);}
+    }
 }

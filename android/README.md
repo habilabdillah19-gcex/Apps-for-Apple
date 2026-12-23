@@ -1,4 +1,4 @@
-# Map.AR Android v1.25.0
+# Map.AR Android v1.25.1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.25.0 artifact. Extract the ZIP, open
-Map.AR-v1.25.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.25.1 artifact. Extract the ZIP, open
+Map.AR-v1.25.1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -185,6 +185,12 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Local camera luminance adjusts edge fades and soft label halos, rather than flashing or darkening the landmark name. Ground arrows remain subject to existing tracking/accuracy gates; amber approximate or symbolic fallback remains distinct.
 - Phone/tablet sizing evaluated at 360dp and 640dp; physical Xiaomi Pad 7 and outdoor AR validation still required. Mini-map hides on insufficient viewport or unreliable position/orientation. Arrival ring, haptics and depth occlusion retain their existing confidence gates.
 - Compass tape is hidden until a recent location and reliable orientation are available; practice mode does not simulate real cardinal heading.
+
+## v1.25.1 — Fixes
+
+- Travel time stops at the first arrival. It kept running while the arrival card was open.
+- The map is centred again after the cards settle, both when navigation starts and after a rotation.
+  Before, a traveller who stood still could stay off-centre until the next movement.
 
 ## v1.25.0 — New look, every screen shape
 

@@ -125,7 +125,7 @@ public class MainActivity extends Activity implements LocationListener {
     private float gripStart;
     private boolean gripMoved;
     private Toast lastToast;
-    private long navStarted=0;
+    private final JourneyMath.TripClock trip=new JourneyMath.TripClock();
     private double navStartedAt=0;
     private String arrivalDistance=null,arrivalTime="";
 
@@ -368,7 +368,10 @@ public class MainActivity extends Activity implements LocationListener {
         footer=column();sheet.addView(footer);
         root.addView(sheet,new FrameLayout.LayoutParams(-1,-2));
         View.OnLayoutChangeListener settle=(v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)v.post(this::placeFloating);};
-        root.addOnLayoutChangeListener(settle);topOverlay.addOnLayoutChangeListener(settle);sheet.addOnLayoutChangeListener(settle);footer.addOnLayoutChangeListener(settle);
+        root.addOnLayoutChangeListener(settle);
+        // After a rotation the map must be centred on the new free area, so wait until the cards have their final place.
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)followAfterLayout();});
+        topOverlay.addOnLayoutChangeListener(settle);sheet.addOnLayoutChangeListener(settle);footer.addOnLayoutChangeListener(settle);
         screen=new FrameLayout(this);
         screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
         screen.setOnApplyWindowInsetsListener((v,w)->{
@@ -427,8 +430,9 @@ public class MainActivity extends Activity implements LocationListener {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration changed){
         super.onConfigurationChanged(changed);arrange();
-        if(route!=null&&!navigating)fitRoute();else if(navigating&&following)recenter(false);
+        if(route!=null&&!navigating)fitRoute();
     }
+    private void followAfterLayout(){root.post(()->{if(!destroyed&&navigating&&following&&arView==null)recenter(false);});}
     /** Camera that shows a point in the uncovered part of the map. */
     private CameraPosition facing(double lat,double lon,double zoom,double tilt){
         boolean side=sidePanel();float density=getResources().getDisplayMetrics().density;
@@ -1080,7 +1084,10 @@ public class MainActivity extends Activity implements LocationListener {
         if(arView==null)return;
         maybeRefreshSpatial();
         if(discoveryOpen){arView.updateDiscovery(usable()&&DeviceCapabilities.realFix(fix,15,15_000_000_000L)?fix:null);return;}
-        if(arArrived)arView.setArrival(distance(Math.max(0,progress-navStartedAt)),navStarted>0?JourneyMath.duration((SystemClock.elapsedRealtime()-navStarted)/1000.0):"");
+        if(arArrived){
+            long now=SystemClock.elapsedRealtime();trip.arrive(now);long elapsed=trip.elapsed(now);
+            arView.setArrival(distance(Math.max(0,progress-navStartedAt)),elapsed>0?JourneyMath.duration(elapsed/1000.0):"");
+        }
         arView.update(route,fix,progress,arOffRoute,guidance,remainingLabel,guidanceWarning||!usable(),destination,arArrived);
     }
     private void closeAR(){
@@ -1373,10 +1380,10 @@ public class MainActivity extends Activity implements LocationListener {
         if(navigating){generation++;stopNav();message="";messageError=false;panel=Panel.MAIN;render(true);fitRoute();return;}
         if(route!=null&&route.offline){toast("Hitung ulang online sebelum navigasi.");return;}
         if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan lokasi akurat");return;}
-        arrivalDistance=null;navStarted=SystemClock.elapsedRealtime();
+        arrivalDistance=null;trip.start(SystemClock.elapsedRealtime());
         navigating=true;following=true;progress=resumePending?Math.min(resumeProgress,route.lengths[route.lengths.length-1]):0;resumePending=false;navStartedAt=progress;arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();saveCheckpoint();startBackgroundNavigation();render(true);recenter(false);updateProgress();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();saveCheckpoint();startBackgroundNavigation();render(true);followAfterLayout();updateProgress();
     }
     private void stopNav(){stopNav(false);}
     private void stopNav(boolean preserve){
@@ -1407,7 +1414,7 @@ public class MainActivity extends Activity implements LocationListener {
         }catch(Exception e){toast("Sesi tersimpan tidak tersedia.");}
     }
     private void completeSegment(){
-        double walked=Math.max(0,progress-navStartedAt);long elapsed=navStarted>0?SystemClock.elapsedRealtime()-navStarted:0;
+        double walked=Math.max(0,progress-navStartedAt);long elapsed=trip.elapsed(SystemClock.elapsedRealtime());
         int done=journeyLeg;stopNav();if(done>=0){try{journey.complete(done);journeyLeg=-1;journeyEpoch=-1;panel=Panel.JOURNEY;toast("Segmen selesai. Lanjutkan saat berhenti aman.");render(true);return;}catch(Exception ignored){}}
         arrivalDistance=distance(walked);arrivalTime=elapsed>=1000?JourneyMath.duration(elapsed/1000.0):"";
         panel=Panel.MAIN;collapsed=false;message="";messageError=false;render(true);
@@ -1457,6 +1464,7 @@ public class MainActivity extends Activity implements LocationListener {
         double total=route.lengths[route.lengths.length-1], remaining=Math.max(0,total-progress);
         double goalDistance=RouteGeometry.distance(pos,destination.point);
         double endDistance=RouteGeometry.distance(pos,route.points.get(route.points.size()-1));
+        if(goalDistance>JourneyMath.TripClock.LEFT_METRES)trip.leave();
         if(arView!=null){
             arArrived=arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12&&DeviceCapabilities.realFix(fix,10,15_000_000_000L));
             if(arArrived){showGuidance("Di sekitar tujuan",false,"Tujuan dekat · periksa lingkungan");return;}
