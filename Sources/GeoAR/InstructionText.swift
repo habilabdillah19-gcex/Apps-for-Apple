@@ -22,9 +22,11 @@ enum InstructionText {
 
     private static func known(_ text: String) -> String? {
         if let m = match(#"^(.+?) (?:onto|on to) (.+)$"#, text) {
-            return maneuver(m[0]).map { "\($0) ke \(m[1])" }
+            let road = m[1].lowercased() == "the path" ? "jalan setapak" : m[1]
+            return maneuver(m[0]).map { "\($0) ke \(road)" }
         }
         if let whole = maneuver(text) { return whole }
+        if let m = match(#"^Start on (.+)$"#, text) { return "Mulai di \(m[0])" }
         if let m = match(#"^Continue (?:on|along) (.+)$"#, text) { return "Lanjut di \(m[0])" }
         if let m = match(#"^(?:Walk|Drive|Go) over the bridge, (.+)$"#, text) { return "Lewati jembatan, \(m[0])" }
         if let m = match(#"^Cross (.+) and continue straight$"#, text) { return "Seberangi \(m[0]), lalu terus lurus" }
@@ -39,6 +41,9 @@ enum InstructionText {
         if let m = match(#"^(?:Keep|Bear|Stay)(?: to the)? (left|right)$"#, text) { return "Ambil sisi \(side(m[0]))" }
         if match(#"^(?:Make|Take) a U-turn$"#, text) != nil { return "Putar balik" }
         if match(#"^(?:Continue|Continue straight|Go straight)$"#, text) != nil { return "Terus lurus" }
+        if match(#"^Proceed to the route$"#, text) != nil { return "Menuju rute" }
+        if match(#"^Take the stairs$"#, text) != nil { return "Lewati tangga" }
+        if match(#"^Take the stairs and walk over the bridge$"#, text) != nil { return "Lewati tangga dan jembatan" }
         if match(#"^(?:Walk|Drive|Go) over the bridge$"#, text) != nil { return "Lewati jembatan" }
         if let m = match(#"^(?:The|Your) destination is on your (left|right)$"#, text) { return "Tujuan ada di sebelah \(side(m[0]))" }
         if let m = match(#"^At the roundabout, take the (first|second|third|fourth|fifth) exit$"#, text),
