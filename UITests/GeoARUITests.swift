@@ -79,6 +79,12 @@ final class GeoARUITests: XCTestCase {
                 if index == points.count / 3 {
                     XCTAssertTrue(remaining.waitForExistence(timeout: 5))
                     snap("7-navigasi")
+                    app.buttons["Buka kamera AR"].tap()
+                    XCTAssertTrue(app.buttons["Kembali ke peta"].waitForExistence(timeout: 5))
+                }
+                if index % 6 == 0 && index > points.count / 3 { snap("7-ar-\(index)") }
+                if index == points.count * 3 / 4 {
+                    app.buttons["Lanjut jalan"].tap()
                 }
             }
             let arrived = app.staticTexts["Anda sudah tiba"]

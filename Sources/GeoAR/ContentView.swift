@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import CoreLocation
 import MapKit
@@ -23,6 +24,12 @@ struct ContentView: View {
     @AppStorage("geoar.places.v1") private var placeData = Data()
     @State private var showingPlaces = false
     @State private var satellite = false
+    @State private var showingAR = false
+    @State private var walking = false
+    @State private var lastStep = Date.distantPast
+    /// "Lanjut jalan" keeps the AR card small until the user walks and stops again.
+    @State private var compactUntilWalking = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tripStart = Date()
     @State private var tripEnd: Date?
     /// Distance covered on routes that were replaced by a reroute.
@@ -36,11 +43,11 @@ struct ContentView: View {
     }
 
     var body: some View {
-        map
+        background
             .safeAreaInset(edge: .top, spacing: 0) { topPanel }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
             .overlay(alignment: .trailing) {
-                if !showingResults { mapButtons }
+                if !showingResults && !showingAR { mapButtons }
             }
             .tint(Theme.mint)
             .preferredColorScheme(.dark)
@@ -50,6 +57,7 @@ struct ContentView: View {
                     if !navigation.isActive { placeSearch.setRegion(around: location.coordinate) }
                 }
                 updateNavigation(location)
+                updateWalking(location)
             }
             .onReceive(gpsClock) { _ in
                 if navigation.isActive { updateNavigation(locationManager.location) }
@@ -60,6 +68,8 @@ struct ContentView: View {
             .onChange(of: navigation.isActive) { _, active in
                 // Auto-lock would send the app to the background and end navigation.
                 UIApplication.shared.isIdleTimerDisabled = active
+                locationManager.isNavigating = active
+                if !active { showingAR = false }
             }
             .onChange(of: searchText) { _, value in
                 placeSearch.query = searchFocused ? value : ""
@@ -80,6 +90,62 @@ struct ContentView: View {
                     RouteStepsView(route: route, destination: routeManager.destination?.name ?? "Tujuan")
                 }
             }
+    }
+
+    @ViewBuilder private var background: some View {
+        if showingAR, let destination = routeManager.destination {
+            ARRouteView(trip: trip(to: destination))
+        } else {
+            map
+        }
+    }
+
+    private func trip(to destination: MKMapItem) -> ARTrip {
+        let location = locationManager.location
+        let progress = navigation.progress
+        return ARTrip(routeID: navigation.routeID, route: navigation.geometry, progress: progress,
+                      position: location.map { navigation.local($0.coordinate) }, fixTime: location?.timestamp,
+                      accuracy: location?.horizontalAccuracy, headingAccuracy: headingAccuracy,
+                      nextTurn: navigation.distanceToNext.map { $0 + (progress ?? 0) },
+                      destination: navigation.local(destination.placemark.coordinate),
+                      guiding: navigation.phase == .guiding, arrived: navigation.phase == .arrived,
+                      walking: walking, reduceMotion: reduceMotion)
+    }
+
+    private var headingAccuracy: Double? {
+        #if targetEnvironment(simulator)
+        5
+        #else
+        locationManager.heading?.headingAccuracy
+        #endif
+    }
+
+    private func openAR() {
+        navigationError = nil
+        #if targetEnvironment(simulator)
+        showingAR = true
+        #else
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) {
+                compactUntilWalking = false
+                showingAR = navigation.isActive
+            } else {
+                navigationError = "Izin kamera ditolak. Aktifkan di Pengaturan > GeoAR untuk memakai AR."
+            }
+        }
+        #endif
+    }
+
+    /// Short stops, such as at a crossing, do not bring the larger card back.
+    private func updateWalking(_ location: CLLocation?) {
+        guard let location, location.speed >= 0 else { return }
+        if location.speed > 0.7 {
+            lastStep = location.timestamp
+            walking = true
+            compactUntilWalking = false
+        } else if location.timestamp.timeIntervalSince(lastStep) > 4 {
+            walking = false
+        }
     }
 
     private var map: some View {
@@ -144,8 +210,14 @@ struct ContentView: View {
         if navigation.phase == .arrived {
             ArrivalCard(destination: name, distance: travelled + navigation.total,
                         duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode, done: reset)
+        } else if showingAR {
+            ARNavigationCard(navigation: navigation, destination: name, route: routeManager.route,
+                             compact: walking || compactUntilWalking,
+                             showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true })
         } else if navigation.isActive {
-            NavigationCard(navigation: navigation, destination: name, reroute: reroute, end: endNavigation)
+            NavigationCard(navigation: navigation, destination: name,
+                           openAR: mode == .walking && ARRouteController.isSupported ? openAR : nil,
+                           reroute: reroute, end: endNavigation)
         } else if showingResults {
             EmptyView()
         } else if routeManager.isCalculating {

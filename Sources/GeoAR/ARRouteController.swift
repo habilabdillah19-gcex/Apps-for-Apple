@@ -1,0 +1,378 @@
+import ARKit
+import Combine
+import RealityKit
+import UIKit
+
+/// Everything the AR scene needs to know about the trip, in route coordinates.
+struct ARTrip {
+    var routeID: UUID
+    var route: RouteProgress
+    /// Distance matched along the route, or nil before the first match.
+    var progress: Double?
+    var position: RoutePoint?
+    var fixTime: Date?
+    var accuracy: Double?
+    var headingAccuracy: Double?
+    var nextTurn: Double?
+    var destination: RoutePoint
+    var guiding: Bool
+    var arrived: Bool
+    var walking: Bool
+    var reduceMotion: Bool
+}
+
+/// Owns the camera session and the 3D objects. In the simulator, which has no camera,
+/// a virtual camera stands on the route so the scene can still be checked.
+@MainActor
+final class ARRouteController: ObservableObject {
+    @Published private(set) var mode: ARMode = .unavailable("Menyiapkan kamera…")
+    /// Degrees from straight ahead to the route, for the approximate mode.
+    @Published private(set) var approximateAngle: Double?
+
+    static var isSupported: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        ARWorldTrackingConfiguration.isSupported
+        #endif
+    }
+
+    let view: ARView
+    private let anchor = AnchorEntity(world: .zero)
+    /// Children use route coordinates relative to `origin`, with the ground at y = 0.
+    private let content = Entity()
+    private var origin = RoutePoint(x: 0, y: 0)
+    private var trip: ARTrip?
+    private var alignment = ARAlignment()
+    private var gate = ARModeGate()
+    private var groundHeight: Float?
+    private var groundSeen = -Double.infinity
+    private var lastFix: Date?
+    private var lastRibbon: Double?
+    private var clock = 0.0
+    private var lastCheck = -Double.infinity
+    private var lastStyle = -Double.infinity
+    private var signTurn: Double?
+    private var updates: Cancellable?
+
+    private let ribbon = ModelEntity()
+    private let sign = ModelEntity()
+    private let pin = ModelEntity()
+    private let pillar = ModelEntity()
+    private let ring = ModelEntity()
+    private var chevrons: [ModelEntity] = []
+    private var chevronTexture: TextureResource?
+    private var signTextures: [String: TextureResource] = [:]
+
+    private static let ribbonLength = 25.0
+    private static let chevronSpacing = 2.5
+    private static let chevronRange = 1.5...14.0
+    private static let destinationRange = 60.0
+
+    init() {
+        #if targetEnvironment(simulator)
+        view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
+        view.environment.background = .color(UIColor(red: 0.42, green: 0.44, blue: 0.47, alpha: 1))
+        let camera = PerspectiveCamera()
+        camera.camera.fieldOfViewInDegrees = 60
+        anchor.addChild(camera)
+        simulatedCamera = camera
+        #else
+        view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
+        #endif
+        view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disableGroundingShadows])
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = "Kamera AR dengan jalur rute"
+        view.scene.addAnchor(anchor)
+        anchor.addChild(content)
+        buildScene()
+    }
+
+    #if targetEnvironment(simulator)
+    private var simulatedCamera: PerspectiveCamera?
+    #endif
+
+    func start() {
+        #if !targetEnvironment(simulator)
+        let configuration = ARWorldTrackingConfiguration()
+        // x points east and z points south, using the compass.
+        configuration.worldAlignment = .gravityAndHeading
+        configuration.planeDetection = [.horizontal]
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentationWithDepth),
+           ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
+            // Pedestrians stay in front of the drawn path.
+            configuration.frameSemantics.insert(.personSegmentationWithDepth)
+        }
+        view.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+        #endif
+        alignment = ARAlignment()
+        groundHeight = nil
+        updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+            MainActor.assumeIsolated { self?.frame(event.deltaTime) }
+        }
+    }
+
+    func stop() {
+        updates?.cancel()
+        updates = nil
+        #if !targetEnvironment(simulator)
+        view.session.pause()
+        #endif
+    }
+
+    func update(_ trip: ARTrip) {
+        if trip.routeID != self.trip?.routeID {
+            alignment.resetPosition()
+            lastFix = nil
+            lastRibbon = nil
+        }
+        self.trip = trip
+    }
+
+    // MARK: Frame loop
+
+    private struct Camera {
+        var position: SIMD3<Float>
+        var forward: SIMD3<Float>
+        var trackingNormal: Bool
+
+        var ground: RoutePoint { RoutePoint(x: Double(position.x), y: Double(position.z)) }
+    }
+
+    private func frame(_ delta: TimeInterval) {
+        clock += delta
+        guard let trip else { return }
+        let camera = readCamera(trip)
+        if let camera { align(trip, camera) }
+        if clock - lastCheck >= 0.25 {
+            lastCheck = clock
+            if let camera { findGround(camera) }
+            check(trip, camera)
+        }
+        let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
+        content.isEnabled = visible
+        guard visible, let camera, let progress = trip.progress else { return }
+        place()
+        draw(trip, camera, progress)
+    }
+
+    private func readCamera(_ trip: ARTrip) -> Camera? {
+        #if targetEnvironment(simulator)
+        guard let progress = trip.progress, let p = trip.route.point(at: progress),
+              let d = trip.route.tangent(at: progress), let simulatedCamera else { return nil }
+        // Relative to a fixed world point, like a real session.
+        if !alignment.isReady { simulatedBase = p }
+        let position = SIMD3<Float>(Float(p.x - simulatedBase.x), 1.5, Float(p.y - simulatedBase.y))
+        let forward = SIMD3<Float>(Float(d.x), -0.25, Float(d.y))
+        simulatedCamera.look(at: position + forward, from: position, relativeTo: nil)
+        return Camera(position: position, forward: normalize(forward), trackingNormal: true)
+        #else
+        guard let current = view.session.currentFrame else { return nil }
+        let transform = current.camera.transform
+        let position = SIMD3<Float>(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z)
+        let forward = -SIMD3<Float>(transform.columns.2.x, transform.columns.2.y, transform.columns.2.z)
+        var normal = false
+        if case .normal = current.camera.trackingState { normal = true }
+        return Camera(position: position, forward: forward, trackingNormal: normal)
+        #endif
+    }
+
+    #if targetEnvironment(simulator)
+    private var simulatedBase = RoutePoint(x: 0, y: 0)
+    #endif
+
+    private func align(_ trip: ARTrip, _ camera: Camera) {
+        guard camera.trackingNormal, trip.guiding, let fix = trip.fixTime, fix != lastFix,
+              abs(fix.timeIntervalSinceNow) < 5, let accuracy = trip.accuracy,
+              let progress = trip.progress, let matched = trip.route.point(at: progress) else { return }
+        lastFix = fix
+        // The fix was already matched to the route, so the path starts where the user walks.
+        alignment.add(route: matched, world: camera.ground, accuracy: accuracy)
+    }
+
+    private func findGround(_ camera: Camera) {
+        #if targetEnvironment(simulator)
+        groundHeight = 0
+        groundSeen = clock
+        #else
+        for part in [0.7, 0.82] {
+            let point = CGPoint(x: view.bounds.midX, y: view.bounds.height * part)
+            let hit = view.raycast(from: point, allowing: .existingPlaneGeometry, alignment: .horizontal).first
+                ?? view.raycast(from: point, allowing: .estimatedPlane, alignment: .horizontal).first
+            guard let y = hit?.worldTransform.columns.3.y else { continue }
+            // Ignore tables, walls and floors of other levels.
+            let below = camera.position.y - y
+            guard below >= 0.8, below <= 2.2 else { continue }
+            groundHeight = groundHeight.map { abs($0 - y) > 0.6 ? y : $0 + (y - $0) * 0.3 } ?? y
+            groundSeen = clock
+            return
+        }
+        #endif
+    }
+
+    private func check(_ trip: ARTrip, _ camera: Camera?) {
+        let fresh = trip.fixTime.map { abs($0.timeIntervalSinceNow) < 15 } ?? false
+        // Someone who looks up keeps the ground found while walking on it.
+        let below = zip(camera, groundHeight).map { $0.position.y - $1 }
+        let groundFound = below.map { $0 >= 0.6 && $0 <= 2.4 } ?? false && clock - groundSeen < 20
+        let conditions = ARConditions(onRoute: trip.guiding || trip.arrived, accuracy: fresh ? trip.accuracy : nil,
+                                      headingAccuracy: trip.headingAccuracy, cameraReady: camera != nil,
+                                      trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound)
+        gate.update(conditions.mode, at: clock)
+        if mode != gate.mode { mode = gate.mode }
+
+        var angle: Double?
+        if mode == .approximate, let camera, let position = trip.position, let accuracy = trip.accuracy,
+           hypot(camera.forward.x, camera.forward.z) > 0.25,
+           let target = ARGuide.approximateBearing(route: trip.route, from: position, progress: trip.progress ?? 0,
+                                                   nextTurn: trip.nextTurn, accuracy: accuracy) {
+            let forward = ARAlignment.rotate(RoutePoint(x: Double(camera.forward.x), y: Double(camera.forward.z)), -alignment.yaw)
+            angle = ARGuide.wrap(target - ARGuide.bearing(RoutePoint(x: 0, y: 0), forward)).rounded()
+        }
+        if approximateAngle != angle { approximateAngle = angle }
+    }
+
+    private func zip<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
+        guard let a, let b else { return nil }
+        return (a, b)
+    }
+
+    /// Glides to the corrected position instead of jumping with every fix.
+    private func place() {
+        guard let target = alignment.world(origin) else { return }
+        let position = SIMD3<Float>(Float(target.x), groundHeight ?? 0, Float(target.y))
+        let rotation = simd_quatf(angle: Float(alignment.yaw), axis: [0, 1, 0])
+        if distance(content.position, position) > 8 || lastRibbon == nil {
+            content.position = position
+            content.orientation = rotation
+        } else {
+            content.position += (position - content.position) * 0.06
+            content.orientation = simd_slerp(content.orientation, rotation, 0.06)
+        }
+    }
+
+    // MARK: Objects
+
+    private func buildScene() {
+        content.isEnabled = false
+        chevronTexture = ARSprites.chevron()
+        signTextures["left"] = ARSprites.sign(turn: -90)
+        signTextures["right"] = ARSprites.sign(turn: 90)
+        signTextures["straight"] = ARSprites.sign(turn: nil)
+        let group = ModelSortGroup(depthPass: nil)
+        func add(_ entity: ModelEntity, _ mesh: MeshResource?, _ texture: TextureResource?, order: Int32) {
+            if let mesh { entity.model = ModelComponent(mesh: mesh, materials: [material(texture, 1)]) }
+            entity.components.set(ModelSortGroupComponent(group: group, order: order))
+            content.addChild(entity)
+        }
+        add(ribbon, ARMeshes.flat(width: 0.01, depth: 0.01), ARSprites.ribbon(), order: 0)
+        add(ring, ARMeshes.flat(width: 1.6, depth: 1.6), ARSprites.ring(), order: 1)
+        for _ in 0..<6 {
+            let chevron = ModelEntity()
+            add(chevron, ARMeshes.flat(width: 1, depth: 1), chevronTexture, order: 2)
+            chevrons.append(chevron)
+        }
+        add(pillar, ARMeshes.upright(width: 0.7, height: 12), ARSprites.pillar(), order: 3)
+        add(pin, ARMeshes.upright(width: 0.8, height: 1.2), ARSprites.pin(), order: 4)
+        add(sign, ARMeshes.upright(width: 1, height: 1), signTextures["straight"], order: 5)
+        ribbon.position.y = 0.02
+        ring.position.y = 0.03
+    }
+
+    private func material(_ texture: TextureResource?, _ opacity: Double) -> UnlitMaterial {
+        var material = UnlitMaterial()
+        material.color = .init(tint: .white, texture: texture.map { .init($0) })
+        material.blending = .transparent(opacity: .init(floatLiteral: Float(max(0, min(1, opacity)))))
+        return material
+    }
+
+    private func setOpacity(_ entity: ModelEntity, _ opacity: Double) {
+        entity.isEnabled = opacity > 0.01
+        guard entity.isEnabled, var material = entity.model?.materials.first as? UnlitMaterial else { return }
+        material.blending = .transparent(opacity: .init(floatLiteral: Float(min(1, opacity))))
+        entity.model?.materials = [material]
+    }
+
+    private func local(_ point: RoutePoint, _ height: Float) -> SIMD3<Float> {
+        [Float(point.x - origin.x), height, Float(point.y - origin.y)]
+    }
+
+    private func draw(_ trip: ARTrip, _ camera: Camera, _ progress: Double) {
+        let user = alignment.route(camera.ground) ?? RoutePoint(x: 0, y: 0)
+        if lastRibbon.map({ abs($0 - progress) > 0.5 }) ?? true {
+            // Keep vertices near zero so long routes stay precise.
+            if lastRibbon == nil, let p = trip.route.point(at: progress) { origin = p; place() }
+            lastRibbon = progress
+            let start = min(trip.route.total, progress + 0.8)
+            let end = min(trip.route.total, start + Self.ribbonLength)
+            let mesh = trip.arrived || end - start < 1 ? nil
+                : ARMeshes.ribbon(route: trip.route, from: start, to: end, width: 0.95, origin: origin)
+            ribbon.isEnabled = mesh != nil
+            if let mesh { ribbon.model?.mesh = mesh }
+        }
+        guard clock - lastStyle >= 1.0 / 15 else { return }
+        lastStyle = clock
+        // Effects step back while walking so the street stays easy to see.
+        let calm = trip.walking ? 0.55 : 1.0
+        if trip.arrived { ribbon.isEnabled = false }
+        drawChevrons(trip, progress)
+        drawSign(trip, camera, user, progress, calm)
+        drawDestination(trip, user, calm)
+    }
+
+    private func drawChevrons(_ trip: ARTrip, _ progress: Double) {
+        let near = Self.chevronRange.lowerBound, far = Self.chevronRange.upperBound
+        let first = ((progress + near) / Self.chevronSpacing).rounded(.up) * Self.chevronSpacing
+        for (i, chevron) in chevrons.enumerated() {
+            let at = first + Double(i) * Self.chevronSpacing
+            guard !trip.arrived, at < trip.route.total - 1, let p = trip.route.point(at: at),
+                  let d = trip.route.tangent(at: at) else { chevron.isEnabled = false; continue }
+            chevron.position = local(p, 0.05)
+            chevron.orientation = simd_quatf(angle: Float(atan2(-d.x, -d.y)), axis: [0, 1, 0])
+            let pulse = trip.reduceMotion ? 0.85 : 0.82 + 0.16 * sin(clock * 2.3 - at / Self.chevronSpacing * 0.84)
+            setOpacity(chevron, ARGuide.opacity(ahead: at - progress, near: near, far: far) * pulse)
+        }
+    }
+
+    private func drawSign(_ trip: ARTrip, _ camera: Camera, _ user: RoutePoint, _ progress: Double, _ calm: Double) {
+        guard !trip.arrived, let at = trip.nextTurn, at - progress > 2, at - progress < 30,
+              let p = trip.route.point(at: at), let turn = trip.route.turn(at: at) else {
+            sign.isEnabled = false
+            return
+        }
+        let name = abs(turn) < 30 ? "straight" : turn < 0 ? "left" : "right"
+        if signTurn != turn {
+            signTurn = turn
+            sign.model?.materials = [material(signTextures[name], 1)]
+        }
+        // Grows with distance, so the turn stays readable from 30 m.
+        let scale = Float(max(0.8, min(2.4, user.distance(to: p) / 9)))
+        sign.scale = [scale, scale, scale]
+        sign.position = local(p, 1.1)
+        face(sign, user)
+        setOpacity(sign, calm * ARGuide.ease((30 - (at - progress)) / 4))
+    }
+
+    private func drawDestination(_ trip: ARTrip, _ user: RoutePoint, _ calm: Double) {
+        let away = user.distance(to: trip.destination)
+        let opacity = calm * ARGuide.ease((Self.destinationRange - away) / 8)
+        let bob = trip.reduceMotion ? 0 : Float(0.08 * sin(clock * 2))
+        let scale = Float(max(1, min(3, away / 12)))
+        ring.position = local(trip.destination, 0.03)
+        pillar.position = local(trip.destination, 0)
+        pin.position = local(trip.destination, 1.2 + bob)
+        pin.scale = [scale, scale, scale]
+        face(pillar, user)
+        face(pin, user)
+        setOpacity(ring, opacity)
+        setOpacity(pillar, opacity * 0.8)
+        setOpacity(pin, opacity)
+    }
+
+    private func face(_ entity: Entity, _ user: RoutePoint) {
+        let dx = user.x - origin.x - Double(entity.position.x)
+        let dz = user.y - origin.y - Double(entity.position.z)
+        guard hypot(dx, dz) > 0.3 else { return }
+        entity.orientation = simd_quatf(angle: Float(atan2(dx, dz)), axis: [0, 1, 0])
+    }
+}

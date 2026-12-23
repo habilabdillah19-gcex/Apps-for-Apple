@@ -18,12 +18,14 @@ final class NavigationSession: ObservableObject {
             else if phase == .guiding { speak(instruction) }
         }
     }
-    private var geometry = RouteProgress(segments: [])
+    private(set) var geometry = RouteProgress(segments: [])
+    /// Changes with every new route, because each one has its own local origin.
+    private(set) var routeID = UUID()
     private var origin = MKMapPoint(x: 0, y: 0)
     private var scale = 1.0
     private var labels: [Int: String] = [:]
     private var stepStarts: [Int: Double] = [:]
-    private var progress: Double?
+    private(set) var progress: Double?
     private var lastTimestamp: Date?
     private var lastMatchTimestamp: Date?
     private var misses = 0
@@ -43,6 +45,7 @@ final class NavigationSession: ObservableObject {
         guard route.polyline.pointCount > 0 else { return false }
         let first = route.polyline.points()[0]
         origin = first
+        routeID = UUID()
         scale = MKMetersPerMapPointAtLatitude(first.coordinate.latitude)
         var segments: [RouteSegment] = []
         var offset = 0.0
@@ -143,6 +146,9 @@ final class NavigationSession: ObservableObject {
             if spokenStep != step { spokenStep = step; speak(instruction) }
         }
     }
+
+    /// A coordinate in the same local plane as `geometry`.
+    func local(_ coordinate: CLLocationCoordinate2D) -> RoutePoint { metric(MKMapPoint(coordinate)) }
 
     func beginRerouting() { pause(.rerouting, "Menghitung ulang rute…") }
 

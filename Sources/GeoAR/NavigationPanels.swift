@@ -53,6 +53,8 @@ struct ManeuverCard: View {
 struct NavigationCard: View {
     @ObservedObject var navigation: NavigationSession
     let destination: String
+    /// Nil when AR is not offered, such as when driving.
+    let openAR: (() -> Void)?
     let reroute: () -> Void
     let end: () -> Void
 
@@ -67,6 +69,11 @@ struct NavigationCard: View {
                     Text(destination).font(Theme.body()).lineLimit(2)
                 }
                 Spacer(minLength: 0)
+                if let openAR {
+                    Button("AR", action: openAR)
+                        .buttonStyle(SecondaryButtonStyle(color: Theme.mint))
+                        .accessibilityLabel("Buka kamera AR")
+                }
                 Button { navigation.voiceEnabled.toggle() } label: {
                     Image(systemName: navigation.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                         .foregroundStyle(navigation.voiceEnabled ? Theme.mint : Theme.text)

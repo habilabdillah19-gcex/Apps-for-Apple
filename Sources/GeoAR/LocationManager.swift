@@ -10,6 +10,11 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     private let manager = CLLocationManager()
 
+    /// Navigation needs fresh fixes even while the user stands still, or a stop looks like lost GPS.
+    var isNavigating = false {
+        didSet { manager.distanceFilter = isNavigating ? kCLDistanceFilterNone : 2 }
+    }
+
     var statusText: String {
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
