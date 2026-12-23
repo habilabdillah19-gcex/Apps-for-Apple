@@ -10,11 +10,11 @@ import java.util.List;
 final class PositionEngine {
     /** Steps alone carry the position this far past the last reading, no further. */
     static final double MAX_ALONE=20;
-    private double at=Double.NaN,variance=0,alone=0;private long stamp=0,lastStep=Long.MIN_VALUE/2;private int strayed=0;private double pace=Double.NaN;
+    private double at=Double.NaN,variance=0,alone=0;private long stamp=0,lastStep=Long.MIN_VALUE/2;private int strayed=0;private double pace=Double.NaN;private long distrust=0;
     boolean ready(){return Double.isFinite(at);}
     double at(){return at;}
     double sigma(){return Math.sqrt(variance);}
-    void reset(){at=Double.NaN;variance=0;alone=0;stamp=0;strayed=0;}
+    void reset(){at=Double.NaN;variance=0;alone=0;stamp=0;strayed=0;distrust=0;pace=Double.NaN;}
     void start(double progress,double accuracy,long nanos){at=progress;variance=square(Math.max(3,accuracy));alone=0;stamp=nanos;strayed=0;}
     private static double square(double v){return v*v;}
     /** One detected step. The heading may be unknown (NaN), then the walker is taken to follow the route, with less certainty. */
@@ -36,6 +36,7 @@ final class PositionEngine {
         if(!Double.isFinite(matched)||!(accuracy>0))return;
         if(!ready()){start(matched,accuracy,nanos);return;}
         double dt=Math.max(0,Math.min(10,(nanos-stamp)/1e9));if(nanos-stamp<400_000_000L)return;stamp=nanos;pace=speed;
+        if(nanos<distrust)speed=Double.NaN;
         boolean stepping=nanos-lastStep<2_000_000_000L;
         if(!stepping){
             // Wheelchair, stroller or smooth steps: the measured speed carries the position. Without one, readings count for more.
@@ -47,6 +48,9 @@ final class PositionEngine {
         double noise=square(Math.max(3,accuracy)),gap=matched-at;
         if(Math.abs(gap)>3*Math.sqrt(variance+noise)){if(++strayed>=3)start(matched,accuracy,nanos);return;}
         strayed=0;double gain=variance/(variance+noise);at=Math.max(0,Math.min(total,at+gain*gap));variance*=1-gain;
+        // Some devices report no movement while there is. The estimate may smooth a reading, never leave it behind.
+        double leash=Math.max(5,accuracy),held=Math.max(matched-leash,Math.min(matched+leash,at));
+        if(held!=at){at=held;if(!stepping)distrust=nanos+10_000_000_000L;}
     }
 
     /** Finds walking steps in the accelerometer. Works without a permission, unlike the system step sensor. */

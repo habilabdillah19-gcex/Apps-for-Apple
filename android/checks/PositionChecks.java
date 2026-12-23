@@ -42,6 +42,10 @@ public final class PositionChecks {
         e.start(50,5,0);e.fix(140,5,0,1_000_000_000L,200);e.fix(140,5,0,2_000_000_000L,200);check(e.at()<51,"one stray reading is ignored");
         e.fix(141,5,0,3_000_000_000L,200);check(Math.abs(e.at()-141)<.01,"three equal strays are believed");
         double held=e.at();e.fix(Double.NaN,5,0,4_000_000_000L,200);e.fix(100,0,0,5_000_000_000L,200);check(e.at()==held,"invalid readings change nothing");
+        for(double pace:new double[]{1.3,3}){
+            e.reset();double worst=0,late=0;for(int i=0;i<60;i++){e.fix(pace*i,20,0,(i+1)*1_000_000_000L,200);late=Math.abs(e.at()-pace*i);worst=Math.max(worst,late);}
+            check(worst<=20.01&&late<20,"a speed wrongly reported as zero cannot leave the walker behind");
+        }
         // 1.8 steps a second, device tilted, 50 readings a second.
         PositionEngine.Steps steps=new PositionEngine.Steps();Random r=new Random(4);int count=0;
         for(int i=0;i<50*20;i++){double t=i/50.0,a=9.81+2.2*Math.sin(2*Math.PI*1.8*t)+.25*r.nextGaussian();count+=steps.add((long)(t*1e9)+1,.5*a,.3*a,.812*a);}

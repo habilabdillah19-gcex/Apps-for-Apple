@@ -449,6 +449,8 @@ public class MainActivity extends Activity implements LocationListener {
         sheet.setTranslationY(side?insetTop+above+dp(8):0);
         float lift=side?0:-sheet.getHeight();undoBar.setTranslationY(lift);
         if(undoBar.getVisibility()==View.VISIBLE)lift-=undoBar.getHeight()+dp(8);mapTools.setTranslationY(lift);pickMapButton.setTranslationY(lift);
+        // A full card leaves no room for the round buttons below the search field.
+        mapTools.setVisibility(!side&&mapTools.getTop()+lift<topOverlay.getBottom()?View.INVISIBLE:View.VISIBLE);
     }
     private static int shown(View v){return v.getVisibility()==View.VISIBLE?v.getHeight():0;}
     // ---- Bottom card with three heights ----
@@ -458,7 +460,7 @@ public class MainActivity extends Activity implements LocationListener {
         return ScreenLayout.bodyMax(sidePanel(),level,root.getHeight()-insetTop-insetBottom,above,fixed,dp(48),dp(345));
     }
     private boolean canGrow(){return !sidePanel()&&(tall||collapsed||sheetBody.getHeight()>bodyMax(ScreenLayout.HALF));}
-    private boolean draggable(){return !navigating&&request==Request.NONE&&panel!=Panel.PICK&&arrivalDistance==null;}
+    private boolean draggable(){return !navigating&&request==Request.NONE&&panel!=Panel.PICK&&(arrivalDistance==null||panel!=Panel.MAIN);}
     private boolean dragSheet(View v,MotionEvent e){
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
@@ -536,7 +538,7 @@ public class MainActivity extends Activity implements LocationListener {
     /** Says what was removed and offers to put it back for a few seconds. */
     private void offerUndo(String what,Runnable action){
         undoText.setText(what);undoAction=action;undoBar.setVisibility(View.VISIBLE);placeFloating();
-        int wait=6000;
+        int wait=8000;
         if(Build.VERSION.SDK_INT>=29)wait=((android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE)).getRecommendedTimeoutMillis(wait,android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT|android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
         clock.removeCallbacks(hideUndo);clock.postDelayed(hideUndo,wait);
     }
@@ -648,7 +650,7 @@ public class MainActivity extends Activity implements LocationListener {
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_home,"Rumah","Rumah",()->chooseShortcut("home","Rumah")),1,true);
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_work,"Kantor","Kantor",()->chooseShortcut("work","Kantor")),1,false);
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_star,"Favorit","Tujuan tersimpan",()->open(Panel.EXPLORE)),1,false);
-        weighted(shortcuts,shortcut(R.drawable.ic_geoar_pin,"Kamera AR","Eksplorasi AR",this::requestDiscovery),1,false);
+        weighted(shortcuts,shortcut(R.drawable.ic_geoar_ar,"Kamera AR","Eksplorasi AR",this::requestDiscovery),1,false);
         append(sheetBody,shortcuts,0);
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",true,this::resumeSavedNavigation),4);
     }
@@ -659,14 +661,14 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout metrics=row();weighted(metrics,metric(arrivalDistance,walking?"jalan kaki":"mobil"),1,true);
         if(!arrivalTime.isEmpty())weighted(metrics,metric(arrivalTime,"waktu tempuh"),1,false);
         append(sheetBody,metrics,6);
-        append(sheetBody,text("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.",12,MUTED,false),6);
+        if(pendingTrip==null)append(sheetBody,text("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.",12,MUTED,false),6);
         if(pendingTrip!=null){
             LinearLayout ask=column();ask.setBackground(shape(CARD,20));ask.setPadding(dp(16),dp(12),dp(16),dp(8));
-            ask.addView(text("Catat di jurnal perjalanan?",16,INK,true));append(ask,text("Tempat, jarak, dan waktu disimpan hanya di perangkat ini. Bisa dimatikan atau dihapus di Pengaturan.",12,MUTED,false),2);
+            ask.addView(text("Catat di jurnal perjalanan?",16,INK,true));append(ask,text("Tempat, jarak, dan waktu, hanya di perangkat ini. Bisa dihapus di Pengaturan.",12,MUTED,false),2);
             LinearLayout answers=row();weighted(answers,choice("Catat",true,()->allowJournal(true)),1,true);weighted(answers,button("Jangan",false,()->allowJournal(false)),1,false);append(ask,answers,6);append(sheetBody,ask,6);
         }else if(!journalNote.isEmpty())append(sheetBody,linkRow(R.drawable.ic_geoar_journal,"Buka jurnal",journalNote,()->open(Panel.JOURNAL)),6);
         append(footer,button("Selesai",true,this::clearDestination),6);
-        append(footer,button("Simpan tempat ini",false,()->open(Panel.SAVE)),0);
+        if(pendingTrip==null)append(footer,button("Simpan tempat ini",false,()->open(Panel.SAVE)),0);
     }
     private void beginPick(LatLng initial){
         if(navigating||request!=Request.NONE||(panel!=Panel.MAIN&&panel!=Panel.RESULTS))return;
@@ -789,7 +791,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void explorePanel(){
         heading.setText("Jelajah");
-        append(sheetBody,linkRow(R.drawable.ic_geoar_pin,"Eksplorasi AR","Lihat landmark sekitar lewat kamera",this::requestDiscovery),0);
+        append(sheetBody,linkRow(R.drawable.ic_geoar_ar,"Eksplorasi AR","Lihat landmark sekitar lewat kamera",this::requestDiscovery),0);
         append(sheetBody,text("Tujuan tersimpan",14,INK,true),6);
         for(String key:new String[]{"home","work"}){
             Network.Place p=stored(key);String label=key.equals("home")?"Rumah":"Kantor";
@@ -846,7 +848,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
         if(on||!summary.places.isEmpty()||summary.walked>0){
             LinearLayout totals=row();
-            weighted(totals,metric(JournalMath.km(summary.walked)+" km","jalan kaki"),1,true);weighted(totals,metric(""+summary.places.size(),"tempat"),1,false);weighted(totals,metric(""+summary.trips,"perjalanan"),1,false);append(sheetBody,totals,4);
+            weighted(totals,metric(summary.walked<1000?distance(summary.walked):JournalMath.km(summary.walked)+" km","jalan kaki"),1,true);weighted(totals,metric(""+summary.places.size(),"tempat"),1,false);weighted(totals,metric(""+summary.trips,"perjalanan"),1,false);append(sheetBody,totals,4);
             goals();
             append(sheetBody,text("Tempat ditemukan",16,INK,true),6);
             append(sheetBody,text(summary.places.isEmpty()?"Belum ada. Tempat masuk ke sini setelah Anda tiba dengan navigasi.":"Ketuk untuk pergi lagi, geser ke kiri untuk menghapus.",12,MUTED,false),2);
