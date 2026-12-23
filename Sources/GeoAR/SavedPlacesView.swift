@@ -17,10 +17,9 @@ extension SavedPlace {
 
 struct SavedPlacesView: View {
     @Binding var book: PlaceBook
-    @Binding var plan: TripPlan
-    let startPlan: (SavedPlace) -> Void
     let select: (SavedPlace) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var toast: Toast?
 
     var body: some View {
         NavigationStack {
@@ -28,46 +27,53 @@ struct SavedPlacesView: View {
                 Section("Akses cepat") {
                     if let home = book.home {
                         row(home, "Rumah", "house.fill")
-                            .swipeActions { Button("Hapus", role: .destructive) { book.home = nil } }
+                            .swipeActions { Button("Hapus", role: .destructive) { change("Rumah dihapus") { $0.home = nil } } }
                     }
                     if let work = book.work {
                         row(work, "Kantor", "briefcase.fill")
-                            .swipeActions { Button("Hapus", role: .destructive) { book.work = nil } }
+                            .swipeActions { Button("Hapus", role: .destructive) { change("Kantor dihapus") { $0.work = nil } } }
                     }
                     if book.home == nil || book.work == nil {
                         Text("Cari tujuan, lalu ketuk ikon bintang di ringkasan rute untuk mengatur Rumah atau Kantor.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Section {
-                    NavigationLink {
-                        PlanView(plan: $plan, start: startPlan)
-                    } label: {
-                        Label(plan.stops.isEmpty ? "Rencana perjalanan"
-                              : "Rencana perjalanan · \(plan.completed) dari \(plan.stops.count) selesai", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    }
-                }
                 Section("Favorit") {
                     if book.favorites.isEmpty { Text("Belum ada favorit").foregroundStyle(.secondary) }
                     ForEach(book.favorites) { place in row(place, place.name, "star.fill") }
-                        .onDelete { book.favorites.remove(atOffsets: $0) }
+                        .onDelete { offsets in change("Favorit dihapus") { $0.favorites.remove(atOffsets: offsets) } }
                 }
                 Section {
                     Toggle("Simpan riwayat tujuan", isOn: $book.historyEnabled)
-                    ForEach(book.recent) { place in row(place, place.name, "clock") }
-                        .onDelete { book.recent.remove(atOffsets: $0) }
+                    ForEach(book.recent) { place in
+                        row(place, place.name, "clock")
+                            .swipeActions(edge: .leading) {
+                                Button(book.contains(place) ? "Hapus favorit" : "Favorit", systemImage: "star") {
+                                    change(book.contains(place) ? "Favorit dihapus" : "Ditambahkan ke favorit") { $0.toggleFavorite(place) }
+                                }
+                                .tint(Theme.mint)
+                            }
+                    }
+                    .onDelete { offsets in change("Riwayat dihapus") { $0.recent.remove(atOffsets: offsets) } }
                     if !book.recent.isEmpty {
-                        Button("Hapus semua riwayat", role: .destructive) { book.recent.removeAll() }
+                        Button("Hapus semua riwayat", role: .destructive) { change("Riwayat dihapus") { $0.recent.removeAll() } }
                     }
                 } footer: {
                     Text("Hingga 10 tujuan terakhir disimpan di perangkat saat navigasi dimulai. Menonaktifkan riwayat akan menghapus daftar ini.")
                 }
             }
             .sheetStyle()
+            .toast($toast)
             .navigationTitle("Tujuan saya")
             .toolbar { Button("Tutup") { dismiss() } }
         }
         .tint(Theme.mint)
+    }
+
+    private func change(_ text: String, _ edit: (inout PlaceBook) -> Void) {
+        let old = book
+        edit(&book)
+        toast = Toast(text: text) { book = old }
     }
 
     private func row(_ place: SavedPlace, _ title: String, _ symbol: String) -> some View {

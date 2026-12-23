@@ -4,6 +4,7 @@ import UIKit
 
 /// The simulator has no camera, so an invented street at dusk stands in for the picture.
 /// Never part of the app on a device. The buildings are not real places.
+/// With GEOAR_SIM_WALK set to a folder of rendered frames, a walk through a photographed street is shown instead.
 @MainActor
 final class SimulatedStreet {
     let root = Entity()
@@ -11,7 +12,51 @@ final class SimulatedStreet {
     private let sky = ModelEntity()
     private var random = SeededRandom()
 
+    /// A walk toward Tugu Kujang, rendered from one photo by Showcase/scene.py. Every frame is the view
+    /// `step` meters further along the straight path. The values match Showcase/frames.py.
+    struct Walk {
+        /// Focal length and vanishing point of the path in pixels, and the window of the frame around it.
+        static let focal: Float = 716, centerX: Float = 235, centerY: Float = 458, distance: Float = 160
+        static let left: Float = 40, top: Float = -15, size = SIMD2<Float>(860, 1360)
+        static let first = -4.0, last = 22.0, step = 0.05
+        /// One meter in the photo is a little shorter than a real one.
+        static let meter = 1.5 / 1.45
+        static let pitch: Float = 0.149, fieldOfView: Float = 72
+        /// Where the monument stands, in meters ahead of the photographer and to the right of the path.
+        static let landmark = RoutePoint(x: 13.2, y: 47.6)
+        /// Meters walked when the camera opens and when the trip ends.
+        static let opening = -3.0, arrival = 21.0, corner = 15.0
+        /// The video plays the recording faster, so that the slow simulator still gives a smooth picture.
+        static let slowdown = ProcessInfo.processInfo.environment["GEOAR_SIM_SLOW"].flatMap(Double.init) ?? 1
+
+        let folder: URL
+        let entity: ModelEntity
+        let texture: TextureResource
+
+        /// The monument seen from `walked` meters along the path: ahead and to the right.
+        static func view(_ walked: Double) -> (ahead: Double, right: Double) { (landmark.y - walked, landmark.x) }
+        static func bearing(_ walked: Double) -> Double { atan2(view(walked).right, view(walked).ahead) }
+
+        static func frame(_ index: Int, in folder: URL) -> CGImage? {
+            UIImage(contentsOfFile: folder.appendingPathComponent(String(format: "%04d.jpg", index)).path)?.cgImage
+        }
+    }
+    let walk: Walk?
+    private var shown = 0
+
     init() {
+        walk = ProcessInfo.processInfo.environment["GEOAR_SIM_WALK"].map { URL(fileURLWithPath: $0) }.flatMap { folder in
+            guard let image = Walk.frame(0, in: folder),
+                  let texture = try? TextureResource.generate(from: image, options: Self.frameOptions) else { return nil }
+            var material = UnlitMaterial()
+            material.color = .init(tint: .white, texture: .init(texture))
+            let size = Walk.size / Walk.focal * Walk.distance
+            return Walk(folder: folder, entity: ModelEntity(mesh: .generatePlane(width: size.x, height: size.y), materials: [material]), texture: texture)
+        }
+        if let walk {
+            root.addChild(walk.entity)
+            return
+        }
         root.addChild(city)
         root.addChild(sky)
         if let image = Self.gradient([(0, 0x141A3C), (0.36, 0x2C2F63), (0.47, 0x9A5A86), (0.5, 0xF0A07A), (0.52, 0x23263F), (1, 0x1B1E30)]) {
@@ -20,10 +65,31 @@ final class SimulatedStreet {
         }
     }
 
-    func follow(_ position: SIMD3<Float>) { sky.setPosition(position, relativeTo: nil) }
+    private static let frameOptions = TextureResource.CreateOptions(semantic: .color, mipmapsMode: .none)
+
+    /// `axis` is the direction of the path, and `walked` the distance along it in meters.
+    func follow(_ position: SIMD3<Float>, axis: SIMD2<Float>, walked: Double) {
+        guard let walk else {
+            sky.setPosition(position, relativeTo: nil)
+            return
+        }
+        let at = min(max(walked / Walk.meter, Walk.first), Walk.last)
+        let index = Int(((at - Walk.first) / Walk.step).rounded())
+        if index != shown, let image = Walk.frame(index, in: walk.folder) {
+            shown = index
+            try? walk.texture.replace(withImage: image, options: Self.frameOptions)
+        }
+        let scale = Walk.distance / Walk.focal
+        let right = (Walk.left + Walk.size.x / 2 - Walk.centerX) * scale, up = (Walk.centerY - Walk.top - Walk.size.y / 2) * scale
+        let place = SIMD3(position.x + axis.x * Walk.distance - axis.y * right, position.y + up,
+                          position.z + axis.y * Walk.distance + axis.x * right)
+        walk.entity.setPosition(place, relativeTo: nil)
+        walk.entity.setOrientation(simd_quatf(angle: atan2(-axis.x, -axis.y), axis: [0, 1, 0]), relativeTo: nil)
+    }
 
     /// Coordinates are relative to `origin`. Without a route the user stands on a crossing.
     func build(_ route: RouteProgress, origin: RoutePoint) {
+        guard walk == nil else { return }
         city.children.removeAll()
         random = SeededRandom()
         let ground = ModelEntity(mesh: .generatePlane(width: 900, depth: 900), materials: [Self.color(0x262A42)])

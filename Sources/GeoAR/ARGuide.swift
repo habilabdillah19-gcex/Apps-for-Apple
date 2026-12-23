@@ -9,7 +9,14 @@ extension RouteProgress {
         guard let first = segments.first, let last = segments.last else { return nil }
         if distance <= 0 { return first.start }
         if distance >= total { return last.end }
-        guard let segment = segments.last(where: { $0.offset <= distance }), segment.length > 0 else { return last.end }
+        // Binary search, because the AR scene asks for many points per frame and long routes have many segments.
+        var low = 0, high = segments.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if segments[middle].offset <= distance { low = middle } else { high = middle - 1 }
+        }
+        let segment = segments[low]
+        guard segment.length > 0 else { return last.end }
         let t = min(1, (distance - segment.offset) / segment.length)
         return RoutePoint(x: segment.start.x + (segment.end.x - segment.start.x) * t,
                           y: segment.start.y + (segment.end.y - segment.start.y) * t)
@@ -51,9 +58,15 @@ enum ARGuide {
         return x * x * (3 - 2 * x)
     }
 
-    /// Fades a ground arrow in just ahead of the user and out at the far end.
-    static func opacity(ahead: Double, near: Double, far: Double) -> Double {
-        ease((ahead - near) / 1.4) * ease((far - ahead) / 3)
+    /// Slowest speed in m/s at which the GPS course is steady enough to turn the scene.
+    static let courseSpeed = 4.0
+
+    /// How far away a turn sign is drawn in a vehicle: near enough to read, and closer as the turn comes.
+    static func signDistance(_ away: Double, range: Double) -> Double { 9 + 15 * min(1, max(0, away / range)) }
+
+    /// GPS reports once per second. In between, a vehicle goes on along the route at the same speed.
+    static func ahead(_ progress: Double, speed: Double, age: Double, total: Double) -> Double {
+        min(total, progress + max(0, speed) * min(2, max(0, age)))
     }
 
     /// Bearing to a point on the route when the position is too uncertain for ground arrows.
@@ -75,10 +88,17 @@ enum ARGuide {
 enum ARMode: Equatable {
     /// Path and arrows on the ground.
     case full
+    /// In a vehicle: the turn sign and the destination in their directions, nothing fixed to the road.
+    case driving
     /// One yellow arrow toward the route.
     case approximate
     /// Camera guidance is unavailable; the text says why.
     case unavailable(String)
+
+    var isAvailable: Bool {
+        if case .unavailable = self { return false }
+        return true
+    }
 }
 
 struct ARConditions {
@@ -88,11 +108,20 @@ struct ARConditions {
     var cameraReady: Bool
     var trackingNormal: Bool
     var groundFound: Bool
+    var tooHot = false
+    /// In a vehicle, where the direction of travel replaces the compass.
+    var driving = false
+    var courseKnown = false
 
     var mode: ARMode {
+        guard !tooHot else { return .unavailable("iPhone terlalu panas untuk AR. Gunakan peta dulu.") }
         guard cameraReady else { return .unavailable("Menyiapkan kamera…") }
         guard let accuracy, accuracy >= 0, accuracy <= ARGuide.maxApproximateAccuracy else {
             return .unavailable("Lokasi belum akurat. Gunakan peta.")
+        }
+        if driving {
+            guard courseKnown || (headingAccuracy ?? -1) >= 0 else { return .unavailable("Arah belum diketahui. Mulai berjalan, lalu tunggu sebentar.") }
+            return onRoute ? .driving : .approximate
         }
         guard let headingAccuracy, headingAccuracy >= 0 else {
             return .unavailable("Kompas belum siap. Gunakan peta.")
@@ -138,6 +167,13 @@ struct ARAlignment {
     func route(_ world: RoutePoint) -> RoutePoint? {
         guard let shift else { return nil }
         return Self.rotate(RoutePoint(x: world.x - shift.x, y: world.y - shift.y), -yaw)
+    }
+
+    /// In a vehicle the metal disturbs the compass. The phone sits in a mount and faces forward,
+    /// so the direction of travel from GPS shows how far the camera heading is off. Both are bearings in degrees.
+    mutating func follow(course: Double, camera: Double, first: Bool) {
+        let error = ARGuide.wrap(course - camera - yaw * 180 / .pi)
+        yaw += (first ? 1 : 0.25) * error * .pi / 180
     }
 
     /// A new route has its own origin, but the compass correction still applies.

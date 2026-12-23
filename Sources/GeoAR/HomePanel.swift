@@ -9,8 +9,6 @@ struct HomePanel: View {
     let discard: () -> Void
     let open: (SavedPlace) -> Void
     let showPlaces: () -> Void
-    let explore: () -> Void
-    let showJournal: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
@@ -40,8 +38,6 @@ struct HomePanel: View {
             shortcut("Rumah", "house", isSet: book.home != nil) { go(book.home) }
             shortcut("Kantor", "briefcase", isSet: book.work != nil) { go(book.work) }
             shortcut("Favorit", "star", isSet: true, action: showPlaces)
-            if ARRouteController.isSupported { shortcut("Jelajah", "binoculars", isSet: true, action: explore) }
-            shortcut("Jurnal", "book", isSet: true, action: showJournal)
         }
     }
 

@@ -10,14 +10,14 @@ final class GeoARUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(home: CLLocationCoordinate2D) -> XCUIApplication {
+    private func launch(home: CLLocationCoordinate2D, appearance: String = "Gelap") -> XCUIApplication {
         move(to: start)
         let app = XCUIApplication()
         let book = """
         {"home":{"name":"Rumah Uji","latitude":\(home.latitude),"longitude":\(home.longitude)},"favorites":[],"historyEnabled":false,"recent":[]}
         """
         let hex = Data(book.utf8).map { String(format: "%02x", $0) }.joined()
-        app.launchArguments = ["-geoar.places.v1", "<\(hex)>"]
+        app.launchArguments = ["-geoar.places.v1", "<\(hex)>", "-geoar.appearance", appearance]
         app.launch()
         return app
     }
@@ -50,7 +50,8 @@ final class GeoARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
         sleep(4)
         snap("3-pratinjau-mobil")
-        app.buttons["Tampilkan citra satelit"].tap()
+        app.buttons["Jenis peta dan tema"].tap()
+        app.buttons["Citra satelit"].tap()
         sleep(4)
         snap("4-satelit")
         app.buttons["Bersihkan tujuan"].tap()
@@ -106,6 +107,7 @@ final class GeoARUITests: XCTestCase {
             app.buttons["Selesai"].tap()
             XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
             app.buttons["Jurnal"].tap()
+            sleep(1)
             XCTAssertTrue(app.staticTexts["Jurnal perjalanan"].waitForExistence(timeout: 5))
             sleep(1)
             snap("9-jurnal")
@@ -157,21 +159,23 @@ final class GeoARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
         app.buttons["Kelola tujuan"].tap()
         app.buttons["Tambah ke rencana perjalanan"].tap()
+        XCTAssertTrue(app.buttons["Urungkan"].waitForExistence(timeout: 3))
+        snap("13-pilih-titik-2")
         app.buttons["Petunjuk rute"].tap()
+        XCTAssertTrue(app.buttons["Coba simulasi rute ini"].waitForExistence(timeout: 3))
+        snap("13-pilih-titik-3")
         app.buttons["Coba simulasi rute ini"].tap()
         XCTAssertTrue(app.staticTexts["Simulasi. Posisi ini bukan lokasi Anda."].waitForExistence(timeout: 5))
         sleep(4)
         snap("14-simulasi")
         app.buttons["Akhiri navigasi"].tap()
         app.buttons["Bersihkan tujuan"].tap()
-        app.buttons["Favorit"].tap()
-        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rencana perjalanan'")).firstMatch
-        XCTAssertTrue(plan.waitForExistence(timeout: 5))
-        plan.tap()
+        app.buttons["Perjalanan"].tap()
         XCTAssertTrue(app.buttons["Ekspor rencana"].waitForExistence(timeout: 5))
         snap("15-rencana")
-        app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Tutup"].firstMatch.tap()
+        app.buttons["Hapus rencana"].tap()
+        app.buttons["Urungkan"].tap()
+        XCTAssertTrue(app.buttons["Ekspor rencana"].waitForExistence(timeout: 3))
         app.buttons["Jelajah"].tap()
         XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
         for index in 0..<12 {
@@ -182,6 +186,89 @@ final class GeoARUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label MATCHES '.+, [0-9]+ m'")).firstMatch.exists, "Label tempat tidak tampil")
         app.buttons["Tutup Jelajah AR"].tap()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+    }
+
+    /// The camera also guides toward a destination that is kilometers away.
+    func testFarDestination() async throws {
+        let home = CLLocationCoordinate2D(latitude: -0.4740, longitude: 117.1660)
+        let points = try await walkingRoute(to: home)
+        let app = await MainActor.run { launch(home: home) }
+        await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Jalan kaki"].tap()
+            XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
+            app.buttons["Mulai jalan"].tap()
+            app.buttons["Buka kamera AR"].tap()
+            let compass = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Kompas' AND value CONTAINS 'tujuan'")).firstMatch
+            for (index, point) in points.prefix(24).enumerated() {
+                move(to: point)
+                usleep(900_000)
+                if index % 6 == 5 { snap("23-jauh-\(index)") }
+            }
+            XCTAssertTrue(compass.waitForExistence(timeout: 5), "Arah tujuan jauh tidak tampil")
+        }
+    }
+
+    /// In a vehicle the camera shows turns early, and touching the screen is not needed on the way.
+    func testDrivingCamera() async throws {
+        let home = CLLocationCoordinate2D(latitude: -0.4740, longitude: 117.1660)
+        let points = try await route(to: home, by: .automobile)
+        let app = await MainActor.run { launch(home: home) }
+        await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Mulai navigasi"].tap()
+            app.buttons["Buka kamera AR"].tap()
+            for (index, point) in points.prefix(24).enumerated() {
+                move(to: point)
+                usleep(900_000)
+                if index % 4 == 3 { snap("24-kendaraan-\(index)") }
+            }
+            let caution = app.staticTexts["Pasang HP di dudukan. Jangan sentuh layar saat berkendara."]
+            XCTAssertTrue(caution.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Kembali ke peta"].isHittable)
+        }
+    }
+
+    /// Every card must stay reachable on a phone held sideways, in the light theme too.
+    func testLightAndLandscape() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch(home: farHome, appearance: "Terang")
+        XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+        sleep(4)
+        snap("17-terang")
+        app.buttons["Jurnal"].tap()
+        XCTAssertTrue(app.staticTexts["Jurnal perjalanan"].waitForExistence(timeout: 5))
+        snap("18-terang-jurnal")
+        app.buttons["Peta"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        XCTAssertTrue(app.buttons["Rumah"].isHittable && app.buttons["Jurnal"].isHittable)
+        snap("19-mendatar")
+        app.buttons["Rumah"].tap()
+        XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+        app.buttons["Jalan kaki"].tap()
+        XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
+        sleep(3)
+        snap("20-mendatar-pratinjau")
+        app.buttons["Mulai jalan"].tap()
+        XCTAssertTrue(app.buttons["Buka kamera AR"].waitForExistence(timeout: 5))
+        for index in 0..<4 {
+            move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index % 2) * 0.00002, longitude: start.longitude))
+            usleep(900_000)
+        }
+        snap("21-mendatar-navigasi")
+        app.buttons["Buka kamera AR"].tap()
+        XCTAssertTrue(app.buttons["Kembali ke peta"].waitForExistence(timeout: 5))
+        for index in 0..<4 {
+            move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index % 2) * 0.00002, longitude: start.longitude))
+            usleep(900_000)
+        }
+        XCTAssertTrue(app.buttons["Kembali ke peta"].isHittable && app.buttons["Akhiri navigasi"].isHittable)
+        snap("22-mendatar-ar")
     }
 
     /// Guidance relies on MapKit giving the maneuver at the end of each step, not at its start.
@@ -241,10 +328,14 @@ final class GeoARUITests: XCTestCase {
 
     /// The same request the app makes, resampled to about 25 m between fixes.
     private func walkingRoute(to home: CLLocationCoordinate2D) async throws -> [CLLocationCoordinate2D] {
+        try await route(to: home, by: .walking)
+    }
+
+    private func route(to home: CLLocationCoordinate2D, by transport: MKDirectionsTransportType) async throws -> [CLLocationCoordinate2D] {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: home))
-        request.transportType = .walking
+        request.transportType = transport
         request.requestsAlternateRoutes = true
         let routes = try await MKDirections(request: request).calculate().routes
         let route = try XCTUnwrap(routes.min { $0.expectedTravelTime < $1.expectedTravelTime })
