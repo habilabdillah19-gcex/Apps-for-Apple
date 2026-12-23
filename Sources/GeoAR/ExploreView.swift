@@ -26,6 +26,16 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
     case facility = "Fasilitas", other = "Lainnya"
     var id: String { rawValue }
 
+    var symbol: String {
+        switch self {
+        case .landmark: "building.columns.fill"
+        case .food: "fork.knife"
+        case .transport: "bus.fill"
+        case .facility: "cross.case.fill"
+        case .all, .other: "mappin"
+        }
+    }
+
     init(_ category: MKPointOfInterestCategory?) {
         switch category {
         case .park?, .museum?, .nationalPark?, .zoo?, .aquarium?, .beach?, .amusementPark?, .stadium?, .theater?: self = .landmark
@@ -94,6 +104,7 @@ struct ExploreView: View {
     @State private var frameID = UUID()
     @State private var category = PlaceCategory.all
     @State private var selected: ARLabel?
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         ZStack {
@@ -103,7 +114,9 @@ struct ExploreView: View {
             VStack(spacing: 0) {
                 header
                 Spacer(minLength: 0)
-                footer
+                // Reaches the edges of the screen, so the next place looks cut off and invites a swipe.
+                if height != .compact { places.padding(.horizontal, -16) }
+                footer.padding(.top, 8)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -142,11 +155,27 @@ struct ExploreView: View {
         .overStreet()
     }
 
+    @ViewBuilder private var places: some View {
+        if !carousel.isEmpty { PlaceCarousel(items: carousel, heading: controller.heading, open: open) }
+    }
+
+    private var caution: some View {
+        Text("Posisi tempat berasal dari peta dan hanya perkiraan. Perhatikan sekitar.")
+            .font(Theme.body(12, bold: true, relativeTo: .caption))
+            .overStreet()
+    }
+
     private var footer: some View {
         HStack(alignment: .bottom, spacing: 16) {
-            Text("Posisi tempat berasal dari peta dan hanya perkiraan. Perhatikan sekitar.")
-                .font(Theme.body(12, bold: true, relativeTo: .caption))
-                .overStreet()
+            // A phone on its side has no height for a second row.
+            if height == .compact {
+                VStack(alignment: .leading, spacing: 4) {
+                    places
+                    caution
+                }
+            } else {
+                caution
+            }
             Spacer(minLength: 0)
             Menu {
                 Picker("Kategori", selection: $category) {
@@ -160,9 +189,21 @@ struct ExploreView: View {
         }
     }
 
+    private var carousel: [PlaceCarousel.Item] {
+        guard let location = locationManager.location else { return [] }
+        let user = MKMapPoint(location.coordinate)
+        return shown.map { item in
+            let point = MKMapPoint(CLLocationCoordinate2D(latitude: item.place.latitude, longitude: item.place.longitude))
+            let bearing = ARGuide.bearing(RoutePoint(x: user.x, y: user.y), RoutePoint(x: point.x, y: point.y))
+            return .init(place: item, meters: user.distance(to: point), bearing: bearing)
+        }
+    }
+
+    private var shown: [NearbyPlace] { nearby.places.filter { category == .all || $0.category == category } }
+
     /// Says that there are places when none is in the camera's direction.
     private var hint: String {
-        let count = nearby.places.filter { category == .all || $0.category == category }.count
+        let count = shown.count
         if nearby.places.isEmpty { return "Mencari tempat di sekitar Anda…" }
         if count == 0 { return "Tidak ada \(category.rawValue.lowercased()) di sekitar sini." }
         guard controller.mode == .full, controller.labels.isEmpty else { return "\(count) tempat di sekitar Anda" }
@@ -187,9 +228,77 @@ struct ExploreView: View {
                       fixTime: location?.timestamp, accuracy: location?.horizontalAccuracy,
                       headingAccuracy: headingAccuracy, nextTurn: nil, destination: RoutePoint(x: 0, y: 0),
                       guiding: false, arrived: false, walking: false, reduceMotion: true, exploring: true,
-                      places: nearby.places.filter { category == .all || $0.category == category }.compactMap { item in
+                      places: shown.compactMap { item in
                           frame.map { ARPlace(item.place, $0) }
                       })
+    }
+}
+
+/// The nearest places side by side, without cards. A swipe moves on by one place, and a tap makes it the destination.
+struct PlaceCarousel: View {
+    struct Item: Identifiable {
+        let place: NearbyPlace
+        let meters: Double
+        /// Degrees clockwise from north.
+        let bearing: Double
+        var id: String { place.id }
+    }
+
+    let items: [Item]
+    let heading: Int?
+    let open: (SavedPlace) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 8) {
+                ForEach(items) { item in
+                    Button { open(item.place.place) } label: { label(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(description(item))
+                        .accessibilityHint("Jadikan tujuan")
+                        .scrollTransition { content, phase in
+                            content.scaleEffect(reduceMotion || phase.isIdentity ? 1 : 0.86).opacity(phase.isIdentity ? 1 : 0.5)
+                        }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .frame(height: 118)
+    }
+
+    private func label(_ item: Item) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: item.place.category.symbol)
+                .font(.system(size: 20, weight: .bold))
+                .frame(width: 52, height: 52)
+                .background(Theme.ink.opacity(0.5), in: Circle())
+                .overlay(Circle().strokeBorder(Theme.arMint.opacity(0.7), lineWidth: 2.4))
+            Text(item.place.place.name)
+                .font(Theme.body(13, bold: true, relativeTo: .footnote))
+                .lineLimit(1)
+            HStack(spacing: 4) {
+                if let turn = turn(item) {
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .heavy)).rotationEffect(.degrees(turn))
+                }
+                Text(TravelFormat.distance(item.meters)).font(Theme.title(15, relativeTo: .footnote))
+            }
+            .foregroundStyle(Theme.arMint)
+        }
+        .foregroundStyle(.white)
+        .frame(width: 112)
+        .overStreet()
+        .contentShape(Rectangle())
+    }
+
+    /// Degrees from the camera to the place, positive to the right.
+    private func turn(_ item: Item) -> Double? { heading.map { ARGuide.wrap(item.bearing - Double($0)) } }
+
+    private func description(_ item: Item) -> String {
+        let side = turn(item).map { abs($0) < 20 ? ", di depan" : abs($0) > 150 ? ", di belakang" : $0 < 0 ? ", di kiri" : ", di kanan" } ?? ""
+        return "\(item.place.place.name), jarak \(TravelFormat.distance(item.meters))\(side)"
     }
 }
 

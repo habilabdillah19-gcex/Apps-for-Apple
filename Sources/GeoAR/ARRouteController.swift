@@ -526,7 +526,7 @@ final class ARRouteController: ObservableObject {
         guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return result }
         let limit = trip.exploring ? 6 : 3
         let bounds = view.bounds.insetBy(dx: 60, dy: 0)
-        let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
+        let band = (view.bounds.height * 0.26)...(view.bounds.height * (trip.exploring ? 0.58 : 0.7))
         var candidates: [(id: String, name: String, meters: Double, point: RoutePoint, height: Float)] = []
         for place in trip.places {
             let meters = place.point.distance(to: user)
