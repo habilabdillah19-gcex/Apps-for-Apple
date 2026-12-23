@@ -278,16 +278,22 @@ final class ARRouteController: ObservableObject {
         let bounds = view.bounds.insetBy(dx: 60, dy: 0)
         let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
         var result: [ARLabel] = []
-        let nearby = trip.places.map { ($0, $0.point.distance(to: user)) }
-            .filter { $0.1 > 5 && $0.1 <= 150 && (trip.exploring || $0.0.point.distance(to: trip.destination) > 18) }
-            .sorted { $0.1 < $1.1 }
+        var nearby: [(place: ARPlace, meters: Double)] = []
+        for place in trip.places {
+            let meters = place.point.distance(to: user)
+            // The destination already has its own pin.
+            let isDestination = !trip.exploring && place.point.distance(to: trip.destination) <= 18
+            if meters > 5, meters <= 150, !isDestination { nearby.append((place, meters)) }
+        }
+        nearby.sort { $0.meters < $1.meters }
         for (place, meters) in nearby where result.count < limit {
             guard let world = alignment.world(place.point) else { continue }
             let position = SIMD3<Float>(Float(world.x), camera.position.y + 0.5, Float(world.y))
             guard dot(position - camera.position, camera.forward) > 1, let spot = view.project(position),
                   spot.x >= bounds.minX, spot.x <= bounds.maxX, band.contains(spot.y) else { continue }
             var y = spot.y
-            while result.contains(where: { abs($0.x - spot.x) < 170 && abs($0.y - y) < 52 }) { y -= 54 }
+            func overlaps(_ label: ARLabel) -> Bool { abs(label.x - spot.x) < 170 && abs(label.y - y) < 52 }
+            while result.contains(where: overlaps) { y -= 54 }
             guard band.contains(y) else { continue }
             result.append(ARLabel(id: place.id, name: place.name, meters: meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
         }
