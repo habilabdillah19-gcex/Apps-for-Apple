@@ -109,10 +109,11 @@ final class ShowcaseTests: XCTestCase {
         move(to: start)
 
         app = XCUIApplication()
-        app.launchArguments = ["-geoar.appearance", "Gelap"]
         app.launchEnvironment = ["GEOAR_SIM_PHOTO": environment["PHOTO"] ?? "", "GEOAR_SIM_FACE": "Kujang"]
         app.launch()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20) || app.buttons["Atur Rumah"].exists)
+        // Sent again, because a slow simulator can lose a position set before the launch.
+        move(to: start)
         pause(8)
         log("scene beranda")
         pause(3)

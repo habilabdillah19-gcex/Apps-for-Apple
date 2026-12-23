@@ -383,7 +383,9 @@ final class ARRouteController: ObservableObject {
     /// Nearest places in view. Names that would overlap stack upward, and the rest are left out.
     private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
         var result: [ARLabel] = []
-        if let beaconPlace, let position = trip.position, let spot = view.project(beaconPlace),
+        // The turn comes first: next to its sign only the beam stays.
+        let hasSign = content.isEnabled && sign.root.isEnabled
+        if !hasSign, let beaconPlace, let position = trip.position, let spot = view.project(beaconPlace),
            dot(beaconPlace - camera.position, camera.forward) > 1, view.bounds.insetBy(dx: 60, dy: 0).contains(CGPoint(x: spot.x, y: view.bounds.midY)) {
             let y = min(max(spot.y - 40, view.bounds.height * 0.3), view.bounds.height * (mode == .full ? 0.5 : 0.3))
             result.append(ARLabel(id: ARLabel.destination, name: trip.destinationName,
@@ -544,7 +546,17 @@ final class ARRouteController: ObservableObject {
     private func drawPin(_ trip: ARTrip, _ user: RoutePoint) {
         var spot = trip.destination
         if trip.arrived {
-            if arrivalSpot == nil { arrivalSpot = Self.arrivalSpot(trip, user) }
+            if arrivalSpot == nil {
+                arrivalSpot = Self.arrivalSpot(trip, user)
+                #if targetEnvironment(simulator)
+                // The photo cannot turn, so the pin stands in front of the landmark in it.
+                if street.photo != nil {
+                    let c = cos(SimulatedStreet.Photo.landmark), s = sin(SimulatedStreet.Photo.landmark)
+                    let x = Double(simulatedAxis.x), y = Double(simulatedAxis.y)
+                    arrivalSpot = RoutePoint(x: user.x + (x * c - y * s) * 9, y: user.y + (y * c + x * s) * 9)
+                }
+                #endif
+            }
             spot = arrivalSpot ?? spot
         } else {
             arrivalSpot = nil
