@@ -191,6 +191,7 @@ final class GeoARUITests: XCTestCase {
         snap("16-jelajah-mendatar")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
+        snap("16-jelajah-tegak")
         near.tap()
         XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30), "Tempat dari carousel tidak menjadi tujuan")
         app.buttons["Bersihkan tujuan"].tap()
