@@ -9,7 +9,7 @@ struct ARRouteView: View {
     let content: ARHudContent
 
     init(trip: ARTrip, color: PathColor, navigation: NavigationSession, content: ARHudContent) {
-        _controller = StateObject(wrappedValue: ARRouteController(color: UIColor(color.color)))
+        _controller = StateObject(wrappedValue: ARRouteController(color: UIColor(color.color), driving: trip.driving))
         self.trip = trip
         self.navigation = navigation
         self.content = content

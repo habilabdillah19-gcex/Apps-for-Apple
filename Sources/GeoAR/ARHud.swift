@@ -181,6 +181,9 @@ struct ARHudContent {
     /// Meters between the end of the route and the destination itself.
     var gap: Double
     var inJournal: Bool
+    var mode = TravelMode.walking
+    /// Expected speed on this route in m/s, for vehicles.
+    var pace: Double?
     var showMap: () -> Void
     var keepWalking: () -> Void
     var end: () -> Void
@@ -198,7 +201,8 @@ struct ARHud: View {
     @State private var asksToEnd = false
 
     private var arrived: Bool { navigation.phase == .arrived }
-    private var certain: Bool { navigation.phase == .guiding && controller.mode == .full }
+    private var driving: Bool { content.mode == .driving }
+    private var certain: Bool { navigation.phase == .guiding && controller.mode == (driving ? .driving : .full) }
     private var progress: Double { navigation.total > 0 ? min(1, max(0, navigation.covered / navigation.total)) : 0 }
 
     var body: some View {
@@ -251,7 +255,8 @@ struct ARHud: View {
     /// Left out while the same number stands in the street, at the turn or above the pin.
     private var distanceText: String? {
         guard navigation.phase == .guiding, let distance = navigation.distanceToNext ?? navigation.remaining else { return nil }
-        let limit = navigation.distanceToNext == nil ? ARRouteController.destinationRange - 4 : ARRouteController.turnRange - 4
+        let limit = navigation.distanceToNext == nil ? (driving ? 0 : ARRouteController.destinationRange - 4)
+            : (driving ? ARRouteController.drivingTurnRange : ARRouteController.turnRange) - 4
         return certain && distance < limit ? nil : TravelFormat.distance(distance)
     }
 
@@ -272,16 +277,16 @@ struct ARHud: View {
                 Spacer(minLength: 0)
                 controls
             }
-            caution("Posisi AR adalah perkiraan. Perhatikan jalan dan sekitar.")
+            caution(driving ? "Pasang HP di dudukan. Jangan sentuh layar saat berkendara." : "Posisi AR adalah perkiraan. Perhatikan jalan dan sekitar.")
         }
     }
 
     static let pink = Color(red: 1, green: 0.61, blue: 0.75)
 
-    /// About 4.5 km per hour, the usual pace on a sidewalk.
+    /// On foot about 4.5 km per hour, the usual pace on a sidewalk.
     private var details: String {
         var parts: [String] = []
-        if let remaining = navigation.remaining { parts.append("±\(TravelFormat.duration(remaining / 1.25))") }
+        if let remaining = navigation.remaining { parts.append("±\(TravelFormat.duration(remaining / (driving ? max(1, content.pace ?? 8) : 1.25)))") }
         if let accuracy = content.accuracy, accuracy >= 0 { parts.append("GPS ±\(Int(accuracy.rounded())) m") }
         return parts.joined(separator: " · ")
     }
@@ -331,7 +336,7 @@ struct ARHud: View {
     private var arrivalBottom: some View {
         VStack(spacing: 14) {
             HStack(spacing: 40) {
-                figure(TravelFormat.distance(content.distance), "jalan kaki")
+                figure(TravelFormat.distance(content.distance), driving ? "naik kendaraan" : "jalan kaki")
                 figure(TravelFormat.duration(content.duration), "waktu tempuh")
             }
             if content.inJournal {

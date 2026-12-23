@@ -37,6 +37,26 @@ struct ARGuideChecks {
         conditions.tooHot = true
         precondition(conditions.mode != .approximate && conditions.mode != .full)
         conditions.tooHot = false
+        // In a vehicle neither the compass nor the ground is needed once the direction of travel is known.
+        conditions.driving = true
+        conditions.headingAccuracy = nil
+        conditions.groundFound = false
+        precondition(!conditions.mode.isAvailable)
+        conditions.courseKnown = true
+        precondition(conditions.mode == .driving)
+        conditions.driving = false
+        conditions.headingAccuracy = 10
+        conditions.groundFound = true
+        var vehicle = ARAlignment()
+        // The camera claims north while the vehicle goes east.
+        vehicle.follow(course: 90, camera: 0, first: true)
+        let north = ARAlignment.rotate(RoutePoint(x: 0, y: -1), -vehicle.yaw)
+        precondition(near(ARGuide.bearing(RoutePoint(x: 0, y: 0), north), 90))
+        vehicle.follow(course: 350, camera: 270, first: false)
+        precondition(near(vehicle.yaw * 180 / .pi, 87.5))
+        precondition(near(ARGuide.ahead(100, speed: 15, age: 1, total: 110), 110))
+        precondition(ARGuide.signDistance(300, range: 300) > ARGuide.signDistance(50, range: 300))
+
         conditions.accuracy = 16
         precondition(conditions.mode == .approximate)
         conditions.accuracy = 81

@@ -239,7 +239,8 @@ struct ContentView: View {
             destination: destination.name ?? "Tujuan", route: routeManager.route,
             accuracy: locationManager.location?.horizontalAccuracy, compact: walking || compactUntilWalking,
             messages: messages, distance: travelled + navigation.total,
-            duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), gap: gapToDestination, inJournal: journalNote != nil,
+            duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), gap: gapToDestination, inJournal: journalNote != nil, mode: mode,
+            pace: routeManager.route.map { $0.distance / max(1, $0.expectedTravelTime) },
             showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true }, end: endNavigation,
             done: reset, next: journalNote == nil ? nil : plan.next.map { stop in { openPlanned(stop) } })
     }
@@ -255,7 +256,8 @@ struct ContentView: View {
                       destination: navigation.local(destination.placemark.coordinate),
                       guiding: navigation.phase == .guiding, arrived: navigation.phase == .arrived,
                       walking: walking, reduceMotion: reduceMotion,
-                      destinationName: destination.name ?? "Tujuan",
+                      destinationName: destination.name ?? "Tujuan", driving: mode == .driving,
+                      course: location?.course, speed: location?.speed,
                       places: nearby.places.map { ARPlace($0.place, navigation.frame) })
     }
 
@@ -265,6 +267,10 @@ struct ContentView: View {
         #else
         locationManager.heading?.headingAccuracy
         #endif
+    }
+
+    private var offersAR: Bool {
+        practiceMeters == nil && (mode == .walking ? ARRouteController.isSupported : ARRouteController.isDrivingSupported)
     }
 
     private func openAR() {
@@ -410,7 +416,7 @@ struct ContentView: View {
                         isPractice: practiceMeters != nil, done: reset)
         } else if navigation.isActive {
             NavigationCard(navigation: navigation, destination: name,
-                           openAR: mode == .walking && practiceMeters == nil && ARRouteController.isSupported ? openAR : nil,
+                           openAR: offersAR ? openAR : nil,
                            reroute: reroute, end: endNavigation)
         } else if isPicking {
             HStack(spacing: 12) {

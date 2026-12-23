@@ -211,6 +211,28 @@ final class GeoARUITests: XCTestCase {
         }
     }
 
+    /// In a vehicle the camera shows turns early, and touching the screen is not needed on the way.
+    func testDrivingCamera() async throws {
+        let home = CLLocationCoordinate2D(latitude: -0.4740, longitude: 117.1660)
+        let points = try await route(to: home, by: .automobile)
+        let app = await MainActor.run { launch(home: home) }
+        await MainActor.run {
+            XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
+            app.buttons["Rumah"].tap()
+            XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
+            app.buttons["Mulai navigasi"].tap()
+            app.buttons["Buka kamera AR"].tap()
+            for (index, point) in points.prefix(24).enumerated() {
+                move(to: point)
+                usleep(900_000)
+                if index % 4 == 3 { snap("24-kendaraan-\(index)") }
+            }
+            let caution = app.staticTexts["Pasang HP di dudukan. Jangan sentuh layar saat berkendara."]
+            XCTAssertTrue(caution.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Kembali ke peta"].isHittable)
+        }
+    }
+
     /// Every card must stay reachable on a phone held sideways, in the light theme too.
     func testLightAndLandscape() {
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -306,10 +328,14 @@ final class GeoARUITests: XCTestCase {
 
     /// The same request the app makes, resampled to about 25 m between fixes.
     private func walkingRoute(to home: CLLocationCoordinate2D) async throws -> [CLLocationCoordinate2D] {
+        try await route(to: home, by: .walking)
+    }
+
+    private func route(to home: CLLocationCoordinate2D, by transport: MKDirectionsTransportType) async throws -> [CLLocationCoordinate2D] {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: home))
-        request.transportType = .walking
+        request.transportType = transport
         request.requestsAlternateRoutes = true
         let routes = try await MKDirections(request: request).calculate().routes
         let route = try XCTUnwrap(routes.min { $0.expectedTravelTime < $1.expectedTravelTime })

@@ -25,6 +25,11 @@ struct ARTrip {
     var destinationName = ""
     /// No route: only the places around the user are shown.
     var exploring = false
+    /// In a car or on a motorcycle, with the phone in a mount.
+    var driving = false
+    /// Direction of travel in degrees from north, and speed in m/s.
+    var course: Double?
+    var speed: Double?
     var places: [ARPlace] = []
 }
 
@@ -65,6 +70,16 @@ final class ARRouteController: ObservableObject {
     /// Degrees clockwise from north that the camera faces. Kept while it points up or down.
     @Published private(set) var heading: Int?
 
+    /// World tracking compares the camera image with the motion sensors, which disagree in a moving vehicle.
+    /// Tracking only the orientation does not need the image, so it is used there.
+    static var isDrivingSupported: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        AROrientationTrackingConfiguration.isSupported
+        #endif
+    }
+
     static var isSupported: Bool {
         #if targetEnvironment(simulator)
         true
@@ -100,16 +115,22 @@ final class ARRouteController: ObservableObject {
     private var beaconPlace: SIMD3<Float>?
     private var arrivalSpot: RoutePoint?
 
+    private let driving: Bool
+    private var courseKnown = false
+    private var lastCourse: Date?
+
     private static let ribbonLength = 25.0
     /// Arrows start in front of the feet and stay within a distance that is easy to follow.
     private static let arrowSpacing = 2.1
     private static let arrowRange = 2.0...18.8
     static let turnRange = 45.0
+    static let drivingTurnRange = 300.0
     static let destinationRange = 60.0
     /// Farther away, a light beam marks the direction of the destination.
     static let beaconRange = 10_000.0
 
-    init(color: UIColor) {
+    init(color: UIColor, driving: Bool = false) {
+        self.driving = driving
         let look = ARLook(color)
         sign = ARTurnSign(look)
         feet = ARFeet(look)
@@ -144,7 +165,25 @@ final class ARRouteController: ObservableObject {
     #endif
 
     func start() {
+        courseKnown = false
         #if !targetEnvironment(simulator)
+        if driving {
+            let configuration = AROrientationTrackingConfiguration()
+            configuration.worldAlignment = .gravityAndHeading
+            view.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+        } else {
+            runWorldTracking()
+        }
+        #endif
+        alignment = ARAlignment()
+        groundHeight = nil
+        updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+            MainActor.assumeIsolated { self?.frame(event.deltaTime) }
+        }
+    }
+
+    #if !targetEnvironment(simulator)
+    private func runWorldTracking() {
         let configuration = ARWorldTrackingConfiguration()
         // x points east and z points south, using the compass.
         configuration.worldAlignment = .gravityAndHeading
@@ -155,13 +194,8 @@ final class ARRouteController: ObservableObject {
             configuration.frameSemantics.insert(.personSegmentationWithDepth)
         }
         view.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
-        #endif
-        alignment = ARAlignment()
-        groundHeight = nil
-        updates = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
-            MainActor.assumeIsolated { self?.frame(event.deltaTime) }
-        }
     }
+    #endif
 
     func stop() {
         updates?.cancel()
@@ -202,10 +236,18 @@ final class ARRouteController: ObservableObject {
         #endif
         guard let trip else { return }
         let camera = readCamera(trip)
-        if let camera { align(trip, camera) }
+        if let camera {
+            if driving { alignCourse(trip, camera) }
+            #if targetEnvironment(simulator)
+            // The virtual street needs a position in every mode.
+            align(trip, camera)
+            #else
+            if !driving { align(trip, camera) }
+            #endif
+        }
         if clock - lastCheck >= 0.25 {
             lastCheck = clock
-            if let camera { findGround(camera) }
+            if let camera, !driving { findGround(camera) }
             check(trip, camera)
         }
         if clock - lastLabels >= 0.1 {
@@ -218,6 +260,7 @@ final class ARRouteController: ObservableObject {
         content.isEnabled = visible
         drawFeet(trip, camera)
         drawBeacon(trip, camera)
+        if driving { drawDrivingSign(trip, camera) }
         #if targetEnvironment(simulator)
         showStreet(trip, camera)
         #endif
@@ -313,6 +356,16 @@ final class ARRouteController: ObservableObject {
         alignment.add(route: matched, world: camera.ground, accuracy: accuracy)
     }
 
+    private func alignCourse(_ trip: ARTrip, _ camera: Camera) {
+        guard let fix = trip.fixTime, fix != lastCourse, abs(fix.timeIntervalSinceNow) < 5,
+              let course = trip.course, course >= 0, let speed = trip.speed, speed >= ARGuide.courseSpeed,
+              hypot(camera.forward.x, camera.forward.z) > 0.25 else { return }
+        lastCourse = fix
+        let facing = ARGuide.bearing(RoutePoint(x: 0, y: 0), RoutePoint(x: Double(camera.forward.x), y: Double(camera.forward.z)))
+        alignment.follow(course: course, camera: facing, first: !courseKnown)
+        courseKnown = true
+    }
+
     private func bearing(_ camera: Camera) -> Int? {
         guard hypot(camera.forward.x, camera.forward.z) > 0.25 else { return nil }
         let forward = ARAlignment.rotate(RoutePoint(x: Double(camera.forward.x), y: Double(camera.forward.z)), -alignment.yaw)
@@ -348,7 +401,8 @@ final class ARRouteController: ObservableObject {
         let conditions = ARConditions(onRoute: trip.guiding || trip.arrived || trip.exploring, accuracy: fresh ? trip.accuracy : nil,
                                       headingAccuracy: trip.headingAccuracy, cameraReady: camera != nil,
                                       trackingNormal: camera?.trackingNormal ?? false, groundFound: groundFound || trip.exploring,
-                                      tooHot: ProcessInfo.processInfo.thermalState == .critical)
+                                      tooHot: ProcessInfo.processInfo.thermalState == .critical,
+                                      driving: driving, courseKnown: courseKnown)
         saveHeat()
         gate.update(conditions.mode, at: clock)
         if mode != gate.mode { mode = gate.mode }
@@ -384,10 +438,10 @@ final class ARRouteController: ObservableObject {
     private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
         var result: [ARLabel] = []
         // The turn comes first: next to its sign only the beam stays.
-        let hasSign = content.isEnabled && sign.root.isEnabled
+        let hasSign = (driving || content.isEnabled) && sign.root.isEnabled
         if !hasSign, let beaconPlace, let position = trip.position, let spot = view.project(beaconPlace),
            dot(beaconPlace - camera.position, camera.forward) > 1, view.bounds.insetBy(dx: 60, dy: 0).contains(CGPoint(x: spot.x, y: view.bounds.midY)) {
-            let y = min(max(spot.y - 40, view.bounds.height * 0.3), view.bounds.height * (mode == .full ? 0.5 : 0.3))
+            let y = min(max(spot.y - 40, view.bounds.height * 0.3), view.bounds.height * (mode == .full || mode == .driving ? 0.5 : 0.3))
             result.append(ARLabel(id: ARLabel.destination, name: trip.destinationName,
                                   meters: position.distance(to: trip.destination).rounded(), x: labelX(spot.x), y: y.rounded(), isFar: true))
         }
@@ -463,7 +517,12 @@ final class ARRouteController: ObservableObject {
             arrows.append(arrow)
             content.addChild(arrow.root)
         }
-        content.addChild(sign.root)
+        if driving {
+            sign.root.isEnabled = false
+            anchor.addChild(sign.root)
+        } else {
+            content.addChild(sign.root)
+        }
         content.addChild(pin.root)
         feet.root.isEnabled = false
         anchor.addChild(feet.root)
@@ -543,6 +602,30 @@ final class ARRouteController: ObservableObject {
         sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(at - progress), pulse: Float(pulse))
     }
 
+    /// Stands in the direction of the turn at the height of the horizon, because the road surface is not tracked.
+    private func drawDrivingSign(_ trip: ARTrip, _ camera: Camera?) {
+        sign.root.isEnabled = false
+        guard mode == .driving, trip.guiding, let camera, let matched = trip.progress, let at = trip.nextTurn else { return }
+        let age = trip.fixTime.map { -$0.timeIntervalSinceNow } ?? 0
+        let progress = ARGuide.ahead(matched, speed: trip.speed ?? 0, age: age, total: trip.route.total)
+        let left = at - progress
+        // On a winding road the sign follows the road first and points at the corner on the last 120 m.
+        guard left > 5, left < Self.drivingTurnRange, let user = trip.route.point(at: progress),
+              let target = trip.route.point(at: min(at, progress + 120)),
+              let turn = trip.turnSide.map({ $0 * 90 }) ?? trip.route.turn(at: at) else { return }
+        let away = user.distance(to: target)
+        guard away > 0.5 else { return }
+        let direction = ARAlignment.rotate(RoutePoint(x: (target.x - user.x) / away, y: (target.y - user.y) / away), alignment.yaw)
+        let shown = Float(ARGuide.signDistance(left, range: Self.drivingTurnRange))
+        let ahead = SIMD3<Float>(Float(direction.x), 0, Float(direction.y))
+        sign.root.isEnabled = true
+        sign.root.position = camera.position + ahead * shown + [0, 0.1 + 0.12 * shown, 0]
+        sign.root.scale = SIMD3(repeating: (0.65 + 0.0425 * shown) * Float(ARGuide.ease((Self.drivingTurnRange - left) / 20)))
+        sign.root.orientation = simd_quatf(angle: atan2(-ahead.x, -ahead.z), axis: [0, 1, 0])
+        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * clock * 0.6)
+        sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(left), pulse: Float(pulse))
+    }
+
     private func drawPin(_ trip: ARTrip, _ user: RoutePoint) {
         var spot = trip.destination
         if trip.arrived {
@@ -580,10 +663,10 @@ final class ARRouteController: ObservableObject {
     private func drawBeacon(_ trip: ARTrip, _ camera: Camera?) {
         beaconPlace = nil
         defer { beacon.root.isEnabled = beaconPlace != nil }
-        guard let camera, camera.trackingNormal, trip.guiding, mode == .full || mode == .approximate,
-              let position = trip.position, let heading = trip.headingAccuracy, heading >= 0, heading <= 25 else { return }
+        guard let camera, camera.trackingNormal, trip.guiding, mode.isAvailable, let position = trip.position,
+              courseKnown || trip.headingAccuracy.map({ $0 >= 0 && $0 <= 25 }) ?? false else { return }
         let away = position.distance(to: trip.destination)
-        guard away >= Self.destinationRange - 4, away <= Self.beaconRange else { return }
+        guard away >= (driving ? 15 : Self.destinationRange - 4), away <= Self.beaconRange else { return }
         let direction = ARAlignment.rotate(RoutePoint(x: (trip.destination.x - position.x) / away,
                                                       y: (trip.destination.y - position.y) / away), alignment.yaw)
         let ahead = SIMD3<Float>(Float(direction.x), 0, Float(direction.y))
