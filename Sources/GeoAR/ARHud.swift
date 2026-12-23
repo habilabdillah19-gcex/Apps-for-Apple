@@ -4,9 +4,9 @@ import SwiftUI
 // Text and round controls over the camera, without cards. The middle belongs to the street.
 
 extension View {
-    /// Keeps text without a card readable over a bright street.
+    /// Keeps text without a card readable over a bright street. The shade is wide and soft, so letters get no outline.
     func overStreet() -> some View {
-        shadow(color: Theme.ink.opacity(0.9), radius: 1.5, y: 1).shadow(color: Theme.ink.opacity(0.7), radius: 6)
+        shadow(color: Theme.ink.opacity(0.45), radius: 14)
     }
 }
 

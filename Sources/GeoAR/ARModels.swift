@@ -223,11 +223,10 @@ final class ARTurnSign {
         var pen = -widths.reduce(0, +) / 2
         for (character, width) in zip(text, widths) {
             if character != " " {
-                for (part, material) in [("glass", ARLook.glass), ("face", look.rimMaterial)] {
-                    let entity = models.part("g\(character)_\(part)", material)
-                    entity.position.x = pen + width / 2
-                    words.addChild(entity)
-                }
+                // Without the dark glass behind it, because letters and numbers have no outline.
+                let entity = models.part("g\(character)_face", look.rimMaterial)
+                entity.position.x = pen + width / 2
+                words.addChild(entity)
             }
             pen += width
         }
