@@ -42,6 +42,7 @@ enum InstructionText {
         if match(#"^(?:Make|Take) a U-turn$"#, text) != nil { return "Putar balik" }
         if match(#"^(?:Continue|Continue straight|Go straight)$"#, text) != nil { return "Terus lurus" }
         if match(#"^Proceed to the route$"#, text) != nil { return "Menuju rute" }
+        if match(#"^Arrive at (?:the|your) destination$"#, text) != nil { return "Tiba di tujuan" }
         if match(#"^Take the stairs$"#, text) != nil { return "Lewati tangga" }
         if match(#"^Take the stairs and walk over the bridge$"#, text) != nil { return "Lewati tangga dan jembatan" }
         if match(#"^(?:Walk|Drive|Go) over the bridge$"#, text) != nil { return "Lewati jembatan" }

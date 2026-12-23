@@ -11,6 +11,7 @@ enum InstructionTextChecks {
             ("Take a left", "Belok kiri"),
             ("Start on Jalan Otto Iskandardinata", "Mulai di Jalan Otto Iskandardinata"),
             ("Proceed to the route", "Menuju rute"),
+            ("Arrive at the destination", "Tiba di tujuan"),
             ("Take a right onto the path", "Belok kanan ke jalan setapak"),
             ("Take the stairs", "Lewati tangga"),
             ("Take the stairs and walk over the bridge", "Lewati tangga dan jembatan"),
