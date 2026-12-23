@@ -24,7 +24,9 @@ struct ContentView: View {
     @AppStorage("geoar.places.v1") private var placeData = Data()
     @State private var showingPlaces = false
     @State private var satellite = false
+    @State private var followedFix: Date?
     @State private var showingAR = false
+    @State private var chosenText: String?
     @StateObject private var journal = Journal()
     @State private var showingJournal = false
     @State private var journalNote: String?
@@ -76,6 +78,13 @@ struct ContentView: View {
                 if !active { showingAR = false }
             }
             .onChange(of: searchText) { _, value in
+                // Focus can still be on for a moment after a result was tapped.
+                if value == chosenText {
+                    placeSearch.query = ""
+                    showingResults = false
+                    return
+                }
+                chosenText = nil
                 placeSearch.query = searchFocused ? value : ""
                 showingResults = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && searchFocused
             }
@@ -185,7 +194,8 @@ struct ContentView: View {
             MapButton(symbol: satellite ? "map" : "square.3.layers.3d",
                       label: satellite ? "Tampilkan peta jalan" : "Tampilkan citra satelit") { satellite.toggle() }
             MapButton(symbol: "location", label: "Ke lokasi saya") {
-                cameraPosition = .userLocation(followsHeading: navigation.isActive, fallback: .automatic)
+                cameraPosition = .userLocation(fallback: .automatic)
+                followRoute(locationManager.location)
             }
         }
         .padding(.trailing, 16)
@@ -218,7 +228,7 @@ struct ContentView: View {
     @ViewBuilder private var bottomPanel: some View {
         let name = routeManager.destination?.name ?? "Tujuan"
         if navigation.phase == .arrived {
-            ArrivalCard(destination: name, distance: travelled + navigation.total,
+            ArrivalCard(destination: name, gap: gapToDestination, distance: travelled + navigation.total,
                         duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), mode: mode,
                         journalNote: journalNote, openJournal: { showingJournal = true }, done: reset)
         } else if showingAR {
@@ -330,6 +340,7 @@ struct ContentView: View {
 
     private func choose(_ completion: MKLocalSearchCompletion) {
         searchFocused = false
+        chosenText = completion.title
         searchText = completion.title
         showingResults = false
         navigationError = nil
@@ -344,6 +355,7 @@ struct ContentView: View {
         searchFocused = false
         showingResults = false
         navigationError = nil
+        chosenText = place.name
         searchText = place.name
         Task {
             await routeManager.routeToSaved(place, currentLocation: locationManager.location, mode: mode)
@@ -365,7 +377,7 @@ struct ContentView: View {
         if book.historyEnabled, let item = routeManager.destination {
             book.record(SavedPlace(item))
         }
-        cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
+        cameraPosition = .userLocation(fallback: .automatic)
         updateNavigation(locationManager.location)
     }
 
@@ -373,16 +385,33 @@ struct ContentView: View {
         guard navigation.isActive else { return }
         navigation.update(location)
         if navigation.phase == .arrived && tripEnd == nil { finishTrip() }
+        if !cameraPosition.positionedByUser { followRoute(location) }
         if navigation.phase == .offRoute && !routeManager.isCalculating &&
             Date().timeIntervalSince(lastReroute) >= 45 {
             reroute()
         }
     }
 
+    /// Keeps the road ahead in view, until the user moves the map.
+    private func followRoute(_ location: CLLocation?) {
+        guard navigation.phase == .guiding, let location, location.timestamp != followedFix,
+              let direction = navigation.progress.flatMap({ navigation.geometry.tangent(at: $0) }) else { return }
+        followedFix = location.timestamp
+        let camera = MapCamera(centerCoordinate: location.coordinate, distance: mode == .walking ? 500 : 1100,
+                               heading: ARGuide.bearing(RoutePoint(x: 0, y: 0), direction), pitch: 45)
+        withAnimation(reduceMotion ? nil : .linear(duration: 0.9)) { cameraPosition = .camera(camera) }
+    }
+
+    /// Straight-line distance left when the road network ends before the destination.
+    private var gapToDestination: Double {
+        guard let destination = routeManager.destination, let end = navigation.geometry.segments.last?.end else { return 0 }
+        return end.distance(to: navigation.local(destination.placemark.coordinate))
+    }
+
     private func finishTrip() {
         let end = Date()
         tripEnd = end
-        journalNote = routeManager.destination.flatMap {
+        journalNote = gapToDestination > 60 ? nil : routeManager.destination.flatMap {
             journal.record(SavedPlace($0), mode: mode, meters: travelled + navigation.total,
                            seconds: end.timeIntervalSince(tripStart))
         }
@@ -438,6 +467,7 @@ struct ContentView: View {
         endNavigation()
         navigationError = nil
         searchFocused = false
+        chosenText = nil
         searchText = ""
         showingResults = false
         routeManager.clear()

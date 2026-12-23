@@ -7,7 +7,7 @@ enum TravelFormat {
     }
     static func duration(_ seconds: Double) -> String {
         let minutes = max(1, Int(ceil(seconds / 60)))
-        return minutes >= 60 ? "\(minutes / 60) jam \(minutes % 60) mnt" : "\(minutes) menit"
+        return minutes >= 60 ? "\(minutes / 60) jam \(minutes % 60) menit" : "\(minutes) menit"
     }
 }
 

@@ -108,6 +108,8 @@ struct NavigationCard: View {
 
 struct ArrivalCard: View {
     let destination: String
+    /// Meters between the end of the route and the destination itself.
+    let gap: Double
     let distance: Double
     let duration: TimeInterval
     let mode: TravelMode
@@ -119,12 +121,17 @@ struct ArrivalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Anda sudah tiba").font(Theme.body())
+                Text(gap > 60 ? "Rute berakhir di sini" : "Anda sudah tiba").font(Theme.body())
                 Text(destination)
                     .font(Theme.title(30, relativeTo: .title))
                     .lineLimit(3)
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
+                if gap > 60 {
+                    Text("Tujuan masih sekitar \(TravelFormat.distance(gap)) garis lurus dari ujung jalan ini.")
+                        .font(Theme.body())
+                        .foregroundStyle(Theme.yellow)
+                }
             }
             HStack(alignment: .top, spacing: 12) {
                 figure(TravelFormat.distance(distance), mode == .walking ? "jalan kaki" : "naik mobil")

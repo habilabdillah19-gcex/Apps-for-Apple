@@ -5,11 +5,12 @@ import XCTest
 /// Walks through the whole trip with real MapKit data and simulated GPS.
 final class GeoARUITests: XCTestCase {
     private let start = CLLocationCoordinate2D(latitude: -0.5030, longitude: 117.1210)
-    private let home = CLLocationCoordinate2D(latitude: -0.5062, longitude: 117.1268)
+    /// Across the river, so the road network ends well before it.
+    private let farHome = CLLocationCoordinate2D(latitude: -0.5062, longitude: 117.1268)
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch() -> XCUIApplication {
+    private func launch(home: CLLocationCoordinate2D) -> XCUIApplication {
         move(to: start)
         let app = XCUIApplication()
         let book = """
@@ -34,7 +35,7 @@ final class GeoARUITests: XCTestCase {
     }
 
     func testSearchAndPreview() {
-        let app = launch()
+        let app = launch(home: farHome)
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
         sleep(5)
         snap("1-awal")
@@ -60,8 +61,11 @@ final class GeoARUITests: XCTestCase {
     }
 
     func testWalkToHome() async throws {
-        let app = await MainActor.run { launch() }
-        let points = try await walkingRoute()
+        // A point on a real road, about 600 m away on foot.
+        let far = try await walkingRoute(to: farHome)
+        let home = far[min(far.count - 1, 26)]
+        let points = try await walkingRoute(to: home)
+        let app = await MainActor.run { launch(home: home) }
         try await MainActor.run {
             XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
             app.buttons["Rumah"].tap()
@@ -109,7 +113,7 @@ final class GeoARUITests: XCTestCase {
     }
 
     func testOffRoute() {
-        let app = launch()
+        let app = launch(home: farHome)
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
         app.buttons["Rumah"].tap()
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
@@ -124,7 +128,7 @@ final class GeoARUITests: XCTestCase {
     }
 
     /// The same request the app makes, resampled to about 25 m between fixes.
-    private func walkingRoute() async throws -> [CLLocationCoordinate2D] {
+    private func walkingRoute(to home: CLLocationCoordinate2D) async throws -> [CLLocationCoordinate2D] {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: home))

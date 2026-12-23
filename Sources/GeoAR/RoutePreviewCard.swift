@@ -39,6 +39,11 @@ struct RoutePreviewCard: View {
                     iconButton("list.bullet", "Petunjuk rute", showSteps)
                     iconButton("arrow.clockwise", "Perbarui rute", refresh)
                 }
+                if gap > 60 {
+                    Text("Rute berhenti sekitar \(TravelFormat.distance(gap)) dari tujuan.")
+                        .font(Theme.body(14, relativeTo: .footnote))
+                        .foregroundStyle(Theme.yellow)
+                }
                 if routes.count > 1 { alternatives }
                 Button(mode == .walking ? "Mulai jalan" : "Mulai navigasi", action: start)
                     .buttonStyle(PrimaryButtonStyle())
@@ -48,6 +53,14 @@ struct RoutePreviewCard: View {
             .glassCard()
             .padding(12)
         }
+    }
+
+    /// Meters between the end of the route and the destination itself.
+    private var gap: Double {
+        let line = routes[selectedIndex].polyline
+        guard line.pointCount > 0 else { return 0 }
+        let end = MKMapPoint(CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude))
+        return line.points()[line.pointCount - 1].distance(to: end)
     }
 
     private var alternatives: some View {
