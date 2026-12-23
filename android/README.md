@@ -1,4 +1,4 @@
-# Map.AR Android v2.0.0
+# Map.AR Android v2.0.1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v2.0.0 artifact. Extract the ZIP, open
-Map.AR-v2.0.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v2.0.1 artifact. Extract the ZIP, open
+Map.AR-v2.0.1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -210,3 +210,7 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - With ARCore, the existing plane, anchor and depth checks still decide where an arrow may stand; Filament only draws it. An arrow behind a nearer surface is hidden as a whole, not partly.
 - Needs OpenGL ES 3.0. Older devices, low-memory devices, and devices whose graphics driver fails twice while starting keep the flat drawing. Settings > Tampilan AR 3D turns it off.
 - Checked with unit checks, rendered previews and the CI emulator. Not yet checked on a physical device: alignment, frame rate, heat, battery and outdoor readability.
+
+### v2.0.1
+
+- The turn instruction, turn sign, notification and voice stay on the current turn until 3 m before the corner. They used to move to the next step 12 m before it, which hid the turn just when it was needed.

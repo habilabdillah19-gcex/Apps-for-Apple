@@ -14,6 +14,10 @@ public class JourneyChecks {
     int[] w=JourneyMath.window(lengths,5000000,500,6500);check(w[1]-w[0]<50&&w[0]>24000);
     check(JourneyMath.overview(sample,6000).size()==6000);check(JourneyMath.duration(360000).equals("4 hari 4 jam"));
     check(JourneyMath.nextStep(lengths,new int[]{0,100,1000,49999},20000)==2);
+    // A turn stays the next step until the traveller is at the corner itself, not 12 m before it.
+    double[] street={0,20,52};int[] turns={0,1,2};
+    check(JourneyMath.nextStep(street,turns,0)==1);check(JourneyMath.nextStep(street,turns,9)==1);check(JourneyMath.nextStep(street,turns,16)==1);
+    check(JourneyMath.nextStep(street,turns,18)==2);check(JourneyMath.nextStep(street,turns,52)==2);
     JourneyMath.TripClock t=new JourneyMath.TripClock();check(t.elapsed(5000)==0);t.arrive(5000);check(t.elapsed(9000)==0);
     t.start(1000);check(t.elapsed(61000)==60000);t.arrive(61000);t.arrive(90000);check(t.elapsed(1200000)==60000);
     t.leave();check(t.elapsed(121000)==120000);t.start(200000);check(t.elapsed(201000)==1000);

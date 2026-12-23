@@ -20,8 +20,10 @@ final class JourneyMath {
         if(h>0)return h+" jam "+m+" menit";
         return m+" menit";
     }
+    /** A step is done this close to its point: the matched position of a walker who cuts the corner stops short of it. */
+    static final double STEP_DONE_METRES=3;
     static int nextStep(double[] lengths,int[] indices,double progress){
-        int l=0,h=indices.length;while(l<h){int m=(l+h)>>>1;if(lengths[indices[m]]<=progress+12)l=m+1;else h=m;}
+        int l=0,h=indices.length;while(l<h){int m=(l+h)>>>1;if(lengths[indices[m]]<=progress+STEP_DONE_METRES)l=m+1;else h=m;}
         return Math.min(indices.length-1,Math.max(1,l));
     }
     /** Travel time that stops at the first arrival, and runs on only when the traveller really walks away again. */
