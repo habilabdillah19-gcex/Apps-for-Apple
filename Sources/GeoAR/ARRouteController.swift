@@ -334,6 +334,8 @@ final class ARRouteController: ObservableObject {
     private var simulatedBase = RoutePoint(x: 0, y: 0)
     private var simulatedYaw = 0.125
     private var photoAxis: RoutePoint?
+    /// Bearing to the monument in the picture, for the compass.
+    private(set) var photoBearing: Double?
     private var photoStart = RoutePoint(x: 0, y: 0)
 
     /// Meters along the photographed street. It is shorter than most routes, so the middle of a long one stands still.
@@ -376,6 +378,7 @@ final class ARRouteController: ObservableObject {
         result.route = RouteProgress(segments: [RouteSegment(start: point(0), end: corner, offset: 0, step: 0),
                                                 RouteSegment(start: corner, end: end, offset: bend, step: 0)])
         let away = real.distance(to: trip.destination), bearing = Walk.bearing(walked)
+        photoBearing = ARGuide.bearing(RoutePoint(x: 0, y: 0), axis) + bearing * 180 / .pi
         result.position = user
         result.destination = point(at + away * cos(bearing), away * sin(bearing))
         result.places = trip.places.filter { $0.point.distance(to: trip.destination) > 18 }.map { $0.moved(by: RoutePoint(x: user.x - real.x, y: user.y - real.y)) }

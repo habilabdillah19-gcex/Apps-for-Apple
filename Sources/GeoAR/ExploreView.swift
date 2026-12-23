@@ -314,7 +314,6 @@ struct ARLabels: View {
                     VStack(spacing: 0) {
                         Text(label.name)
                             .font(Theme.title(label.isDestination ? 18 : 15, relativeTo: .subheadline))
-                            .foregroundStyle(label.isDestination ? ARHud.pink : .white)
                             .lineLimit(1)
                         Text(TravelFormat.distance(label.meters) + (label.isFar ? " garis lurus" : "")).font(Theme.body(13, bold: true, relativeTo: .caption))
                     }

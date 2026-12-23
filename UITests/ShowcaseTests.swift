@@ -206,6 +206,9 @@ final class ShowcaseTests: XCTestCase {
         try tap(app.buttons["Jurnal"])
         log("scene jurnal")
         pause(4)
+        try tap(app.buttons["Perjalanan"])
+        log("scene perjalanan")
+        pause(4)
         try tap(app.buttons["Peta"])
         pause(1.5)
 
@@ -222,10 +225,16 @@ final class ShowcaseTests: XCTestCase {
                 pause(0.3)
             }
         }
-        stroll(36)
+        stroll(20)
+        let near = app.buttons.matching(NSPredicate(format: "label CONTAINS ', jarak '")).firstMatch
+        if near.exists {
+            log("scene geser")
+            near.swipeLeft(velocity: .slow)
+            stroll(8)
+        }
         try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
         pause(1.2)
-        try tap(app.buttons["Landmark"].firstMatch)
+        try tap(app.buttons["Kuliner"].firstMatch)
         stroll(16)
         try tap(app.buttons["Tutup Jelajah AR"])
         pause(2)

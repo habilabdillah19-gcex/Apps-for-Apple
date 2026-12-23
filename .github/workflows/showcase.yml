@@ -74,6 +74,9 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
           xcrun simctl install "$UDID" /tmp/sim/Build/Products/Debug-iphonesimulator/GeoAR.app
           xcrun simctl privacy "$UDID" grant location com.habilabdillah.GeoAR
+          # A plan with one finished stop, so the trip shows its steps.
+          PLAN='{"stops":[{"name":"Stasiun Bogor","latitude":-6.5956,"longitude":106.7903},{"name":"Tugu Kujang","latitude":-6.60147,"longitude":106.8050534},{"name":"Kebun Raya Bogor","latitude":-6.5977,"longitude":106.7996},{"name":"Museum Zoologi Bogor","latitude":-6.6033,"longitude":106.797}],"completed":1,"walking":true}'
+          xcrun simctl spawn "$UDID" defaults write com.habilabdillah.GeoAR geoar.plan.v1 -data "$(printf %s "$PLAN" | xxd -p | tr -d '\n')"
           xcrun simctl location "$UDID" set -6.6015,106.8052
           xcrun simctl io "$UDID" recordVideo --codec h264 --mask ignored --force /tmp/showcase/app.mov 2> /tmp/showcase/record.log &
           RECORDER=$!
