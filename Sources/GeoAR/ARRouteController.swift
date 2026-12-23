@@ -259,10 +259,15 @@ final class ARRouteController: ObservableObject {
         signTextures["left"] = ARSprites.sign(turn: -90, color)
         signTextures["right"] = ARSprites.sign(turn: 90, color)
         signTextures["straight"] = ARSprites.sign(turn: nil, color)
-        let group = ModelSortGroup(depthPass: nil)
+        // Draw order for the transparent layers. iOS 17 sorts them by distance instead.
+        var setOrder: (Entity, Int32) -> Void = { _, _ in }
+        if #available(iOS 18.0, *) {
+            let group = ModelSortGroup(depthPass: nil)
+            setOrder = { $0.components.set(ModelSortGroupComponent(group: group, order: $1)) }
+        }
         func add(_ entity: ModelEntity, _ mesh: MeshResource?, _ texture: TextureResource?, order: Int32) {
             if let mesh { entity.model = ModelComponent(mesh: mesh, materials: [material(texture, 1)]) }
-            entity.components.set(ModelSortGroupComponent(group: group, order: order))
+            setOrder(entity, order)
             content.addChild(entity)
         }
         add(ribbon, ARMeshes.flat(width: 0.01, depth: 0.01), ARSprites.ribbon(color), order: 0)
