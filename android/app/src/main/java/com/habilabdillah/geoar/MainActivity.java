@@ -32,6 +32,7 @@ import org.maplibre.android.geometry.*;
 import org.maplibre.android.style.sources.GeoJsonSource;
 import org.maplibre.android.style.layers.CircleLayer;
 import org.maplibre.android.style.layers.FillLayer;
+import org.maplibre.android.style.layers.SymbolLayer;
 import org.maplibre.android.style.layers.LineLayer;
 import static org.maplibre.android.style.layers.PropertyFactory.*;
 import java.io.*;
@@ -47,9 +48,14 @@ public class MainActivity extends Activity implements LocationListener {
         SURFACE=0xffffffff, PRIMARY_TEXT=0xffffffff, DISABLED=0xffE7ECE9, DISABLED_TEXT=0xff62736E,
         ERROR_SURFACE=0xffFBEDEB, ERROR_LINE=0xffE9C3C0;
     private boolean dark=false;
-    private enum Panel { MAIN, RESULTS, SAVED, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY }
+    private enum Panel { MAIN, RESULTS, SAVED, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY, PICK }
     private enum Request { NONE, SEARCH, ROUTE }
     private Panel panel=Panel.MAIN;
+    private Panel beforePick=Panel.MAIN;
+    private final DestinationPicker picker=new DestinationPicker();
+    private Button pickMapButton,pickConfirm;
+    private TextView pickCoordinates;
+    private boolean beforePickCollapsed;
     private Request request=Request.NONE;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler clock=new Handler(Looper.getMainLooper());
@@ -151,6 +157,11 @@ public class MainActivity extends Activity implements LocationListener {
             if(state.getBoolean("mapar.route")){RouteFiles.Loaded local=RouteFiles.parse(prefs.getString("lastRoute",""),true);if(local.destination.same(destination)){route=local.route;walking=local.walking;alternatives=Collections.singletonList(route);}}
             render(false);
         }}catch(Exception ignored){}}
+        if(state!=null&&state.getBoolean("mapar.picking")&&!NavigationService.active){
+            beforePick=Panel.MAIN;beforePickCollapsed=collapsed;picker.begin(null);panel=Panel.PICK;centered=true;
+            if(state.getBoolean("mapar.pickPoint"))picker.select(state.getDouble("mapar.pickLat"),state.getDouble("mapar.pickLon"));
+            render(false);
+        }
         if(NavigationService.active&&NavCheckpoint.resumable(this)){
             try{RouteFiles.Loaded l=NavCheckpoint.load(this);
                 if(l.route.offline){NavCheckpoint.state(this,"paused");stopService(new Intent(this,NavigationService.class));applyLoaded(l);}
@@ -282,6 +293,10 @@ public class MainActivity extends Activity implements LocationListener {
         FrameLayout.LayoutParams modePos=new FrameLayout.LayoutParams(dp(72),dp(48),Gravity.BOTTOM|Gravity.END);
         modePos.setMargins(0,0,dp(12),dp(72));mapRegion.addView(mapModeButton,modePos);
         updateMapModeButton();
+        pickMapButton=button("Pilih di peta",false,()->beginPick(null));
+        pickMapButton.setElevation(dp(3));
+        FrameLayout.LayoutParams pickPos=new FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM|Gravity.START);
+        pickPos.setMargins(dp(12),0,0,dp(38));mapRegion.addView(pickMapButton,pickPos);
         mapCredit=text("© OpenStreetMap contributors  ·  MapLibre  ·  Valhalla",11,MUTED,false);
         mapCredit.setPadding(dp(16),dp(2),dp(16),dp(2));
         mapCredit.setOnClickListener(v->{if(MapPresentation.relief(mapMode))startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(ImmersiveMap.ATTRIBUTION)));});mapCredit.setBackgroundColor(BG);root.addView(mapCredit);
@@ -320,13 +335,20 @@ public class MainActivity extends Activity implements LocationListener {
         setContentView(screen);root.setFocusableInTouchMode(true);root.requestFocus();
         render(false);
         mapView.getMapAsync(m->{
-            map=m;map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(-2.5,118),4.5));
+            map=m;RouteGeometry.Point restored=picker.point();
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(restored==null?new LatLng(-2.5,118):new LatLng(restored.lat,restored.lon),restored==null?4.5:15));
             applyMapMode(false);
             loadMapStyle();
             map.addOnCameraMoveStartedListener(reason->{if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)following=false;});
+            map.addOnMapClickListener(p->{
+                if(panel!=Panel.PICK)return false;
+                selectPick(p);return true;
+            });
             map.addOnMapLongClickListener(p->{
                 if(navigating||request!=Request.NONE)return false;
-                choose(new Network.Place(String.format(Locale.US,"Titik %.5f, %.5f",p.getLatitude(),p.getLongitude()),p.getLatitude(),p.getLongitude()));return true;
+                if(panel==Panel.PICK){selectPick(p);return true;}
+                if(panel!=Panel.MAIN&&panel!=Panel.RESULTS)return false;
+                beginPick(p);return true;
             });
         });
     }
@@ -339,6 +361,7 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void handlePanel(){
         if(request!=Request.NONE){cancelRequest();return;}
+        if(panel==Panel.PICK){cancelPick();return;}
         if(panel==Panel.SERVERS||panel==Panel.OFFLINE){hideKeyboard();panel=Panel.SETTINGS;render(true);return;}
         if(panel!=Panel.MAIN){hideKeyboard();journeyOverview=null;draw();panel=Panel.MAIN;render(true);return;}
         if(!navigating){collapsed=!collapsed;render(true);}
@@ -351,12 +374,13 @@ public class MainActivity extends Activity implements LocationListener {
     private void render(boolean animate){
         UiState.Stage s=stage();
         heading.setContentDescription(null);
-        searchOverlay.setVisibility(navigating?View.GONE:View.VISIBLE);
+        searchOverlay.setVisibility(navigating||panel==Panel.PICK?View.GONE:View.VISIBLE);
+        pickMapButton.setVisibility(!navigating&&request==Request.NONE&&(panel==Panel.MAIN||panel==Panel.RESULTS)?View.VISIBLE:View.GONE);
         clearButton.setVisibility(destination!=null?View.VISIBLE:View.GONE);
         guideOverlay.setVisibility(navigating?View.VISIBLE:View.GONE);
         navInstruction.setText(guidance);
         if(!navigating){guideOverlay.setBackground(shape(TEAL,16));navInstruction.setTextColor(PRIMARY_TEXT);}
-        primaryButton=null;recalcButton=null;notice=null;navRemaining=null;
+        primaryButton=null;recalcButton=null;notice=null;navRemaining=null;pickConfirm=null;pickCoordinates=null;
         sheetBody.removeAllViews();footer.removeAllViews();
         boolean isMain=panel==Panel.MAIN;
         panelControl.setVisibility(navigating?View.GONE:View.VISIBLE);
@@ -383,6 +407,7 @@ public class MainActivity extends Activity implements LocationListener {
             case ROUTES:routesPanel();break;
             case OFFLINE:offlinePanel();break;
             case JOURNEY:journeyPanel();break;
+            case PICK:pickPanel();break;
             default:break;
         }
         if(sheetBody.getChildCount()==0)bodyScroll.setVisibility(View.GONE);
@@ -414,7 +439,43 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout arActions=row();
         weighted(arActions,button("Eksplorasi AR",false,this::requestDiscovery),1,false);
         append(footer,arActions,8);
-        append(sheetBody,text("Cari alamat atau tekan lama titik pada peta.",13,MUTED,false),8);
+        append(sheetBody,text("Cari alamat atau pilih titik langsung di peta.",13,MUTED,false),8);
+    }
+    private void beginPick(LatLng initial){
+        if(navigating||request!=Request.NONE||(panel!=Panel.MAIN&&panel!=Panel.RESULTS))return;
+        if(map==null){toast("Peta belum siap.");return;}
+        hideKeyboard();beforePick=panel;beforePickCollapsed=collapsed;
+        picker.begin(destination==null?null:destination.point);
+        if(initial!=null)picker.select(initial.getLatitude(),initial.getLongitude());
+        following=false;centered=true;panel=Panel.PICK;collapsed=false;
+        render(true);draw();
+    }
+    private void selectPick(LatLng point){
+        if(panel!=Panel.PICK||!picker.select(point.getLatitude(),point.getLongitude()))return;
+        source("destination",pointJSON(picker.point()));
+        updatePickUI();
+    }
+    private void pickPanel(){
+        heading.setText("Pilih titik tujuan");
+        append(sheetBody,text("Ketuk peta untuk menempatkan atau memindahkan pin. Geser dan perbesar peta untuk memilih dengan teliti.",13,MUTED,false),0);
+        pickCoordinates=text("",13,INK,true);append(sheetBody,pickCoordinates,8);
+        pickConfirm=button("Gunakan titik ini",true,this::confirmPick);append(footer,pickConfirm,8);
+        updatePickUI();
+    }
+    private void updatePickUI(){
+        RouteGeometry.Point p=picker.point();
+        if(pickCoordinates!=null)pickCoordinates.setText(p==null?"Belum ada titik yang dipilih":DestinationPicker.label(p));
+        if(pickConfirm!=null)pickConfirm.setEnabled(picker.canConfirm());
+    }
+    private void confirmPick(){
+        if(panel!=Panel.PICK||!picker.canConfirm())return;
+        RouteGeometry.Point p=picker.finish();if(p==null)return;
+        choose(new Network.Place(DestinationPicker.label(p),p.lat,p.lon),true);
+    }
+    private void cancelPick(){
+        picker.cancel();panel=beforePick;collapsed=beforePickCollapsed;
+        draw();render(true);
+        if(route!=null&&panel==Panel.MAIN)fitRoute();
     }
     private void loadingPanel(String h,String subtitle){
         heading.setText(h);LinearLayout r=row();
@@ -662,13 +723,13 @@ public class MainActivity extends Activity implements LocationListener {
                 loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(0xff1789dc),lineWidth(6f)));
                 loaded.addLayer(new FillLayer("mapar-accuracy-fill","mapar-accuracy").withProperties(fillColor(0xff176dff),fillOpacity(.15f),fillOutlineColor(0xff176dff)));
                 loaded.addLayer(new CircleLayer("mapar-gps-dot","mapar-gps").withProperties(circleRadius(8f),circleColor(0xff176dff),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
-                loaded.addLayer(new CircleLayer("mapar-dest-dot","mapar-destination").withProperties(circleRadius(9f),circleColor(0xffc74134),circleStrokeColor(0xffffffff),circleStrokeWidth(3f)));
-                style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);
+                installDestinationPin(loaded,"mapar-destination");
+                style=loaded;applyMapMode(false);updateMapAttribution();draw();if(panel!=Panel.PICK){if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);}
         });
         // External style unavailable: preserve a route/location overlay with the OSM raster fallback.
         clock.postDelayed(()->{if(!destroyed&&token==styleGeneration&&style==null){
             ++styleGeneration;mapCredit.setText("© OpenStreetMap contributors · MapLibre · Valhalla");
-            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;immersiveMap.install(loaded,dark);style=loaded;applyMapMode(false);updateMapAttribution();draw();if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);});
+            map.setStyle(new Style.Builder().fromJson(mapStyle()),loaded->{if(destroyed)return;immersiveMap.install(loaded,dark);installDestinationPin(loaded,"destination");style=loaded;applyMapMode(false);updateMapAttribution();draw();if(panel!=Panel.PICK){if(route!=null&&!navigating)fitRoute();else if(mapUsable())recenter(false);}});
         }},12000);
     }
     private void offlinePanel(){
@@ -716,10 +777,19 @@ public class MainActivity extends Activity implements LocationListener {
           {"id":"route-outline","type":"line","source":"route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#ffffff","line-width":9}},
           {"id":"route-line","type":"line","source":"route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#1678cb","line-width":6}},
           {"id":"accuracy-fill","type":"fill","source":"accuracy","paint":{"fill-color":"#176DFF","fill-opacity":0.15,"fill-outline-color":"#176DFF"}},
-          {"id":"gps-dot","type":"circle","source":"gps","paint":{"circle-radius":8,"circle-color":"#176DFF","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}},
-          {"id":"destination-dot","type":"circle","source":"destination","paint":{"circle-radius":9,"circle-color":"#c74134","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}}
+          {"id":"gps-dot","type":"circle","source":"gps","paint":{"circle-radius":8,"circle-color":"#176DFF","circle-stroke-width":3,"circle-stroke-color":"#ffffff"}}
         ]}
         """.replace("%s",dark?"\"raster-saturation\":-0.92,\"raster-brightness-min\":0.04,\"raster-brightness-max\":0.61,\"raster-contrast\":0.19":"\"raster-opacity\":1");
+    }
+    private void installDestinationPin(Style loaded,String sourceId){
+        android.graphics.drawable.Drawable d=getDrawable(R.drawable.ic_geoar_pin);
+        android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(dp(34),dp(40),android.graphics.Bitmap.Config.ARGB_8888);
+        b.setDensity(getResources().getDisplayMetrics().densityDpi);
+        d.setBounds(0,0,b.getWidth(),b.getHeight());d.draw(new android.graphics.Canvas(b));
+        loaded.addImage("mapar-pin-image",b);
+        loaded.addLayer(new SymbolLayer("mapar-destination-pin",sourceId).withProperties(
+            iconImage("mapar-pin-image"),iconAnchor("bottom"),iconAllowOverlap(true),iconIgnorePlacement(true),
+            iconPitchAlignment("viewport"),iconRotationAlignment("viewport")));
     }
     private String pointJSON(RouteGeometry.Point p){
         return p==null?"{\"type\":\"FeatureCollection\",\"features\":[]}":String.format(Locale.US,
@@ -736,7 +806,8 @@ public class MainActivity extends Activity implements LocationListener {
         lastDrawnFix=mapUsable()?new Location(fix):null;
         source("gps",pointJSON(lastDrawnFix==null?null:new RouteGeometry.Point(fix.getLatitude(),fix.getLongitude())));
         source("accuracy",accuracyJSON(lastDrawnFix));
-        source("destination",pointJSON(destination==null?null:destination.point));
+        source("destination",pointJSON(panel==Panel.PICK?picker.point():destination==null?null:destination.point));
+        if(panel==Panel.PICK){source("route",EMPTY_FEATURES);lastRouteDrawn=null;lastRouteStyle=null;return;}
         if(journeyOverview!=null&&!navigating){source("route",journeyOverview);lastRouteDrawn=null;return;}
         long bucket=navigating?(long)(progress/250):-1;
         if(route==lastRouteDrawn&&style==lastRouteStyle&&bucket==lastRouteWindow)return;
@@ -775,7 +846,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(arView==null&&(moved||accuracyChanged))draw();
         if(navigating&&recording&&usable())recordPoint(location);
         updateGPS();updateAR();
-        if(!centered&&mapUsable()&&map!=null&&style!=null)recenter(false);
+        if(panel!=Panel.PICK&&!centered&&mapUsable()&&map!=null&&style!=null)recenter(false);
         if(navigating&&usable()){
             if(arView==null&&moved&&following&&map!=null)camera(CameraUpdateFactory.newLatLng(new LatLng(fix.getLatitude(),fix.getLongitude())),350);
             updateProgress();
@@ -966,11 +1037,12 @@ public class MainActivity extends Activity implements LocationListener {
     private void cancelRequest(){
         generation++;request=Request.NONE;message="";messageError=false;panel=Panel.MAIN;collapsed=false;render(true);
     }
-    private void choose(Network.Place place){
+    private void choose(Network.Place place){choose(place,false);}
+    private void choose(Network.Place place,boolean keepZoom){
         if(navigating)return;
         generation++;request=Request.NONE;journeyLeg=-1;journeyEpoch=-1;journeyOverview=null;resumePending=false;route=null;alternatives=new ArrayList<>();routeIndex=0;progress=0;following=false;destination=place;
         hideKeyboard();search.setText(place.name);panel=Panel.MAIN;collapsed=false;message="";messageError=false;
-        draw();render(true);if(map!=null)camera(CameraUpdateFactory.newLatLngZoom(new LatLng(place.point.lat,place.point.lon),15),250);
+        draw();render(true);if(map!=null)camera(CameraUpdateFactory.newLatLngZoom(new LatLng(place.point.lat,place.point.lon),keepZoom?Math.max(15,map.getCameraPosition().zoom):15),250);
     }
     private void clearDestination(){
         generation++;request=Request.NONE;stopNav();journeyLeg=-1;journeyEpoch=-1;journeyOverview=null;resumePending=false;destination=null;route=null;alternatives=new ArrayList<>();routeIndex=0;results=new ArrayList<>();progress=0;
@@ -1018,10 +1090,10 @@ public class MainActivity extends Activity implements LocationListener {
     private String eta(Network.Route r){return JourneyMath.duration(r.seconds);}
     private String km(Network.Route r){return String.format(new Locale("id","ID"),"%.1f km",r.km);}
     private void fitRoute(){
-        if(map==null||route==null)return;
+        if(map==null||route==null||panel==Panel.PICK)return;
         final Network.Route expected=route;
         mapView.postDelayed(()->{
-            if(destroyed||route!=expected||navigating||map==null)return;
+            if(destroyed||route!=expected||navigating||map==null||panel==Panel.PICK)return;
             LatLngBounds.Builder bounds=new LatLngBounds.Builder();for(RouteGeometry.Point p:expected.points)bounds.include(new LatLng(p.lat,p.lon));
             int top=Math.min(dp(112),Math.max(dp(16),mapView.getHeight()/3));
             int bottom=Math.min(dp(24),Math.max(dp(8),mapView.getHeight()/8));
@@ -1350,6 +1422,8 @@ public class MainActivity extends Activity implements LocationListener {
         super.onSaveInstanceState(b);mapView.onSaveInstanceState(b);
         try{if(destination!=null)b.putString("geoar.destination",destination.json().toString());}catch(JSONException ignored){}
         b.putBoolean("geoar.collapsed",collapsed);b.putBoolean("mapar.route",route!=null);
+        b.putBoolean("mapar.picking",panel==Panel.PICK);RouteGeometry.Point pick=picker.point();
+        if(panel==Panel.PICK&&pick!=null){b.putBoolean("mapar.pickPoint",true);b.putDouble("mapar.pickLat",pick.lat);b.putDouble("mapar.pickLon",pick.lon);}
     }
     @Override protected void onDestroy(){closeAR();destroyed=true;clock.removeCallbacks(tick);worker.shutdownNow();if(tts!=null){tts.stop();tts.shutdown();}mapView.onDestroy();super.onDestroy();}
 }
