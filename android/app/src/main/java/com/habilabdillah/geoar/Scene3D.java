@@ -38,7 +38,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
     private Engine engine;private Renderer renderer;private Scene scene;private View view;private Camera camera;private SwapChain chain;
     private Surface surface;private IndirectLight sky;private Texture skyTexture;private ColorGrading grading;private int cameraEntity,sun;
     private final float[] cameraMatrix=new float[16];private final double[] projection=new double[16];
-    private Fence first;private boolean running,failed,closed,ready,drawn;private long lastFrame,startedAt;private int frames,bufferWidth,bufferHeight;
+    private Fence first,pace;private long paceAt,restUntil;private boolean running,failed,closed,ready,drawn;private long lastFrame,startedAt;private int frames,bufferWidth,bufferHeight;
     // Lit path: fixed topology, four rotating buffers so the GPU never reads one that is being written.
     private final ByteBuffer[] ribbonPositions=new ByteBuffer[4],ribbonColours=new ByteBuffer[4];
     private final float[] ribbonXyz=new float[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*3];private final byte[] ribbonRgba=new byte[Ar3dPlan.RIBBON*Ar3dPlan.ribbonColumns()*4];
@@ -193,8 +193,15 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(first.wait(Fence.Mode.DONT_FLUSH,0)==Fence.FenceStatus.TIMEOUT_EXPIRED)return true;
         engine.destroyFence(first);first=null;drawn=true;return false;
     }
+    /** A graphics chip that is far behind gets a rest between pictures. Without it the whole screen stops answering touches. */
+    private boolean resting(long now){
+        if(pace!=null&&pace.wait(Fence.Mode.DONT_FLUSH,0)!=Fence.FenceStatus.TIMEOUT_EXPIRED){
+            engine.destroyFence(pace);pace=null;restUntil=now+Ar3dPlan.rest(now-paceAt);
+        }
+        return pace!=null?now-paceAt>=Ar3dPlan.SLOW_NANOS:now<restUntil;
+    }
     private void draw(long now){
-        if(compiling())return;
+        if(compiling()||resting(now))return;
         Ar3dPlan plan=new Ar3dPlan();for(Pool p:pools.values())p.used=0;
         if(source.frame(plan,cameraMatrix,projection,(now-startedAt)/1e9,getWidth(),getHeight())){
             camera.setModelMatrix(cameraMatrix);camera.setCustomProjection(projection,Ar3dPlan.NEAR_PLANE,Ar3dPlan.FAR_PLANE);
@@ -210,6 +217,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(renderer.beginFrame(chain,now)){
             renderer.render(view);renderer.endFrame();
             if(!drawn&&!plan.items.isEmpty()){first=engine.createFence();engine.flush();}
+            else if(drawn&&pace==null){pace=engine.createFence();paceAt=now;}
             if(++frames==30)settle();
         }
     }
@@ -245,7 +253,7 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         if(sky!=null)e.destroyIndirectLight(sky);if(skyTexture!=null)e.destroyTexture(skyTexture);
         if(view!=null)e.destroyView(view);if(grading!=null)e.destroyColorGrading(grading);if(scene!=null)e.destroyScene(scene);if(renderer!=null)e.destroyRenderer(renderer);
         if(cameraEntity!=0){e.destroyCameraComponent(cameraEntity);EntityManager.get().destroy(cameraEntity);}
-        if(first!=null){e.destroyFence(first);first=null;}
+        if(first!=null){e.destroyFence(first);first=null;}if(pace!=null){e.destroyFence(pace);pace=null;}
         if(chain!=null){e.destroySwapChain(chain);chain=null;}
         e.destroy();
     }
