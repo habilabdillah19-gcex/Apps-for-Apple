@@ -27,7 +27,6 @@ targets:
         # Keys that Xcode cannot generate; the rest is merged in from the settings here.
         INFOPLIST_FILE: Support/Info.plist
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDefault
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
   GeoARUITests:
