@@ -51,7 +51,10 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
 struct NearbyPlace: Identifiable, Equatable {
     let place: SavedPlace
     let category: PlaceCategory
-    var id: String { place.id }
+    /// Places in one building can share their coordinates, so the name belongs to it.
+    var id: String { Self.id(place) }
+
+    static func id(_ place: SavedPlace) -> String { "\(place.name) \(place.id)" }
 }
 
 /// Map places around the user. They come from Apple's map data, not from the camera.

@@ -39,7 +39,7 @@ struct ARPlace {
     let point: RoutePoint
 
     init(_ place: SavedPlace, _ frame: LocalFrame) {
-        id = place.id
+        id = NearbyPlace.id(place)
         name = place.name.count > 32 ? "\(place.name.prefix(29))…" : place.name
         point = frame.point(MKMapPoint(CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
     }
