@@ -15,6 +15,7 @@ enum Theme {
 
     /// Fixed colors for the camera scene, which looks the same in both themes.
     static let arMint = Color(uiColor: rgb(0x52FFC0))
+    static let deepMint = Color(uiColor: rgb(0x06755A))
     static let arMagenta = Color(uiColor: rgb(0xFF4F8B))
     static let ink = Color(uiColor: rgb(0x10151D))
 

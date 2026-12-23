@@ -131,7 +131,7 @@ struct ARNavigationCard: View {
         Map(initialPosition: .userLocation(followsHeading: true, fallback: .automatic),
             bounds: MapCameraBounds(maximumDistance: 500), interactionModes: []) {
             UserAnnotation()
-            MapPolyline(route.polyline).stroke(Theme.mint, lineWidth: 5)
+            MapPolyline(route.polyline).stroke(Theme.arMint, lineWidth: 5)
         }
         .mapControlVisibility(.hidden)
         .frame(width: 112, height: 112)

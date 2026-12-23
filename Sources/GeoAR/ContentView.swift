@@ -29,6 +29,8 @@ struct ContentView: View {
     @StateObject private var journal = Journal()
     @State private var tab = AppTab.map
     @State private var toast: Toast?
+    @State private var previewLevel = RoutePreviewCard.Level.medium
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @Environment(\.verticalSizeClass) private var verticalSize
     @State private var journalNote: String?
@@ -81,13 +83,14 @@ struct ContentView: View {
 
     private var screen: some View {
         background
+            .overlay(alignment: .trailing) {
+                if !showingAR && (isWide || !showingResults && !coversMap) { mapButtons }
+            }
             .toast($toast)
             .safeAreaInset(edge: .top, spacing: 0) { if !isWide { topPanel } }
             .safeAreaInset(edge: .bottom, spacing: 0) { if !isWide { bottomPanel } }
             .safeAreaInset(edge: .leading, spacing: 0) { if isWide { sidePanel } }
-            .overlay(alignment: .trailing) {
-                if !showingAR && (isWide || !showingResults) { mapButtons }
-            }
+            .accessibilityHidden(tab != .map)
             .overlay { page }
             .tint(Theme.mint)
             .sensoryFeedback(.impact, trigger: navigation.nextInstruction)
@@ -96,6 +99,12 @@ struct ContentView: View {
 
     /// An iPhone on its side: the cards move to the left and the map or street keeps the rest.
     private var isWide: Bool { verticalSize == .compact }
+
+    /// The open instruction list leaves no room for the map buttons.
+    private var coversMap: Bool { previewLevel == .large && !navigation.isActive && routeManager.route != nil }
+
+    /// Map content does not follow the theme of the view around it, so the color is chosen here.
+    private var routeColor: Color { scheme == .dark || satellite ? Theme.arMint : Theme.deepMint }
 
     private var sidePanel: some View {
         ViewThatFits(in: .vertical) {
@@ -109,7 +118,7 @@ struct ContentView: View {
     /// Trips and journal cover the map, which stays loaded underneath.
     @ViewBuilder private var page: some View {
         if tab == .journal || tab == .trips {
-            Group {
+            VStack(spacing: 0) {
                 if tab == .journal {
                     JournalView(journal: journal) { place in
                         tab = .map
@@ -124,8 +133,8 @@ struct ContentView: View {
                         }
                     }
                 }
+                AppTabBar(selected: tab, select: choose)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { AppTabBar(selected: tab, select: choose) }
             .background(Theme.navy)
         }
     }
@@ -298,8 +307,8 @@ struct ContentView: View {
                 }
             }
             if let route = routeManager.route {
-                MapPolyline(route.polyline).stroke(Theme.mint.opacity(0.25), lineWidth: 16)
-                MapPolyline(route.polyline).stroke(Theme.mint, lineWidth: 6)
+                MapPolyline(route.polyline).stroke(routeColor.opacity(0.25), lineWidth: 16)
+                MapPolyline(route.polyline).stroke(routeColor, lineWidth: 6)
             }
             if let destination = routeManager.destination {
                 Marker(destination.name ?? "Tujuan", coordinate: destination.placemark.coordinate)
@@ -421,7 +430,7 @@ struct ContentView: View {
                                  practiceMeters = 0
                                  beginNavigation(route)
                              },
-                             start: { if let route = routeManager.route { beginNavigation(route) } }, toast: $toast)
+                             start: { if let route = routeManager.route { beginNavigation(route) } }, toast: $toast, level: $previewLevel)
         } else if routeManager.destination != nil {
             // Changing the mode here can find a route where the other mode had none.
             HStack(spacing: 12) {
@@ -511,6 +520,7 @@ struct ContentView: View {
 
     private func choose(_ completion: MKLocalSearchCompletion) {
         searchFocused = false
+        previewLevel = .medium
         chosenText = completion.title
         searchText = completion.title
         showingResults = false
@@ -523,6 +533,7 @@ struct ContentView: View {
     }
 
     private func open(_ place: SavedPlace) {
+        previewLevel = .medium
         searchFocused = false
         showingResults = false
         navigationError = nil

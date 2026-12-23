@@ -15,7 +15,7 @@ struct RoutePreviewCard: View {
     let practice: () -> Void
     let start: () -> Void
     @Binding var toast: Toast?
-    @State private var level = Level.medium
+    @Binding var level: Level
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
