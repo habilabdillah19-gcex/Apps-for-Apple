@@ -1,5 +1,6 @@
 name: GeoAR
 options:
+  developmentLanguage: id
   bundleIdPrefix: com.habilabdillah
   deploymentTarget:
     iOS: "17.0"

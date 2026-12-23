@@ -76,14 +76,6 @@ struct NavigationCard: View {
                         .buttonStyle(SecondaryButtonStyle(color: Theme.mint))
                         .accessibilityLabel("Buka kamera AR")
                 }
-                Button { navigation.voiceEnabled.toggle() } label: {
-                    Image(systemName: navigation.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        .foregroundStyle(navigation.voiceEnabled ? Theme.mint : Theme.text)
-                        .frame(width: 48, height: 48)
-                        .background(Theme.text.opacity(0.18), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(navigation.voiceEnabled ? "Matikan suara" : "Aktifkan suara")
                 Button("Akhiri", action: end)
                     .buttonStyle(SecondaryButtonStyle(color: Theme.danger))
                     .accessibilityLabel("Akhiri navigasi")

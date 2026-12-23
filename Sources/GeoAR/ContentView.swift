@@ -284,6 +284,12 @@ struct ContentView: View {
                 followedFix = nil
                 followRoute(practiceLocation ?? locationManager.location)
             }
+            if navigation.isActive && navigation.phase != .arrived {
+                MapButton(symbol: navigation.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                          label: navigation.voiceEnabled ? "Matikan suara" : "Aktifkan suara") {
+                    navigation.voiceEnabled.toggle()
+                }
+            }
             if !navigation.isActive && !isPicking {
                 MapButton(symbol: "mappin", label: "Pilih titik di peta") {
                     reset()

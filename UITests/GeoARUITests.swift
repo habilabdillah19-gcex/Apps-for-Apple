@@ -17,7 +17,7 @@ final class GeoARUITests: XCTestCase {
         {"home":{"name":"Rumah Uji","latitude":\(home.latitude),"longitude":\(home.longitude)},"favorites":[],"historyEnabled":false,"recent":[]}
         """
         let hex = Data(book.utf8).map { String(format: "%02x", $0) }.joined()
-        app.launchArguments = ["-AppleLanguages", "(id)", "-AppleLocale", "id_ID", "-geoar.places.v1", "<\(hex)>"]
+        app.launchArguments = ["-geoar.places.v1", "<\(hex)>"]
         app.launch()
         return app
     }
@@ -174,22 +174,39 @@ final class GeoARUITests: XCTestCase {
         app.buttons["Tutup"].firstMatch.tap()
         app.buttons["Jelajah"].tap()
         XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
-        sleep(6)
+        for index in 0..<12 {
+            move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index) * 0.00003, longitude: start.longitude))
+            usleep(900_000)
+        }
         snap("16-jelajah")
         app.buttons["Tutup Jelajah AR"].tap()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
     }
 
-    /// Records where each instruction applies, to compare with the turns in the geometry.
-    func testStepSemantics() async throws {
+    /// Guidance relies on MapKit giving the maneuver at the end of each step, not at its start.
+    func testInstructionsApplyAtStepEnd() async throws {
         var text = ""
+        var atEnd = 0, atStart = 0
         for (kind, type) in [("walking", MKDirectionsTransportType.walking), ("driving", .automobile)] {
             let request = MKDirections.Request()
             request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
             request.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: -0.4950, longitude: 117.1480)))
             request.transportType = type
             let routes = try await MKDirections(request: request).calculate().routes
-            for step in try XCTUnwrap(routes.first).steps {
+            let steps = try XCTUnwrap(routes.first).steps.filter { $0.polyline.pointCount > 1 }
+            for (index, step) in steps.enumerated() where index > 0 && index < steps.count - 1 {
+                let words = step.instructions.lowercased()
+                let left = words.contains("left"), right = words.contains("right")
+                guard left != right else { continue }
+                func turnsLeft(_ a: MKRoute.Step, _ b: MKRoute.Step) -> Bool? {
+                    let p = a.polyline.points(), q = b.polyline.points(), n = a.polyline.pointCount
+                    let cross = (p[n - 1].x - p[n - 2].x) * (q[1].y - q[0].y) - (p[n - 1].y - p[n - 2].y) * (q[1].x - q[0].x)
+                    return cross == 0 ? nil : cross < 0
+                }
+                if turnsLeft(step, steps[index + 1]) == left { atEnd += 1 }
+                if turnsLeft(steps[index - 1], step) == left { atStart += 1 }
+            }
+            for step in steps {
                 let n = step.polyline.pointCount
                 let p = step.polyline.points()
                 func heading(_ a: Int, _ b: Int) -> Int {
@@ -198,10 +215,12 @@ final class GeoARUITests: XCTestCase {
                 text += "\(kind) \(Int(step.distance)) m, in \(heading(0, min(1, n - 1))), out \(heading(max(0, n - 2), n - 1)): \(step.instructions)\n"
             }
         }
+        text += "Cocok di akhir langkah: \(atEnd), di awal langkah: \(atStart)"
         let attachment = XCTAttachment(string: text)
         attachment.name = "langkah"
         attachment.lifetime = .keepAlways
         add(attachment)
+        XCTAssertGreaterThan(atEnd, atStart, text)
     }
 
     func testOffRoute() {
