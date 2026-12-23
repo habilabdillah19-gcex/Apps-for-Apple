@@ -788,8 +788,8 @@ public class MainActivity extends Activity implements LocationListener {
         d.setBounds(0,0,b.getWidth(),b.getHeight());d.draw(new android.graphics.Canvas(b));
         loaded.addImage("mapar-pin-image",b);
         loaded.addLayer(new SymbolLayer("mapar-destination-pin",sourceId).withProperties(
-            iconImage("mapar-pin-image"),iconAnchor("bottom"),iconAllowOverlap(true),iconIgnorePlacement(true),
-            iconPitchAlignment("viewport"),iconRotationAlignment("viewport")));
+            iconImage("mapar-pin-image"),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),iconAllowOverlap(true),iconIgnorePlacement(true),
+            iconPitchAlignment(org.maplibre.android.style.layers.Property.ICON_PITCH_ALIGNMENT_VIEWPORT),iconRotationAlignment(org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_VIEWPORT)));
     }
     private String pointJSON(RouteGeometry.Point p){
         return p==null?"{\"type\":\"FeatureCollection\",\"features\":[]}":String.format(Locale.US,
