@@ -1,4 +1,4 @@
-# Map.AR Android v2.1.0
+# Map.AR Android v2.1.1
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v2.1.0 artifact. Extract the ZIP, open
-Map.AR-v2.1.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v2.1.1 artifact. Extract the ZIP, open
+Map.AR-v2.1.1.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -223,3 +223,12 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Walking position (`PositionEngine`): steps from the accelerometer (no permission needed) and the compass move the position along the route between readings; each reading corrects it by how sure both are. Accuracy gates, off-route detection and arrival limits are unchanged; accuracy and off-route checks use the raw reading. It never moves more than 20 m on steps alone, nor stays further from a reading than that reading's own accuracy (5 m at least). Pengaturan > Penstabil posisi turns it off. Not used for driving or in the background service.
 - On the map, arrival now needs three readings near the destination instead of one.
 - `PositionChecks` compares the engine with the plain matched position on simulated noisy readings. This is a simulation: step detection, compass quality and the benefit outdoors still need a physical device.
+
+## v2.1.1 — AR text without a dark outline
+
+- Standing 3D digits are drawn without the dark glass behind them.
+- Flat text over the camera (instruction, compass tape, names, distances, button labels)
+  has only a wide, faint shade. The edge fades at the top and bottom still follow the
+  brightness of the camera picture.
+- The emulator smoke test never reads a stale screen dump, and keeps asking while the
+  software-rendered 3D view is too busy to answer.

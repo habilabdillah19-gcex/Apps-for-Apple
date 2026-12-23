@@ -185,11 +185,14 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
         });
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    /** Letters and numbers over the camera have no outline: only a wide, faint shade that shows no edge. */
+    private static final int SHADE=0x80080c12,SHADE_BRIGHT=0xb0080c12;
+    private void shade(Paint p,boolean bright){p.setShadowLayer(dp(14),0,0,bright?SHADE_BRIGHT:SHADE);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(activity);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private TextView label(String s,int size,int color,boolean bold){
         TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);
         t.setTypeface(bold?bodyBold:bodyRegular);t.setIncludeFontPadding(false);
-        t.setShadowLayer(dp(4f),0,dp(1f),0xf0080c12);
+        t.setShadowLayer(dp(14),0,0,SHADE);
         return t;
     }
     private boolean wide(){return ScreenLayout.sidePanel(getResources().getConfiguration().screenWidthDp,getResources().getConfiguration().screenHeightDp);}
@@ -245,7 +248,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             double heading=ArMath.heading(rotation,declination);
             if(!Double.isFinite(heading))return;
             float half=Math.min(getWidth()*.5f,dp(330)),center=getWidth()*.5f,unit=half/54f;
-            paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(displayBold);paint.setStrokeCap(Paint.Cap.ROUND);paint.setShadowLayer(dp(3),0,0,0xf0080c12);
+            paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(displayBold);paint.setStrokeCap(Paint.Cap.ROUND);shade(paint,false);
             for(int bearing=0;bearing<360;bearing+=5){
                 double delta=CyberHud.tickOffset(bearing,heading);if(Math.abs(delta)>52||Math.abs(delta)<8)continue;
                 float x=center+(float)delta*unit;int alpha=(int)(255*Math.max(.25,1-Math.pow(Math.abs(delta)/52,2)*.75));
@@ -944,7 +947,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             poiBounds.add(bounds);poiNames.add(name);poiMetres.add(metres);
             p.clearShadowLayer();p.setStyle(Paint.Style.FILL);p.setColor(0x5552ffc0);c.drawCircle(x,y-dp(5),dp(8),p);
             p.setColor(MINT);c.drawCircle(x,y-dp(5),dp(4.5f),p);
-            p.setColor(WHITE);boolean bright=darkInk(bounds.left,bounds.top,bounds.right,bounds.bottom);p.setShadowLayer(dp(bright?5:3.5f),0,0,0xf010151d);
+            p.setColor(WHITE);boolean bright=darkInk(bounds.left,bounds.top,bounds.right,bounds.bottom);shade(p,bright);
             c.drawText(label,x,y-dp(27),p);p.setTypeface(bodyBold);p.setTextSize(dp(11));c.drawText(Math.round(metres)+" m",x,y-dp(15),p);p.clearShadowLayer();
             return true;
         }
@@ -975,7 +978,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             String text=TextUtils.ellipsize(name,new android.text.TextPaint(p),Math.min(dp(220),getWidth()-dp(80)),TextUtils.TruncateAt.END).toString();
             float half=p.measureText(text)/2+dp(6);x=Math.max(half+dp(8),Math.min(getWidth()-half-dp(8),x));
             RectF area=new RectF(x-half,bottom-dp(42),x+half,bottom);if(area.top<freeTop()||underHud(area))return;
-            p.setStyle(Paint.Style.FILL);p.setShadowLayer(dp(4),0,dp(1),0xf0080c12);
+            p.setStyle(Paint.Style.FILL);shade(p,false);
             p.setColor(CyberHud.DESTINATION_LIGHT);c.drawText(text,x,bottom-dp(20),p);
             p.setTypeface(bodyBold);p.setTextSize(dp(14));p.setColor(WHITE);c.drawText(Math.round(metres)+" m",x,bottom-dp(3),p);p.clearShadowLayer();
             landmarkHit.set(area);
@@ -987,7 +990,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
                 namePlate(c,landmark,pinMetres,x,y-dp(6));landmarkPin.set(x-dp(28),y,x+dp(28),Math.max(tip,y+dp(48)));
             }
             if(signNote!=null&&signNoteAt!=null){
-                p.setTypeface(bodyBold);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(14));p.setStyle(Paint.Style.FILL);p.setColor(WHITE);p.setShadowLayer(dp(4),0,dp(1),0xf0080c12);
+                p.setTypeface(bodyBold);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(14));p.setStyle(Paint.Style.FILL);p.setColor(WHITE);shade(p,false);
                 c.drawText(signNote,signNoteAt[0]*getWidth(),Math.min(signNoteAt[1]*getHeight(),freeBottom()-dp(12)),p);p.clearShadowLayer();
             }
             if(arrived||practice)return;
@@ -1039,7 +1042,7 @@ final class ArNavigationView extends FrameLayout implements SensorEventListener 
             p.setTypeface(bodyRegular);p.setTextSize(dp(12));
             String detail=TextUtils.ellipsize(bearing?"Lihat peta untuk jalur sebenarnya":lastManeuverText,new android.text.TextPaint(p),Math.max(dp(40),Math.min(dp(300),getWidth()-dp(64))),TextUtils.TruncateAt.END).toString();
             p.setTypeface(displayBold);p.setTextSize(dp(16));
-            float upper=y+dp(54)*scale;p.setStyle(Paint.Style.FILL);p.setShadowLayer(dp(4),0,dp(1),0xf0080c12);
+            float upper=y+dp(54)*scale;p.setStyle(Paint.Style.FILL);shade(p,false);
             p.setTextAlign(Paint.Align.CENTER);p.setColor(WARNING);c.drawText(label,x,upper+dp(22),p);
             p.setTypeface(bodyRegular);p.setTextSize(dp(12));p.setColor(WHITE);c.drawText(detail,x,upper+dp(40),p);p.clearShadowLayer();
         }

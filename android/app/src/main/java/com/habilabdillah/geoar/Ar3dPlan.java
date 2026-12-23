@@ -81,7 +81,8 @@ final class Ar3dPlan {
         for(char c:value.toCharArray()){
             double w=advance.get(String.valueOf(c)),centre=(pen+w/2)*scale;pen+=w;
             if(c==' ')continue;
-            for(String part:new String[]{"_glass","_face"})add("g"+c+part,tint,x+cx*centre,y,z+cz*centre,yaw,0,scale);
+            // Without the dark "_glass" part behind it, because letters and numbers have no outline.
+            add("g"+c+"_face",tint,x+cx*centre,y,z+cz*centre,yaw,0,scale);
         }
         return true;
     }

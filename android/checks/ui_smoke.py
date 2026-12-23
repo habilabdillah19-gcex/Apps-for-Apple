@@ -41,15 +41,19 @@ def gps():
 def nodes():
     # A dump that fails ("could not get idle state") still exits with 0 and leaves the previous file.
     # Remove it first, so an old screen is never read as the current one, and dump again.
-    for _ in range(3):
+    # The software-rendered 3D view can keep the main thread too busy to answer for a while.
+    end=time.monotonic()+45
+    while time.monotonic()<end:
+        said=b""
         try:
             sh("rm","-f","/sdcard/mapar-ui.xml",timeout=5)
-            sh("uiautomator","dump","--compressed","/sdcard/mapar-ui.xml",timeout=9)
+            said=sh("uiautomator dump --compressed /sdcard/mapar-ui.xml 2>&1",timeout=15)
             raw=adb("exec-out","cat","/sdcard/mapar-ui.xml",timeout=5)
             found=list(ET.fromstring(raw).iter("node"))
             (out/"latest.xml").write_bytes(raw)
             return found
-        except Exception:time.sleep(.5)
+        except Exception as problem:
+            print("screen dump failed:",type(problem).__name__,said.decode(errors="replace").strip()[-160:],flush=True);time.sleep(1)
     return []
 def find(label,exact=True,enabled=True):
     for n in nodes():

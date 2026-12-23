@@ -49,6 +49,7 @@ public final class Ar3dPlanChecks {
         p=new Ar3dPlan();p.turn(at(o,0,2),o,0,0,2,90,"2 m",advance(),1,0,false);check(near(find(p,"turn_disc").matrix[14],-4.5,.05),"near sign keeps its distance");
         p=new Ar3dPlan();check(!p.words("20 ft",advance(),0,0,-5,0,0,1,0)&&p.items.isEmpty(),"unknown glyph leaves nothing");
         check(p.words("1.2 km",advance(),0,0,-5,0,0,1,0)&&find(p,"g,_face")!=null,"decimal comma");
+        for(Ar3dPlan.Item item:p.items)check(!item.mesh.endsWith("_glass"),"digits have no dark outline");
         // The digits run to the viewer's right for every viewing direction.
         for(int a=0;a<360;a+=30){
             double x=6*Math.sin(Math.toRadians(a)),z=-6*Math.cos(Math.toRadians(a));p=new Ar3dPlan();p.words("1m",advance(),x,1,z,0,0,1,0);
