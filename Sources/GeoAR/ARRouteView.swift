@@ -36,30 +36,6 @@ struct ARContainer: UIViewRepresentable {
     let controller: ARRouteController
     let trip: ARTrip
 
-    func makeUIView(context: Context) -> ARHostView { ARHostView(controller.view) }
-    func updateUIView(_ view: ARHostView, context: Context) { controller.update(trip) }
-}
-
-/// Turning the phone while the camera is open leaves RealityKit drawing at the old size, with a blank area beside it.
-/// Putting the view in again makes it start over at the new size.
-final class ARHostView: UIView {
-    private let content: ARView
-
-    init(_ content: ARView) {
-        self.content = content
-        super.init(frame: .zero)
-        addSubview(content)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard content.frame.size != bounds.size else { return }
-        let isTurned = !content.frame.isEmpty
-        if isTurned { content.removeFromSuperview() }
-        content.frame = bounds
-        if isTurned { addSubview(content) }
-    }
+    func makeUIView(context: Context) -> ARView { controller.view }
+    func updateUIView(_ view: ARView, context: Context) { controller.update(trip) }
 }
