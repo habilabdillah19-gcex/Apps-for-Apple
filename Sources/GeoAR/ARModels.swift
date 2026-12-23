@@ -154,9 +154,9 @@ final class ARArrow {
     init(_ look: ARLook) {
         let models = ARModels.shared
         let shadow = models.glow("path-shadow", .black, [1.8, 1.4], order: 0)
-        shadow.position = [0.03, 0.012, 0.02]
+        shadow.position = [0.03, 0.008, 0.02]
         let light = models.glow("path-light", look.core, [2.2, 1.8], order: 1)
-        light.position.y = 0.008
+        light.position.y = 0.012
         for child in [shadow, light, body] { root.addChild(child) }
         body.addChild(models.part("path_glass", ARLook.glass))
         body.addChild(models.part("path_core", look.coreMaterial))
@@ -247,9 +247,10 @@ final class ARPin {
         let models = ARModels.shared, look = ARLook.destination
         eye = models.part("pin_eye", UnlitMaterial(color: UIColor(red: 0.957, green: 0.984, blue: 0.976, alpha: 1)))
         let shadow = models.glow("pin-shadow", .black, [1.24, 1.24], order: 0)
-        shadow.position.y = 0.012
+        // Flat layers hide what lies below them, so their heights follow the draw order.
+        shadow.position.y = 0.008
         let light = models.glow("pin-light", look.core, [3.8, 3.8], order: 1)
-        light.position.y = 0.008
+        light.position.y = 0.012
         let wide = models.glow("pin-beam", look.core, [1.24, 1], upright: true, order: 3)
         wide.position.z = -0.1
         let bright = models.glow("pin-beam2", look.rim, [0.34, 1], upright: true, order: 4)
@@ -257,7 +258,7 @@ final class ARPin {
         beams.addChild(wide)
         beams.addChild(bright)
         let arrivalLight = models.glow("arrive-light", look.core, [2.96, 2.96], order: 1)
-        arrivalLight.position.y = 0.01
+        arrivalLight.position.y = 0.016
         arrival.addChild(arrivalLight)
         arrival.addChild(models.part("arrive_ring", look.rimMaterial))
         head.addChild(models.part("pin_body", ARLook.solid(look.core, roughness: 0.3, glow: 0.7)))
