@@ -22,6 +22,7 @@ struct ARTrip {
     var arrived: Bool
     var walking: Bool
     var reduceMotion: Bool
+    var destinationName = ""
     /// No route: only the places around the user are shown.
     var exploring = false
     var places: [ARPlace] = []
@@ -46,6 +47,9 @@ struct ARLabel: Identifiable, Equatable {
     let meters: Double
     let x: CGFloat
     let y: CGFloat
+
+    static let destination = "destination"
+    var isDestination: Bool { id == Self.destination }
 }
 
 /// Owns the camera session and the 3D objects. In the simulator, which has no camera,
@@ -56,6 +60,8 @@ final class ARRouteController: ObservableObject {
     /// Degrees from straight ahead to the route, for the approximate mode.
     @Published private(set) var approximateAngle: Double?
     @Published private(set) var labels: [ARLabel] = []
+    /// Degrees clockwise from north that the camera faces. Kept while it points up or down.
+    @Published private(set) var heading: Int?
 
     static var isSupported: Bool {
         #if targetEnvironment(simulator)
@@ -77,28 +83,29 @@ final class ARRouteController: ObservableObject {
     private var groundSeen = -Double.infinity
     private var lastFix: Date?
     private var lastRibbon: Double?
+    private var hasRibbon = false
     private var clock = 0.0
     private var lastCheck = -Double.infinity
-    private var lastStyle = -Double.infinity
     private var lastLabels = -Double.infinity
-    private var signTurn: Double?
     private var updates: Cancellable?
 
     private let ribbon = ModelEntity()
-    private let sign = ModelEntity()
-    private let pin = ModelEntity()
-    private let pillar = ModelEntity()
-    private let ring = ModelEntity()
-    private var chevrons: [ModelEntity] = []
-    private var chevronTexture: TextureResource?
-    private var signTextures: [String: TextureResource] = [:]
+    private var arrows: [ARArrow] = []
+    private let sign: ARTurnSign
+    private let pin = ARPin()
+    private let feet: ARFeet
 
     private static let ribbonLength = 25.0
-    private static let chevronSpacing = 2.5
-    private static let chevronRange = 1.5...14.0
-    private static let destinationRange = 60.0
+    /// Arrows start in front of the feet and stay within a distance that is easy to follow.
+    private static let arrowSpacing = 2.1
+    private static let arrowRange = 2.0...18.8
+    static let turnRange = 45.0
+    static let destinationRange = 60.0
 
     init(color: UIColor) {
+        let look = ARLook(color)
+        sign = ARTurnSign(look)
+        feet = ARFeet(look)
         #if targetEnvironment(simulator)
         view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
         view.environment.background = .color(UIColor(red: 0.42, green: 0.44, blue: 0.47, alpha: 1))
@@ -115,7 +122,7 @@ final class ARRouteController: ObservableObject {
         view.accessibilityLabel = "Kamera AR dengan jalur rute"
         view.scene.addAnchor(anchor)
         anchor.addChild(content)
-        buildScene(color)
+        buildScene(look)
     }
 
     #if targetEnvironment(simulator)
@@ -198,9 +205,11 @@ final class ARRouteController: ObservableObject {
             lastLabels = clock
             let new = camera.map { placeLabels(trip, $0) } ?? []
             if labels != new { labels = new }
+            if let facing = camera.flatMap({ bearing($0) }), heading != facing { heading = facing }
         }
         let visible = mode == .full && alignment.isReady && (trip.guiding || trip.arrived)
         content.isEnabled = visible
+        drawFeet(trip, camera)
         #if targetEnvironment(simulator)
         showStreet(trip, camera)
         #endif
@@ -296,6 +305,13 @@ final class ARRouteController: ObservableObject {
         alignment.add(route: matched, world: camera.ground, accuracy: accuracy)
     }
 
+    private func bearing(_ camera: Camera) -> Int? {
+        guard hypot(camera.forward.x, camera.forward.z) > 0.25 else { return nil }
+        let forward = ARAlignment.rotate(RoutePoint(x: Double(camera.forward.x), y: Double(camera.forward.z)), -alignment.yaw)
+        let degrees = Int(ARGuide.bearing(RoutePoint(x: 0, y: 0), forward).rounded())
+        return (degrees + 360) % 360
+    }
+
     private func findGround(_ camera: Camera) {
         #if targetEnvironment(simulator)
         groundHeight = 0
@@ -346,34 +362,37 @@ final class ARRouteController: ObservableObject {
     /// Nearest places in view. Names that would overlap stack upward, and the rest are left out.
     private func placeLabels(_ trip: ARTrip, _ camera: Camera) -> [ARLabel] {
         guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return [] }
-        let limit = trip.exploring ? 6 : 2
-        var bounds = view.bounds.insetBy(dx: 60, dy: 0)
-        // On a wide screen the route cards cover the left side.
-        if !trip.exploring, bounds.width > bounds.height {
-            bounds = CGRect(x: 480, y: 0, width: max(0, view.bounds.width - 540), height: bounds.height)
-        }
+        let limit = trip.exploring ? 6 : 3
+        let bounds = view.bounds.insetBy(dx: 60, dy: 0)
         let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
-        var result: [ARLabel] = []
-        var nearby: [(place: ARPlace, meters: Double)] = []
+        var candidates: [(id: String, name: String, meters: Double, point: RoutePoint, height: Float)] = []
         for place in trip.places {
             let meters = place.point.distance(to: user)
             // The destination already has its own pin.
             let isDestination = !trip.exploring && place.point.distance(to: trip.destination) <= 18
-            if meters > 5, meters <= 150, !isDestination { nearby.append((place, meters)) }
+            if meters > 5, meters <= 150, !isDestination {
+                candidates.append((place.id, place.name, meters, place.point, camera.position.y + 0.5))
+            }
         }
-        nearby.sort { $0.meters < $1.meters }
-        for (place, meters) in nearby where result.count < limit {
-            guard let world = alignment.world(place.point) else { continue }
-            let position = SIMD3<Float>(Float(world.x), camera.position.y + 0.5, Float(world.y))
+        candidates.sort { $0.meters < $1.meters }
+        let away = trip.destination.distance(to: user)
+        if !trip.exploring, away > 3, away < Self.destinationRange - 4 {
+            let top = Float(ARPin.top(away: away, arrived: false) + 0.03 * away)
+            candidates.insert((ARLabel.destination, trip.destinationName, away, trip.destination, (groundHeight ?? 0) + top), at: 0)
+        }
+        var result: [ARLabel] = []
+        for item in candidates where result.count < limit {
+            guard let world = alignment.world(item.point) else { continue }
+            let position = SIMD3<Float>(Float(world.x), item.height, Float(world.y))
             guard dot(position - camera.position, camera.forward) > 1, let spot = view.project(position),
                   spot.x >= bounds.minX, spot.x <= bounds.maxX, spot.y > -0.2 * view.bounds.height, spot.y <= band.upperBound else { continue }
-            // With the phone tilted down the horizon leaves the band, so names line up below the top card.
+            // With the phone tilted down the horizon leaves the band, so names line up below the instruction.
             let clamped = spot.y < band.lowerBound
             var y = max(spot.y, band.lowerBound)
             func overlaps(_ label: ARLabel) -> Bool { abs(label.x - spot.x) < 170 && abs(label.y - y) < 52 }
             while result.contains(where: overlaps) { y += clamped ? 54 : -54 }
             guard band.contains(y) else { continue }
-            result.append(ARLabel(id: place.id, name: place.name, meters: meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
+            result.append(ARLabel(id: item.id, name: item.name, meters: item.meters.rounded(), x: spot.x.rounded(), y: y.rounded()))
         }
         return result
     }
@@ -394,49 +413,24 @@ final class ARRouteController: ObservableObject {
 
     // MARK: Objects
 
-    private func buildScene(_ color: UIColor) {
+    private func buildScene(_ look: ARLook) {
         content.isEnabled = false
-        chevronTexture = ARSprites.chevron(color)
-        signTextures["left"] = ARSprites.sign(turn: -90, color)
-        signTextures["right"] = ARSprites.sign(turn: 90, color)
-        signTextures["straight"] = ARSprites.sign(turn: nil, color)
-        // Draw order for the transparent layers. iOS 17 sorts them by distance instead.
-        var setOrder: (Entity, Int32) -> Void = { _, _ in }
-        if #available(iOS 18.0, *) {
-            let group = ModelSortGroup(depthPass: nil)
-            setOrder = { $0.components.set(ModelSortGroupComponent(group: group, order: $1)) }
+        ribbon.model = ARMeshes.flat(width: 0.01, depth: 0.01).map {
+            ModelComponent(mesh: $0, materials: [ARSprites.material(ARSprites.ribbon(look.core))])
         }
-        func add(_ entity: ModelEntity, _ mesh: MeshResource?, _ texture: TextureResource?, order: Int32) {
-            if let mesh { entity.model = ModelComponent(mesh: mesh, materials: [material(texture, 1)]) }
-            setOrder(entity, order)
-            content.addChild(entity)
-        }
-        add(ribbon, ARMeshes.flat(width: 0.01, depth: 0.01), ARSprites.ribbon(color), order: 0)
-        add(ring, ARMeshes.flat(width: 1.6, depth: 1.6), ARSprites.ring(), order: 1)
-        for _ in 0..<6 {
-            let chevron = ModelEntity()
-            add(chevron, ARMeshes.flat(width: 1, depth: 1), chevronTexture, order: 2)
-            chevrons.append(chevron)
-        }
-        add(pillar, ARMeshes.upright(width: 0.7, height: 12), ARSprites.pillar(), order: 3)
-        add(pin, ARMeshes.upright(width: 0.8, height: 1.2), ARSprites.pin(), order: 4)
-        add(sign, ARMeshes.upright(width: 1, height: 1), signTextures["straight"], order: 5)
         ribbon.position.y = 0.02
-        ring.position.y = 0.03
-    }
-
-    private func material(_ texture: TextureResource?, _ opacity: Double) -> UnlitMaterial {
-        var material = UnlitMaterial()
-        material.color = .init(tint: .white, texture: texture.map { .init($0) })
-        material.blending = .transparent(opacity: .init(floatLiteral: Float(max(0, min(1, opacity)))))
-        return material
-    }
-
-    private func setOpacity(_ entity: ModelEntity, _ opacity: Double) {
-        entity.isEnabled = opacity > 0.01
-        guard entity.isEnabled, var material = entity.model?.materials.first as? UnlitMaterial else { return }
-        material.blending = .transparent(opacity: .init(floatLiteral: Float(min(1, opacity))))
-        entity.model?.materials = [material]
+        ARModels.setOrder(ribbon, 2)
+        content.addChild(ribbon)
+        let count = Int(((Self.arrowRange.upperBound - Self.arrowRange.lowerBound) / Self.arrowSpacing).rounded(.up)) + 1
+        for _ in 0..<count {
+            let arrow = ARArrow(look)
+            arrows.append(arrow)
+            content.addChild(arrow.root)
+        }
+        content.addChild(sign.root)
+        content.addChild(pin.root)
+        feet.root.isEnabled = false
+        anchor.addChild(feet.root)
     }
 
     private func local(_ point: RoutePoint, _ height: Float) -> SIMD3<Float> {
@@ -453,75 +447,72 @@ final class ARRouteController: ObservableObject {
             let end = min(trip.route.total, start + Self.ribbonLength)
             let mesh = trip.arrived || end - start < 1 ? nil
                 : ARMeshes.ribbon(route: trip.route, from: start, to: end, width: 0.95, origin: origin)
-            ribbon.isEnabled = mesh != nil
+            hasRibbon = mesh != nil
             if let mesh { ribbon.model?.mesh = mesh }
         }
-        guard clock - lastStyle >= 1.0 / 15 else { return }
-        lastStyle = clock
-        // Effects step back while walking so the street stays easy to see.
-        let calm = trip.walking ? 0.55 : 1.0
-        if trip.arrived { ribbon.isEnabled = false }
-        drawChevrons(trip, progress)
-        drawSign(trip, camera, user, progress, calm)
-        drawDestination(trip, user, calm)
+        // The lit path helps someone who stands still. While walking, the arrows are enough.
+        ribbon.isEnabled = hasRibbon && !trip.walking && !trip.arrived
+        drawArrows(trip, progress)
+        drawSign(trip, user, progress)
+        drawPin(trip, user)
     }
 
-    private func drawChevrons(_ trip: ARTrip, _ progress: Double) {
-        let near = Self.chevronRange.lowerBound, far = Self.chevronRange.upperBound
-        let first = ((progress + near) / Self.chevronSpacing).rounded(.up) * Self.chevronSpacing
-        for (i, chevron) in chevrons.enumerated() {
-            let at = first + Double(i) * Self.chevronSpacing
-            guard !trip.arrived, at < trip.route.total - 1, let p = trip.route.point(at: at),
-                  let d = trip.route.tangent(at: at) else { chevron.isEnabled = false; continue }
-            chevron.position = local(p, 0.05)
-            chevron.orientation = simd_quatf(angle: Float(atan2(-d.x, -d.y)), axis: [0, 1, 0])
-            let pulse = trip.reduceMotion ? 0.85 : 0.82 + 0.16 * sin(clock * 2.3 - at / Self.chevronSpacing * 0.84)
-            setOpacity(chevron, ARGuide.opacity(ahead: at - progress, near: near, far: far) * pulse)
+    /// Arrows that flow forward along the route, growing in near the user and shrinking out ahead.
+    private func drawArrows(_ trip: ARTrip, _ progress: Double) {
+        let near = Self.arrowRange.lowerBound, far = Self.arrowRange.upperBound, spacing = Self.arrowSpacing
+        let phase = trip.reduceMotion ? 0 : (clock * 0.5).truncatingRemainder(dividingBy: 1) * spacing
+        let first = ((progress + near - phase) / spacing).rounded(.up) * spacing + phase
+        let end = trip.route.total - 0.8
+        for (i, arrow) in arrows.enumerated() {
+            let at = first + Double(i) * spacing, ahead = at - progress
+            guard !trip.arrived, at < end, ahead < far, let p = trip.route.point(at: at),
+                  let d = trip.route.tangent(at: at) else { arrow.root.isEnabled = false; continue }
+            func ramp(_ value: Double) -> Double { max(0, min(1, value)) }
+            let size = ramp((ahead - near) / 0.95) * ramp((far - ahead) / 1.3) * ramp((end - at) / 1.2)
+            let lift = trip.reduceMotion ? 0.1 : 0.1 + 0.02 * sin(2 * .pi * (clock * 0.5 - ahead / 7))
+            arrow.place(local(p, 0), yaw: Float(atan2(-d.x, -d.y)), size: Float(size), lift: Float(lift))
         }
     }
 
-    private func drawSign(_ trip: ARTrip, _ camera: Camera, _ user: RoutePoint, _ progress: Double, _ calm: Double) {
-        guard !trip.arrived, let at = trip.nextTurn, at - progress > 2, at - progress < 30,
-              let p = trip.route.point(at: at), let turn = trip.turnSide.map({ $0 * 90 }) ?? trip.route.turn(at: at) else {
-            sign.isEnabled = false
+    private func drawSign(_ trip: ARTrip, _ user: RoutePoint, _ progress: Double) {
+        guard !trip.arrived, let at = trip.nextTurn, at - progress > 2, at - progress < Self.turnRange,
+              let corner = trip.route.point(at: at), let turn = trip.turnSide.map({ $0 * 90 }) ?? trip.route.turn(at: at) else {
+            sign.root.isEnabled = false
             return
         }
-        let name = abs(turn) < 30 ? "straight" : turn < 0 ? "left" : "right"
-        if signTurn != turn {
-            signTurn = turn
-            sign.model?.materials = [material(signTextures[name], 1)]
-        }
-        // Grows with distance, so the turn stays readable from 30 m.
-        let scale = Float(max(0.8, min(2.4, user.distance(to: p) / 9)))
-        sign.scale = [scale, scale, scale]
-        sign.position = local(p, 1.1)
-        face(sign, user)
-        setOpacity(sign, calm * ARGuide.ease((30 - (at - progress)) / 4))
+        let away = user.distance(to: corner)
+        guard away > 0.5 else { return }
+        sign.root.isEnabled = true
+        // Never closer than 4.5 m, so the sign does not fill the screen at the corner itself.
+        let shown = max(4.5, away)
+        let spot = RoutePoint(x: user.x + (corner.x - user.x) / away * shown, y: user.y + (corner.y - user.y) / away * shown)
+        // Larger when far, so it stays readable.
+        let scale = Float((0.65 + 0.0425 * shown) * ARGuide.ease((Self.turnRange - (at - progress)) / 4))
+        sign.root.position = local(spot, Float(1.6 + 0.12 * shown))
+        sign.root.scale = SIMD3(repeating: max(0.01, scale))
+        sign.root.orientation = simd_quatf(angle: Float(atan2(user.x - spot.x, user.y - spot.y)), axis: [0, 1, 0])
+        let pulse = trip.reduceMotion ? 0 : 0.5 + 0.5 * sin(2 * .pi * clock * 0.6)
+        sign.show(abs(turn) < 30 ? .straight : turn < 0 ? .left : .right, TravelFormat.distance(at - progress), pulse: Float(pulse))
     }
 
-    private func drawDestination(_ trip: ARTrip, _ user: RoutePoint, _ calm: Double) {
+    private func drawPin(_ trip: ARTrip, _ user: RoutePoint) {
         let away = user.distance(to: trip.destination)
-        let opacity = calm * ARGuide.ease((Self.destinationRange - away) / 8)
-        let bob = trip.reduceMotion ? 0 : Float(0.08 * sin(clock * 2))
-        let scale = Float(max(1, min(3, away / 12)))
-        ring.position = local(trip.destination, 0.03)
-        pillar.position = local(trip.destination, 0)
-        // Slightly in front of the pillar, so the two flat images never intersect.
-        let toward = away > 1 ? 0.3 / away : 0
-        pin.position = local(RoutePoint(x: trip.destination.x + (user.x - trip.destination.x) * toward,
-                                        y: trip.destination.y + (user.y - trip.destination.y) * toward), 1.2 + bob)
-        pin.scale = [scale, scale, scale]
-        face(pillar, user)
-        face(pin, user)
-        setOpacity(ring, opacity)
-        setOpacity(pillar, opacity * 0.8)
-        setOpacity(pin, opacity)
+        pin.place(local(trip.destination, 0), yaw: Float(atan2(user.x - trip.destination.x, user.y - trip.destination.y)),
+                  away: away, grow: trip.arrived ? 1 : ARGuide.ease((Self.destinationRange - away) / 8), arrived: trip.arrived,
+                  bob: trip.reduceMotion ? 0 : sin(clock * .pi))
     }
 
-    private func face(_ entity: Entity, _ user: RoutePoint) {
-        let dx = user.x - origin.x - Double(entity.position.x)
-        let dz = user.y - origin.y - Double(entity.position.z)
-        guard hypot(dx, dz) > 0.3 else { return }
-        entity.orientation = simd_quatf(angle: Float(atan2(dx, dz)), axis: [0, 1, 0])
+    /// Follows the camera itself, not the route, so it also works while the position is uncertain.
+    private func drawFeet(_ trip: ARTrip, _ camera: Camera?) {
+        guard let camera, let groundHeight, trip.guiding, mode == .full || mode == .approximate else {
+            feet.root.isEnabled = false
+            return
+        }
+        feet.root.isEnabled = true
+        feet.show(certain: mode == .full)
+        feet.root.position = [camera.position.x, groundHeight, camera.position.z]
+        if hypot(camera.forward.x, camera.forward.z) > 0.25 {
+            feet.root.orientation = simd_quatf(angle: atan2(-camera.forward.x, -camera.forward.z), axis: [0, 1, 0])
+        }
     }
 }

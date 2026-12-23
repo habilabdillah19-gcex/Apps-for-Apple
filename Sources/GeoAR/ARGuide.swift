@@ -51,11 +51,6 @@ enum ARGuide {
         return x * x * (3 - 2 * x)
     }
 
-    /// Fades a ground arrow in just ahead of the user and out at the far end.
-    static func opacity(ahead: Double, near: Double, far: Double) -> Double {
-        ease((ahead - near) / 1.4) * ease((far - ahead) / 3)
-    }
-
     /// Bearing to a point on the route when the position is too uncertain for ground arrows.
     /// Returns nil when that point is within the uncertainty radius or beyond the next turn.
     static func approximateBearing(route: RouteProgress, from: RoutePoint, progress: Double,

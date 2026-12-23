@@ -222,7 +222,7 @@ final class GeoARUITests: XCTestCase {
             move(to: CLLocationCoordinate2D(latitude: start.latitude + Double(index % 2) * 0.00002, longitude: start.longitude))
             usleep(900_000)
         }
-        XCTAssertTrue(app.buttons["Kembali ke peta"].isHittable)
+        XCTAssertTrue(app.buttons["Kembali ke peta"].isHittable && app.buttons["Akhiri navigasi"].isHittable)
         snap("22-mendatar-ar")
     }
 

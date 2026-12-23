@@ -84,12 +84,12 @@ struct ContentView: View {
     private var screen: some View {
         background
             .overlay(alignment: .trailing) {
-                if !showsPage && !showingAR && (isWide || !showingResults && !coversMap) { mapButtons }
+                if !hidesCards && (isWide || !showingResults && !coversMap) { mapButtons }
             }
             .toast($toast)
-            .safeAreaInset(edge: .top, spacing: 0) { if !showsPage && !isWide { topPanel } }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !showsPage && !isWide { bottomPanel } }
-            .safeAreaInset(edge: .leading, spacing: 0) { if !showsPage && isWide { sidePanel } }
+            .safeAreaInset(edge: .top, spacing: 0) { if !hidesCards && !isWide { topPanel } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !hidesCards && !isWide { bottomPanel } }
+            .safeAreaInset(edge: .leading, spacing: 0) { if !hidesCards && isWide { sidePanel } }
             .accessibilityHidden(showsPage)
             .overlay { page }
             .tint(Theme.mint)
@@ -99,6 +99,9 @@ struct ContentView: View {
 
     /// Only one tab bar may exist at a time, so the map cards go away while a page covers them.
     private var showsPage: Bool { tab == .journal || tab == .trips }
+
+    /// The camera has its own text and controls, without cards.
+    private var hidesCards: Bool { showsPage || showingAR }
 
     /// An iPhone on its side: the cards move to the left and the map or street keeps the rest.
     private var isWide: Bool { verticalSize == .compact }
@@ -223,10 +226,23 @@ struct ContentView: View {
 
     @ViewBuilder private var background: some View {
         if showingAR, let destination = routeManager.destination {
-            ARRouteView(trip: trip(to: destination), color: pathColor)
+            ARRouteView(trip: trip(to: destination), color: pathColor, navigation: navigation, content: arContent(destination))
         } else {
             map
         }
+    }
+
+    private func arContent(_ destination: MKMapItem) -> ARHudContent {
+        var messages = [navigationError, routeManager.errorMessage].compactMap { $0 }
+        if locationManager.location == nil { messages.append(locationManager.statusText) }
+        return ARHudContent(
+            destination: destination.name ?? "Tujuan", route: routeManager.route,
+            accuracy: locationManager.location?.horizontalAccuracy, compact: walking || compactUntilWalking,
+            messages: messages, distance: travelled + navigation.total,
+            duration: (tripEnd ?? Date()).timeIntervalSince(tripStart), gap: gapToDestination, inJournal: journalNote != nil,
+            showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true }, end: endNavigation,
+            // The next planned stop is offered on the map.
+            done: { if journalNote != nil && plan.next != nil { showingAR = false } else { reset() } })
     }
 
     private func trip(to destination: MKMapItem) -> ARTrip {
@@ -240,6 +256,7 @@ struct ContentView: View {
                       destination: navigation.local(destination.placemark.coordinate),
                       guiding: navigation.phase == .guiding, arrived: navigation.phase == .arrived,
                       walking: walking, reduceMotion: reduceMotion,
+                      destinationName: destination.name ?? "Tujuan",
                       places: nearby.places.map { ARPlace($0.place, navigation.frame) })
     }
 
@@ -392,10 +409,6 @@ struct ContentView: View {
                         journalNote: journalNote, openJournal: { tab = .journal },
                         next: practiceMeters == nil && journalNote != nil ? plan.next : nil, openNext: openPlanned,
                         isPractice: practiceMeters != nil, done: reset)
-        } else if showingAR {
-            ARNavigationCard(navigation: navigation, destination: name, route: routeManager.route,
-                             compact: walking || compactUntilWalking,
-                             showMap: { showingAR = false }, keepWalking: { compactUntilWalking = true })
         } else if navigation.isActive {
             NavigationCard(navigation: navigation, destination: name,
                            openAR: mode == .walking && practiceMeters == nil && ARRouteController.isSupported ? openAR : nil,

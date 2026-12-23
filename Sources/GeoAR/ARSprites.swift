@@ -1,82 +1,23 @@
 import RealityKit
 import UIKit
 
-/// Flat artwork for the AR scene, drawn once with a soft glow.
+/// Flat, soft artwork for the AR scene. The solid parts are in ARModels.
 @MainActor
 enum ARSprites {
-    private static let magenta = UIColor(Theme.arMagenta)
-
-    static func chevron(_ color: UIColor) -> TextureResource? {
-        texture(CGSize(width: 256, height: 256)) { context in
-            let path = UIBezierPath()
-            path.move(to: CGPoint(x: 52, y: 176))
-            path.addLine(to: CGPoint(x: 128, y: 84))
-            path.addLine(to: CGPoint(x: 204, y: 176))
-            glowStroke(path, 38, color, context)
+    /// White image from AR3D whose alpha is the light, drawn in the given color.
+    static func glow(_ name: String, _ color: UIColor) -> TextureResource? {
+        guard let path = Bundle.main.path(forResource: "ar3d-\(name)", ofType: "png"),
+              let image = UIImage(contentsOfFile: path) else { return nil }
+        return texture(image.size) { _ in
+            image.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(origin: .zero, size: image.size))
         }
     }
 
-    /// Bent arrow for a turn, or a straight one when `turn` is nil. Positive turns right.
-    static func sign(turn: Double?, _ color: UIColor) -> TextureResource? {
-        texture(CGSize(width: 512, height: 512)) { context in
-            let path = UIBezierPath()
-            if let turn {
-                if turn < 0 {
-                    context.translateBy(x: 512, y: 0)
-                    context.scaleBy(x: -1, y: 1)
-                }
-                path.move(to: CGPoint(x: 130, y: 420))
-                path.addLine(to: CGPoint(x: 130, y: 280))
-                path.addQuadCurve(to: CGPoint(x: 210, y: 200), controlPoint: CGPoint(x: 130, y: 200))
-                path.addLine(to: CGPoint(x: 400, y: 200))
-                path.move(to: CGPoint(x: 310, y: 100))
-                path.addLine(to: CGPoint(x: 410, y: 200))
-                path.addLine(to: CGPoint(x: 310, y: 300))
-            } else {
-                path.move(to: CGPoint(x: 256, y: 430))
-                path.addLine(to: CGPoint(x: 256, y: 100))
-                path.move(to: CGPoint(x: 146, y: 200))
-                path.addLine(to: CGPoint(x: 256, y: 90))
-                path.addLine(to: CGPoint(x: 366, y: 200))
-            }
-            glowStroke(path, 62, color, context)
-        }
-    }
-
-    static func pin() -> TextureResource? {
-        texture(CGSize(width: 256, height: 384)) { context in
-            context.setShadow(offset: .zero, blur: 24, color: magenta.cgColor)
-            let body = UIBezierPath()
-            body.move(to: CGPoint(x: 128, y: 350))
-            body.addCurve(to: CGPoint(x: 34, y: 140), controlPoint1: CGPoint(x: 100, y: 290), controlPoint2: CGPoint(x: 34, y: 230))
-            body.addArc(withCenter: CGPoint(x: 128, y: 140), radius: 94, startAngle: .pi, endAngle: 0, clockwise: true)
-            body.addCurve(to: CGPoint(x: 128, y: 350), controlPoint1: CGPoint(x: 222, y: 230), controlPoint2: CGPoint(x: 156, y: 290))
-            magenta.setFill()
-            body.fill()
-            context.setShadow(offset: .zero, blur: 0)
-            UIColor.white.setFill()
-            UIBezierPath(ovalIn: CGRect(x: 92, y: 104, width: 72, height: 72)).fill()
-        }
-    }
-
-    static func ring() -> TextureResource? {
-        texture(CGSize(width: 256, height: 256)) { context in
-            context.setShadow(offset: .zero, blur: 20, color: magenta.cgColor)
-            let path = UIBezierPath(ovalIn: CGRect(x: 36, y: 36, width: 184, height: 184))
-            path.lineWidth = 14
-            magenta.setStroke()
-            path.stroke()
-        }
-    }
-
-    /// Light column that fades toward the top.
-    static func pillar() -> TextureResource? {
-        texture(CGSize(width: 64, height: 512)) { context in
-            for x in 0..<64 {
-                let edge = 1 - abs(Double(x) - 31.5) / 32
-                gradient(context, magenta, from: 0.8 * edge, CGRect(x: x, y: 0, width: 1, height: 512))
-            }
-        }
+    static func material(_ texture: TextureResource?) -> UnlitMaterial {
+        var material = UnlitMaterial()
+        material.color = .init(tint: .white, texture: texture.map { .init($0) })
+        material.blending = .transparent(opacity: .init(floatLiteral: texture == nil ? 0 : 1))
+        return material
     }
 
     /// Path ribbon: bright edges, fading into the distance.
@@ -100,15 +41,6 @@ enum ARSprites {
         context.drawLinearGradient(gradient, start: rect.origin, end: CGPoint(x: rect.minX, y: rect.maxY),
                                    options: .drawsAfterEndLocation)
         context.restoreGState()
-    }
-
-    private static func glowStroke(_ path: UIBezierPath, _ width: CGFloat, _ color: UIColor, _ context: CGContext) {
-        path.lineWidth = width
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        context.setShadow(offset: .zero, blur: 30, color: color.cgColor)
-        color.setStroke()
-        path.stroke()
     }
 
     private static func texture(_ size: CGSize, draw: (CGContext) -> Void) -> TextureResource? {

@@ -98,20 +98,17 @@ struct ExploreView: View {
     var body: some View {
         ZStack {
             ARContainer(controller: controller, trip: trip).ignoresSafeArea()
-            if controller.mode == .full {
-                ARLabels(controller: controller) { selected = $0 }.ignoresSafeArea()
-            } else {
-                notice(reason)
+            ARFades()
+            if controller.mode == .full { ARLabels(controller: controller) { selected = $0 }.ignoresSafeArea() }
+            VStack(spacing: 0) {
+                header
+                Spacer(minLength: 0)
+                footer
             }
-        }
-        .safeAreaInset(edge: .top) { header }
-        .safeAreaInset(edge: .bottom) {
-            Text("Posisi tempat berasal dari peta dan hanya perkiraan. Perhatikan sekitar.")
-                .font(Theme.body(13, relativeTo: .footnote))
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 20).padding(.vertical, 12)
-                .glassCard(radius: 22)
-                .padding(12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .background(Theme.navy)
         .preferredColorScheme(.dark)
@@ -130,37 +127,37 @@ struct ExploreView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Jelajah AR").font(Theme.title(22)).accessibilityAddTraits(.isHeader)
-                Text(nearby.message ?? hint).font(Theme.body(14, relativeTo: .footnote))
+        VStack(spacing: 6) {
+            if let heading = controller.heading {
+                CompassTape(heading: heading, color: controller.mode == .full ? Theme.arMint : Theme.yellow)
             }
+            Text("Jelajah AR").font(Theme.title(22)).accessibilityAddTraits(.isHeader)
+            Text(nearby.message ?? hint).font(Theme.body(14, bold: true, relativeTo: .footnote))
+            if controller.mode != .full {
+                Text(reason).font(Theme.body(15, bold: true)).foregroundStyle(Theme.yellow)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .overStreet()
+    }
+
+    private var footer: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            Text("Posisi tempat berasal dari peta dan hanya perkiraan. Perhatikan sekitar.")
+                .font(Theme.body(12, bold: true, relativeTo: .caption))
+                .overStreet()
             Spacer(minLength: 0)
             Menu {
                 Picker("Kategori", selection: $category) {
                     ForEach(PlaceCategory.allCases) { Text($0.rawValue).tag($0) }
                 }
-            } label: {
-                Text(category.rawValue)
-                    .font(Theme.body(15, bold: true, relativeTo: .subheadline))
-                    .foregroundStyle(Theme.mint)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .background(Theme.text.opacity(0.18), in: Capsule())
-            }
-            .accessibilityLabel("Filter tempat, \(category.rawValue)")
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 17, weight: .bold))
-                    .frame(width: 48, height: 48)
-                    .background(Theme.text.opacity(0.18), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Tutup Jelajah AR")
+            } label: { AROrb(symbol: "line.3.horizontal.decrease", title: category.rawValue) }
+                .accessibilityLabel("Filter tempat, \(category.rawValue)")
+            Button(action: close) { AROrb(symbol: "xmark", title: "Tutup") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tutup Jelajah AR")
         }
-        .foregroundStyle(Theme.text)
-        .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
-        .glassCard()
-        .padding(12)
     }
 
     /// Says that there are places when none is in the camera's direction.
@@ -175,14 +172,6 @@ struct ExploreView: View {
     private var reason: String {
         if case .unavailable(let text) = controller.mode { return text.replacingOccurrences(of: " Gunakan peta.", with: "") }
         return "Lokasi atau kompas belum cukup akurat untuk menampilkan tempat."
-    }
-
-    private func notice(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.title(18, relativeTo: .headline))
-            .foregroundStyle(Theme.yellow)
-            .multilineTextAlignment(.center)
-            .padding(20).glassCard().padding(.horizontal, 32)
     }
 
     private func update(_ location: CLLocation?) {
@@ -214,18 +203,22 @@ struct ARLabels: View {
             ForEach(controller.labels) { label in
                 Button { select?(label) } label: {
                     VStack(spacing: 0) {
-                        Text(label.name).font(Theme.title(15, relativeTo: .subheadline)).lineLimit(1)
-                        Text(TravelFormat.distance(label.meters)).font(Theme.body(12, relativeTo: .caption))
+                        Text(label.name)
+                            .font(Theme.title(label.isDestination ? 18 : 15, relativeTo: .subheadline))
+                            .foregroundStyle(label.isDestination ? ARHud.pink : .white)
+                            .lineLimit(1)
+                        Text(TravelFormat.distance(label.meters)).font(Theme.body(13, bold: true, relativeTo: .caption))
                     }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 14)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .frame(maxWidth: 200)
                     .fixedSize()
-                    .glassCard(radius: 22)
+                    .overStreet()
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(select == nil)
+                .accessibilityRemoveTraits(select == nil ? .isButton : [])
                 .position(x: label.x, y: label.y)
             }
         }
