@@ -50,7 +50,16 @@ The repository can be edited on Windows. iOS builds require macOS and Xcode, or 
 3. Run `xcodegen generate`.
 4. Open `GeoAR.xcodeproj`, select an iPhone simulator, and build.
 
-GitHub Actions performs an unsigned iOS Simulator build. It does not create an App Store archive or sign an app for device distribution.
+GitHub Actions builds and launches the app in a simulator, then uploads an unsigned IPA (`GeoAR-iOS-unsigned`). iPhone refuses unsigned apps, so the IPA must be signed while installing.
+
+### Install on an iPhone from Windows (no Mac)
+
+1. Install Sideloadly and the web versions of iTunes and iCloud (not the Microsoft Store versions).
+2. Connect the iPhone by USB and tap Trust.
+3. Open the IPA in Sideloadly and sign it with an Apple Account. The account is used by a third-party tool; a separate account is safer than the main one.
+4. On the iPhone, enable Settings > Privacy & Security > Developer Mode, then trust the profile in Settings > General > VPN & Device Management.
+
+With a free Apple Account the app expires after 7 days and must be signed again. TestFlight and App Store distribution need the paid Apple Developer Program and a signed archive, which this workflow does not create.
 
 ## Current implementation status
 
