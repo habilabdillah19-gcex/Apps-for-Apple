@@ -14,10 +14,13 @@ final class ShowcaseTests: XCTestCase {
         print("SHOWCASE \(String(format: "%.3f", Date().timeIntervalSince1970)) \(text)")
     }
 
+    private struct Missing: Error { let element: String }
+
     private func pause(_ seconds: Double) { usleep(UInt32(seconds * 1_000_000)) }
 
-    private func tap(_ element: XCUIElement, timeout: Double = 30) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element)")
+    private func tap(_ element: XCUIElement, timeout: Double = 30) throws {
+        // An async test goes on after a failed assertion, so a missing control has to end the recording itself.
+        guard element.waitForExistence(timeout: timeout) else { throw Missing(element: "\(element)") }
         let frame = element.frame, size = app.frame.size
         tap(at: CGVector(dx: frame.midX / size.width, dy: frame.midY / size.height), named: element.label)
     }
@@ -82,10 +85,10 @@ final class ShowcaseTests: XCTestCase {
         return result
     }
 
-    private func choose(theme: String) {
-        tap(app.buttons["Jenis peta dan tema"])
+    private func choose(theme: String) throws {
+        try tap(app.buttons["Jenis peta dan tema"])
         pause(1.2)
-        tap(app.buttons[theme])
+        try tap(app.buttons[theme])
         pause(3)
     }
 
@@ -113,26 +116,29 @@ final class ShowcaseTests: XCTestCase {
         pause(8)
         log("scene beranda")
         pause(3)
-        tap(app.textFields["Cari tempat atau alamat"])
+        try tap(app.textFields["Cari tempat atau alamat"])
         for letter in "Tugu Kujang" { app.textFields["Cari tempat atau alamat"].typeText(String(letter)) }
         let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Tugu Kujang'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 20))
         pause(2)
-        tap(result)
+        try tap(result)
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30))
         log("scene pratinjau")
         pause(3)
-        tap(app.buttons["Jalan kaki"])
+        // The simulator sends a position only once, and the app does not trust one older than a minute.
+        move(to: start)
+        pause(0.5)
+        try tap(app.buttons["Jalan kaki"])
         XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30))
         pause(2.5)
-        tap(app.buttons["Petunjuk rute"])
+        try tap(app.buttons["Petunjuk rute"])
         pause(2.5)
-        tap(app.buttons["Kelola tujuan"])
+        try tap(app.buttons["Kelola tujuan"])
         pause(1)
-        tap(app.buttons["Tambah ke favorit"])
+        try tap(app.buttons["Tambah ke favorit"])
         pause(2)
         log("scene jalan")
-        tap(app.buttons["Mulai jalan"])
+        try tap(app.buttons["Mulai jalan"])
         var opened = false
         for (index, point) in path.enumerated() {
             move(to: point)
@@ -140,9 +146,9 @@ final class ShowcaseTests: XCTestCase {
             if !opened, index >= 12 {
                 opened = true
                 log("scene ar")
-                tap(app.buttons["Buka kamera AR"], timeout: 5)
+                try tap(app.buttons["Buka kamera AR"], timeout: 5)
             }
-            if index == path.count / 2, app.buttons["Lanjut jalan"].exists { tap(app.buttons["Lanjut jalan"]) }
+            if index == path.count / 2, app.buttons["Lanjut jalan"].exists { try tap(app.buttons["Lanjut jalan"]) }
             if index % 10 == 0 { log("walk \(index) of \(path.count)") }
         }
         let arrived = app.buttons["Selesai"]
@@ -155,18 +161,18 @@ final class ShowcaseTests: XCTestCase {
         XCTAssertTrue(arrived.waitForExistence(timeout: 5))
         log("scene tiba")
         pause(5)
-        tap(arrived)
+        try tap(arrived)
         pause(2)
-        tap(app.buttons["Jurnal"])
+        try tap(app.buttons["Jurnal"])
         log("scene jurnal")
         pause(4)
-        tap(app.buttons["Peta"])
+        try tap(app.buttons["Peta"])
         pause(1.5)
 
         move(to: start)
         pause(1)
         log("scene jelajah")
-        tap(app.buttons["Jelajah"])
+        try tap(app.buttons["Jelajah"])
         XCTAssertTrue(app.buttons["Tutup Jelajah AR"].waitForExistence(timeout: 5))
         func stand(_ count: Int) {
             for index in 0..<count {
@@ -175,23 +181,24 @@ final class ShowcaseTests: XCTestCase {
             }
         }
         stand(24)
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
+        try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
         pause(1.2)
-        tap(app.buttons["Landmark"].firstMatch)
+        try tap(app.buttons["Landmark"].firstMatch)
         stand(12)
-        tap(app.buttons["Tutup Jelajah AR"])
+        try tap(app.buttons["Tutup Jelajah AR"])
         pause(2)
 
+        move(to: start)
         log("scene terang")
-        choose(theme: "Terang")
-        tap(app.buttons["Favorit"])
+        try choose(theme: "Terang")
+        try tap(app.buttons["Favorit"])
         pause(2.5)
-        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tugu Kujang'")).firstMatch)
+        try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tugu Kujang'")).firstMatch)
         XCTAssertTrue(app.buttons["Mulai navigasi"].waitForExistence(timeout: 30) || app.buttons["Mulai jalan"].exists)
         pause(3)
-        tap(app.buttons["Petunjuk rute"])
+        try tap(app.buttons["Petunjuk rute"])
         pause(2)
-        tap(app.buttons["Coba simulasi rute ini"])
+        try tap(app.buttons["Coba simulasi rute ini"])
         pause(5)
         log("scene mendatar")
         XCUIDevice.shared.orientation = .landscapeLeft

@@ -14,9 +14,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     var onFix: ((CLLocation) -> Void)?
 
     /// Fresh fixes even while the user stands still, or a stop looks like lost GPS.
-    var isContinuous = false {
-        didSet { manager.distanceFilter = isContinuous ? kCLDistanceFilterNone : 2 }
-    }
+    /// Otherwise a fix is passed on after 2 m or 10 seconds, so it never looks outdated on the map screen.
+    var isContinuous = false
 
     /// Keeps guiding with the screen locked. iOS shows its location indicator meanwhile.
     var worksInBackground = false {
@@ -46,7 +45,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 2
+        manager.distanceFilter = kCLDistanceFilterNone
     }
 
     func requestAccess() {
@@ -71,6 +70,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last, latest.horizontalAccuracy >= 0 else { return }
+        if !isContinuous, let location, latest.distance(from: location) < 2,
+           latest.timestamp.timeIntervalSince(location.timestamp) < 10, latest.horizontalAccuracy > location.horizontalAccuracy - 5 { return }
         location = latest
         onFix?(latest)
     }
@@ -80,6 +81,8 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // A short loss of signal. Core Location keeps trying, and the age of the last fix is checked where it matters.
+        if (error as? CLError)?.code == .locationUnknown { return }
         location = nil
     }
 }
