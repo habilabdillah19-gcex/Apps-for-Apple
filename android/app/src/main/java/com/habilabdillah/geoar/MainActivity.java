@@ -550,6 +550,17 @@ public class MainActivity extends Activity implements LocationListener {
         append(sheetBody,placeRow("Kompatibilitas perangkat",()->new AlertDialog.Builder(this).setTitle("Kompatibilitas perangkat").setMessage(DeviceCapabilities.report(this)).setPositiveButton("Tutup",null).show()),8);
         append(sheetBody,placeRow("AR Sandbox",()->PracticeActivity.launch(this,route,null,null,walking)),8);
         append(sheetBody,text("Mode simulasi · bukan navigasi aktual",12,MUTED,false),0);
+        if(!navigating&&destination!=null&&route==null)append(sheetBody,placeRow("AR Sandbox · rute dari pusat peta",()->{
+            if(map==null||map.getCameraPosition().target==null){toast("Peta belum siap.");return;}
+            LatLng start=map.getCameraPosition().target;
+            if(RouteGeometry.distance(new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination.point)<15){
+                toast("Geser peta agar lokasi awal berada di tengah, berbeda dari tujuan.");return;
+            }
+            new AlertDialog.Builder(this).setTitle("Titik awal simulasi")
+                .setMessage(String.format(Locale.US,"Pusat peta: %.5f, %.5f. Rute online ini hanya untuk simulasi, bukan posisi aktual.",start.getLatitude(),start.getLongitude()))
+                .setPositiveButton("Hitung rute simulasi",(dialog,i)->PracticeActivity.launch(this,null,new RouteGeometry.Point(start.getLatitude(),start.getLongitude()),destination,walking))
+                .setNegativeButton("Batal",null).show();
+        }),8);
         option("Hitung ulang rute otomatis","autoReroute",true);
         option("Rekam perjalanan (lokal)","recordTrip",false);
         option("Depth / occlusion bila tersedia","depth",true);
