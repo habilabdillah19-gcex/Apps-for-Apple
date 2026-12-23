@@ -1,4 +1,4 @@
-# Map.AR Android v1.23.0
+# Map.AR Android v1.24.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.23.0 artifact. Extract the ZIP, open
-Map.AR-v1.23.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.24.0 artifact. Extract the ZIP, open
+Map.AR-v1.24.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -177,3 +177,11 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - If grounding fails, a distinct amber screen-fixed arrow can indicate the approximate bearing toward the next route point, only with a recent matched location and reliable compass.
 - If the bearing is uncertain, show a known route maneuver symbol (or explicitly labeled last instruction), not a fabricated ground arrow. No route guidance is invented when neither is available.
 - This is not indoor routing or a guarantee of walkable surfaces. Physical validation on Xiaomi Pad 7 remains necessary.
+
+## v1.24.0 — Cyberpunk spatial HUD
+
+- Original neon mint (#52FFC0), white, midnight navy and separate amber uncertainty palette; bundled Rajdhani Bold/SemiBold and Inter Regular/Bold (SIL OFL license files included in assets/fonts).
+- Large distance typography, compact outline buttons (48dp touch area), heading-driven horizontal compass, angular heading-up mini-map with real road geometry when available, and stable neon landmark label. Camera remains primary; no text outline or explanatory cards.
+- Local camera luminance adjusts edge fades and soft label halos, rather than flashing or darkening the landmark name. Ground arrows remain subject to existing tracking/accuracy gates; amber approximate or symbolic fallback remains distinct.
+- Phone/tablet sizing evaluated at 360dp and 640dp; physical Xiaomi Pad 7 and outdoor AR validation still required. Mini-map hides on insufficient viewport or unreliable position/orientation. Arrival ring, haptics and depth occlusion retain their existing confidence gates.
+- Compass tape is hidden until a recent location and reliable orientation are available; practice mode does not simulate real cardinal heading.

@@ -631,7 +631,7 @@ public class MainActivity extends Activity implements LocationListener {
         option("Mini map AR","arMiniRoute",true);
         option("Suara arah AR (stereo)","arAudio",false);
         option("Getaran waypoint AR","arHaptic",true);
-        option("Azimut pada horizon AR","arAzimuth",true);
+        option("Kompas HUD AR","arAzimuth",true);
         option("Navigasi latar belakang (notifikasi)","backgroundNav",false);
         option("Utamakan rute tanpa tol","avoidTolls",false);
         option("Utamakan rute tanpa feri","avoidFerries",false);

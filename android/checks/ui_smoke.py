@@ -204,6 +204,17 @@ try:
     click("Kembali ke peta");time.sleep(1);shot("09-back-map")
     require("return_to_map",resumed())
     click("Akhiri navigasi",required=False)
+    # Re-launch at a tablet-sized dp viewport; practice camera uses the same HUD layout.
+    sh("am","force-stop",pkg);sh("wm","size","960x1440");sh("wm","density","240")
+    sh("am","start","-n",pkg+"/.MainActivity");time.sleep(8)
+    click("Pengaturan");click("AR Sandbox");time.sleep(2)
+    click("Kamera latihan");time.sleep(4);shot("22-cyberhud-tablet")
+    require("tablet_hud_camera",find("Kembali ke latihan") is not None)
+    require("tablet_hud_simulation_label",find("SIMULASI · BUKAN NAVIGASI") is not None)
+    require("tablet_hud_play",find("Putar") is not None)
+    map_bounds=next((list(map(int,re.findall(r"\d+",n.get("bounds","")))) for n in nodes() if n.get("content-desc")=="Kembali ke latihan"),[])
+    require("tablet_hud_touch_target",len(map_bounds)==4 and map_bounds[3]-map_bounds[1]>=72 and map_bounds[2]-map_bounds[0]>=72)
+    click("Kembali ke latihan");click("Keluar")
     status["fixture_only"]=True
 except Exception as e:
     status["error"]=str(e);shot("99-failure");raise
@@ -218,6 +229,7 @@ finally:
             print("Optional recording export:",e,flush=True)
             if rec.poll() is None:rec.terminate()
         sh("settings","put","system","show_touches","0",check=False)
+    sh("wm","size","reset",check=False);sh("wm","density","reset",check=False)
     (out/"status.json").write_text(json.dumps(status,indent=2))
     (out/"logcat.txt").write_bytes(adb("logcat","-d","-t","350",check=False))
     print(status,flush=True)

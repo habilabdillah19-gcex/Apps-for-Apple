@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Network {
-    static final String AGENT = "Map.AR-Android/1.23.0 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
+    static final String AGENT = "Map.AR-Android/1.24.0 (https://github.com/habilabdillah19-gcex/Apps-for-Apple)";
     static final String DEFAULT_SEARCH = "https://nominatim.openstreetmap.org/search";
     static final String DEFAULT_ROUTE = "https://valhalla1.openstreetmap.de/route";
     static final class Place {

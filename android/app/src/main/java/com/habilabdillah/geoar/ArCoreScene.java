@@ -245,9 +245,9 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         paintArrow(points,opacity,pulse);return true;
     }
     private void paintArrow(float[][] points,float opacity,float pulse){
-        mesh(points,false,.07f,.38f,.33f,opacity*.85f,0);
-        mesh(points,false,.25f,pulse,pulse*.89f,opacity,.025f);
-        mesh(points,true,.78f,1f,.95f,opacity*.9f,.027f);
+        mesh(points,false,.08f,.49f,.40f,opacity*.72f,0);
+        mesh(points,false,.32f,.78f+.22f*pulse,.75f,opacity,.025f);
+        mesh(points,true,.70f,1f,.86f,opacity*.82f,.027f);
     }
     /** Extend only to independently observed nearby upward surfaces, not an infinite flat plane. */
     private boolean surfaceArrow(Frame frame,Camera camera,double at,Pose base,double e,double n,double[] tangent,float opacity,float pulse){
