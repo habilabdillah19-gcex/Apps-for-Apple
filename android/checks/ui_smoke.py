@@ -112,10 +112,20 @@ try:
     require("practice_camera",find("Kembali ke latihan") is not None)
     require("practice_camera_paused",find("Putar") is not None)
     require("practice_camera_label",find("SIMULASI · BUKAN NAVIGASI") is not None)
+    require("practice_quest_progress",find("9% simulasi") is not None)
     click("Kembali ke latihan");click("Keluar")
     sh("cmd","location","set-location-enabled","true",check=False);gps()
     require("practice_return",find("Mau ke mana?") is not None)
     require("practice_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
+    require("exploration_entry",find("Eksplorasi AR") is not None)
+    gps();click("Eksplorasi AR");time.sleep(3)
+    # AVD may lack a reliable compass; opening discovery is optional on unsupported hardware.
+    if find("EKSPLORASI AR") is not None:
+        shot("20-exploration-camera")
+        require("discovery_mode_no_service","isForeground=true" not in sh("dumpsys","activity","services",pkg).decode(errors="replace"))
+        click("Kembali ke peta");gps()
+    else:
+        require("discovery_capability_fallback",find("Mau ke mana?") is not None)
     require("relief_default",find("Tampilan peta: Relief") is not None)
     click("Tampilan peta: Relief");time.sleep(3);shot("14-map-3d-light")
     require("3d_mode",find("Tampilan peta: 3D") is not None)
@@ -158,6 +168,7 @@ try:
     require("resume_navigation",find("Akhiri navigasi") is not None)
     click("Buka kamera AR");time.sleep(5);shot("08-ar")
     require("ar_entry",find("Kembali ke peta") is not None)
+    require("ar_quest_title",find("Tugu Kujang · rute uji",exact=False) is not None)
     (out/"camera-service.txt").write_bytes(sh("dumpsys","media.camera",check=False))
     click("Kembali ke peta");time.sleep(1);shot("09-back-map")
     require("return_to_map",resumed())

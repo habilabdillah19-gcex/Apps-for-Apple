@@ -84,7 +84,7 @@ public final class PracticeActivity extends Activity {
         String direction=progress.done()?"Latihan selesai":practiceInstruction();
         metrics.setText("Sisa "+distance(progress.remaining())+" · "+progress.percent()+"%");
         steps.setText(direction);play.setText(playing?"Jeda":"Putar simulasi");sketch.invalidate();
-        if(ar!=null){ar.updatePractice(direction,progress.remaining(),progress.done());ar.practicePlayback(this::togglePlay,playing,progress.done());}
+        if(ar!=null){ar.updatePractice(direction,progress.remaining(),progress.done());ar.updatePracticeProgress(progress.percent());ar.practicePlayback(this::togglePlay,playing,progress.done());}
     }
     private String practiceInstruction(){
         for(Network.Step step:route.steps)if(route.lengths[step.index]>progress.meters()+.5)return step.instruction;

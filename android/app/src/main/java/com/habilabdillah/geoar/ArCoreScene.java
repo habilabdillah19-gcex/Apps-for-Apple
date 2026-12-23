@@ -17,15 +17,16 @@ import javax.microedition.khronos.opengles.GL10;
  * Geographic alignment is approximate, even when local visual tracking is good. */
 final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final class Marker {
-        final String name;final float x,y;final boolean landmark;
-        Marker(String name,float x,float y,boolean landmark){this.name=name;this.x=x;this.y=y;this.landmark=landmark;}
+        final String name;final float x,y;final boolean landmark;final boolean poi;final double metres;
+        Marker(String name,float x,float y,boolean landmark){this(name,x,y,landmark,false,0);}
+        Marker(String name,float x,float y,boolean landmark,boolean poi,double metres){this.name=name;this.x=x;this.y=y;this.landmark=landmark;this.poi=poi;this.metres=metres;}
     }
     private static final Marker[] EMPTY=new Marker[0];
     private static final class Input {
         final Network.Route route;final Location fix;
-        final double progress,away,heading;final boolean unsafe,reliable,arrived;final Network.Place landmark;
-        Input(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived){
-            route=r;fix=f==null?null:new Location(f);progress=p;away=a;heading=h;unsafe=u;this.reliable=reliable;this.landmark=landmark;this.arrived=arrived;
+        final double progress,away,heading;final boolean unsafe,reliable,arrived;final Network.Place landmark;final List<SpatialHud.Poi> pois;
+        Input(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived,List<SpatialHud.Poi> pois){
+            route=r;fix=f==null?null:new Location(f);progress=p;away=a;heading=h;unsafe=u;this.reliable=reliable;this.landmark=landmark;this.arrived=arrived;this.pois=pois;
         }
         boolean valid(){
             return route!=null&&route.lengths.length>1&&fix!=null&&fix.hasAccuracy()&&fix.getAccuracy()>=0&&fix.getAccuracy()<=15
@@ -97,8 +98,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
         setEGLConfigChooser(8,8,8,8,16,0);
         setRenderer(this);setRenderMode(RENDERMODE_CONTINUOUSLY);
     }
-    void feed(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived){
-        input=new Input(r,f,p,a,h,u,reliable,landmark,arrived);
+    void feed(Network.Route r,Location f,double p,double a,double h,boolean u,boolean reliable,Network.Place landmark,boolean arrived,List<SpatialHud.Poi> pois){
+        input=new Input(r,f,p,a,h,u,reliable,landmark,arrived,pois);
     }
     String status(){return status;}
     boolean locked(){return tracking;}
@@ -300,6 +301,18 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             if(clip[3]>.01&&LandmarkMath.inFrame(clip[0]/clip[3],clip[1]/clip[3],clip[3]))
                 list.add(new Marker(ArExperience.shortName(in.landmark.name),(clip[0]/clip[3]+1)/2,(1-clip[1]/clip[3])/2,true));
         }
+        if(!in.arrived){
+            int count=0;
+            for(SpatialHud.Poi poi:in.pois){
+                if(!SpatialHud.eligible(user,poi.point,in.fix.getAccuracy()))continue;
+                float[] p=alignment.point(ArMath.east(reference,poi.point),ArMath.north(reference,poi.point),0);
+                float[] clip=new float[4];Matrix.multiplyMV(clip,0,mvp,0,new float[]{p[0],p[1],p[2],1},0);
+                if(clip[3]>1&&LandmarkMath.inFrame(clip[0]/clip[3],clip[1]/clip[3],clip[3])){
+                    list.add(new Marker(poi.name,(clip[0]/clip[3]+1)/2,(1-clip[1]/clip[3])/2,false,true,RouteGeometry.distance(user,poi.point)));
+                    if(++count>=SpatialHud.MAX_VISIBLE)break;
+                }
+            }
+        }
         markers=list.toArray(new Marker[0]);
     }
     /** Ground-only arrival ring. All sampled points must still lie in the observed plane. */
@@ -364,6 +377,8 @@ final class ArCoreScene extends GLSurfaceView implements GLSurfaceView.Renderer 
             while(iter.hasNext()){Map.Entry<Long,Anchor> entry=iter.next();if(entry.getKey()/100.0<first-1){entry.getValue().detach();iter.remove();}}
             for(double at=Math.floor(Math.min(total-.8,in.progress+14)/ArExperience.WORLD_INTERVAL)*ArExperience.WORLD_INTERVAL;at>=first&&!in.arrived;at-=ArExperience.WORLD_INTERVAL){
                 float opacity=ArExperience.opacity(at-in.progress,1.6,14.5);
+                double manoeuvre=in.route.lengths[in.route.steps.get(in.route.nextStep(in.progress)).index];
+                if(SpatialHud.checkpoint(at,manoeuvre,in.progress))opacity=Math.min(1,opacity*1.18f);
                 if(opacity>.03f&&arrow(frame,camera,in,at,anchorPose,opacity,ArExperience.pulse(at,ArExperience.WORLD_INTERVAL,now,motion,in.fix.hasSpeed()?in.fix.getSpeed():0),hasDepth))count++;
             }
             arrivalRing(in,anchorPose,now);

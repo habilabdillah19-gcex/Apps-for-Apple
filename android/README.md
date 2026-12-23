@@ -1,4 +1,4 @@
-# Map.AR Android v1.17.1
+# Map.AR Android v1.18.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.17.1 artifact. Extract the ZIP, open
-Map.AR-v1.17.1.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.18.0 artifact. Extract the ZIP, open
+Map.AR-v1.18.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -138,3 +138,12 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Camera rehearsal is optional and uses a screen-space illustrative chevron, NOT ARCore tracking or a safe route indication. Camera access is requested separately.
 - Settings → **Kompatibilitas perangkat** reports GNSS hardware, camera, orientation sensor and ARCore availability. External GNSS is not required and direct Bluetooth/NMEA integration is not implemented; an Android-provided fresh genuine GPS fix is required for real navigation. Network-based locations and physical-device mock fixes cannot drive real navigation. Debug emulator fixture only is permitted for CI.
 - Device-specific performance/actual Xiaomi Pad 7 behavior still requires physical-device testing.
+
+## v1.18.0 — immersive AR HUD
+
+- Active destination and verified route progress are displayed without a card. Progress never reports confirmed arrival until the existing arrival confidence policy passes. Rehearsal progress is explicitly simulated.
+- Existing geographically stable chevrons gain additional emphasis near upcoming manoeuvres without moving their world positions. The arrival ring remains restricted to observed ARCore ground.
+- Spatial POI labels use named point features already rendered by the map (OpenFreeMap/OSM or compatible style), with distance and collision filtering. At most two supplementary map POIs appear at once; labels are approximate and do not imply visual recognition or visibility through obstacles. Snapshot is cleared after moving 65 m; return to map/reopen camera to refresh. Raster tiles or unavailable map data show no invented POIs.
+- **Eksplorasi AR** opens an independent sensor-camera view without a route, requires fresh GPS and orientation, and does not start a navigation service or write a trip. It uses the same map POIs. No extra server or location query is made.
+- Optional heading-up 60 m route sketch (off by default) uses the active route geometry and is hidden when position/orientation is uncertain. It is not a full street map. Tap a visible POI while stationary to inspect its map name and straight-line distance.
+- ARCore surface/depth support and adaptive contrast remain optional by device. Physical-device testing and expanded v1.19/v1.20 capabilities are still required.
