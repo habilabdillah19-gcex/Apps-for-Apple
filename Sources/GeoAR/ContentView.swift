@@ -84,18 +84,21 @@ struct ContentView: View {
     private var screen: some View {
         background
             .overlay(alignment: .trailing) {
-                if !showingAR && (isWide || !showingResults && !coversMap) { mapButtons }
+                if !showsPage && !showingAR && (isWide || !showingResults && !coversMap) { mapButtons }
             }
             .toast($toast)
-            .safeAreaInset(edge: .top, spacing: 0) { if !isWide { topPanel } }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !isWide { bottomPanel } }
-            .safeAreaInset(edge: .leading, spacing: 0) { if isWide { sidePanel } }
-            .accessibilityHidden(tab != .map)
+            .safeAreaInset(edge: .top, spacing: 0) { if !showsPage && !isWide { topPanel } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !showsPage && !isWide { bottomPanel } }
+            .safeAreaInset(edge: .leading, spacing: 0) { if !showsPage && isWide { sidePanel } }
+            .accessibilityHidden(showsPage)
             .overlay { page }
             .tint(Theme.mint)
             .sensoryFeedback(.impact, trigger: navigation.nextInstruction)
             .sensoryFeedback(.success, trigger: navigation.phase) { _, new in new == .arrived }
     }
+
+    /// Only one tab bar may exist at a time, so the map cards go away while a page covers them.
+    private var showsPage: Bool { tab == .journal || tab == .trips }
 
     /// An iPhone on its side: the cards move to the left and the map or street keeps the rest.
     private var isWide: Bool { verticalSize == .compact }
@@ -117,7 +120,7 @@ struct ContentView: View {
 
     /// Trips and journal cover the map, which stays loaded underneath.
     @ViewBuilder private var page: some View {
-        if tab == .journal || tab == .trips {
+        if showsPage {
             VStack(spacing: 0) {
                 if tab == .journal {
                     JournalView(journal: journal) { place in
