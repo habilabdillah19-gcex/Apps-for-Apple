@@ -50,7 +50,7 @@ The repository can be edited on Windows. iOS builds require macOS and Xcode, or 
 3. Run `xcodegen generate`.
 4. Open `GeoAR.xcodeproj`, select an iPhone simulator, and build.
 
-GitHub Actions runs UI tests of the whole trip (search, preview, navigation, arrival) on an iPhone 16 and an iPhone SE simulator with live MapKit data, uploads the screenshots (`GeoAR-screenshots`), then uploads an unsigned IPA (`GeoAR-iOS-unsigned`). iPhone refuses unsigned apps, so the IPA must be signed while installing.
+GitHub Actions runs UI tests of the whole trip (search, preview, navigation, arrival) on an iPhone 16 and an iPhone SE simulator with live MapKit data, uploads the screenshots (`GeoAR-screenshots-*`), then uploads an unsigned IPA (`GeoAR-iOS-unsigned`). iPhone refuses unsigned apps, so the IPA must be signed while installing.
 
 ### Install on an iPhone from Windows (no Mac)
 

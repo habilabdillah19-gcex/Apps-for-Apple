@@ -39,45 +39,6 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build for iOS Simulator
-        run: |
-          xcodebuild \
-            -project GeoAR.xcodeproj \
-            -scheme GeoAR \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath /tmp/sim \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      # Real MapKit network calls: search, route, navigate and arrive in Samarinda.
-      - name: UI test in simulator
-        run: |
-          xcrun simctl list devices available | grep -E 'iPhone (16|SE)'
-          for NAME in "iPhone 16" "iPhone SE (3rd generation)"; do
-            UDID=$(xcrun simctl list devices available | grep -F "    $NAME (" | tail -1 | grep -oE '[0-9A-F-]{36}')
-            xcrun simctl boot "$UDID"
-            xcrun simctl bootstatus "$UDID"
-            xcrun simctl install "$UDID" /tmp/sim/Build/Products/Debug-iphonesimulator/GeoAR.app
-            xcrun simctl privacy "$UDID" grant location com.habilabdillah.GeoAR
-            xcrun simctl location "$UDID" set -0.5030,117.1210
-            DESTS+=(-destination "id=$UDID")
-          done
-          xcodebuild test -project GeoAR.xcodeproj -scheme GeoAR "${DESTS[@]}" \
-            -derivedDataPath /tmp/sim -resultBundlePath /tmp/ui.xcresult \
-            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
-
-      - name: Export screenshots
-        if: always()
-        run: xcrun xcresulttool export attachments --path /tmp/ui.xcresult --output-path /tmp/screens
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: GeoAR-screenshots
-          path: /tmp/screens
-
       - name: Build unsigned IPA for iPhone
         run: |
           xcodebuild \
@@ -111,3 +72,59 @@ jobs:
             /tmp/ipa/*.ipa
             /tmp/ipa/GeoAR.sha256
           if-no-files-found: error
+
+  ui-test:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone 16
+            artifact: iPhone16
+          - device: iPhone SE (3rd generation)
+            artifact: iPhoneSE
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild \
+            -project GeoAR.xcodeproj \
+            -scheme GeoAR \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath /tmp/sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      # Real MapKit network calls: search, route, navigate and arrive in Samarinda.
+      - name: UI test in simulator
+        run: |
+          NAME="${{ matrix.device }}"
+          UDID=$(xcrun simctl list devices available | grep -F "    $NAME (" | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" /tmp/sim/Build/Products/Debug-iphonesimulator/GeoAR.app
+          xcrun simctl privacy "$UDID" grant location com.habilabdillah.GeoAR
+          xcrun simctl location "$UDID" set -0.5030,117.1210
+          xcodebuild test -project GeoAR.xcodeproj -scheme GeoAR -destination "id=$UDID" \
+            -derivedDataPath /tmp/sim -resultBundlePath /tmp/ui.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path /tmp/ui.xcresult --output-path /tmp/screens
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoAR-screenshots-${{ matrix.artifact }}
+          path: /tmp/screens
