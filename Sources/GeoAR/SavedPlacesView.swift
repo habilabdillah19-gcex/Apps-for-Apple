@@ -67,6 +67,7 @@ struct SavedPlacesView: View {
             .navigationTitle("Tujuan saya")
             .toolbar { Button("Tutup") { dismiss() } }
         }
+        .tint(Theme.mint)
     }
 
     private func row(_ place: SavedPlace, _ title: String, _ symbol: String) -> some View {

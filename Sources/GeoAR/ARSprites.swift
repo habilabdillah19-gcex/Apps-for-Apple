@@ -86,7 +86,7 @@ enum ARSprites {
                 let fromEdge = min(Double(x), 127 - Double(x))
                 let line = max(0, 1 - abs(fromEdge - 12) / 4)
                 let glow = max(0, 1 - abs(fromEdge - 12) / 12) * 0.35
-                let fill = fromEdge > 12 ? 0.22 : 0
+                let fill = fromEdge > 12 ? 0.1 : 0
                 gradient(context, color, from: min(1, line + glow + fill), CGRect(x: x, y: 0, width: 1, height: 512))
             }
         }

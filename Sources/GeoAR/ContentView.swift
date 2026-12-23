@@ -613,7 +613,8 @@ struct ContentView: View {
 
     private func fitRoute() {
         guard let route = routeManager.route else { return }
-        cameraPosition = .rect(route.polyline.boundingMapRect)
+        let rect = route.polyline.boundingMapRect
+        cameraPosition = .rect(rect.insetBy(dx: -0.15 * rect.width, dy: -0.15 * rect.height))
     }
 
     private func recalculate() {

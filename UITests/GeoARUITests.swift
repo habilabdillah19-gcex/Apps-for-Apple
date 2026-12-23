@@ -180,6 +180,30 @@ final class GeoARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
     }
 
+    /// Records where each instruction applies, to compare with the turns in the geometry.
+    func testStepSemantics() async throws {
+        var text = ""
+        for (kind, type) in [("walking", MKDirectionsTransportType.walking), ("driving", .automobile)] {
+            let request = MKDirections.Request()
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
+            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: -0.4950, longitude: 117.1480)))
+            request.transportType = type
+            let routes = try await MKDirections(request: request).calculate().routes
+            for step in try XCTUnwrap(routes.first).steps {
+                let n = step.polyline.pointCount
+                let p = step.polyline.points()
+                func heading(_ a: Int, _ b: Int) -> Int {
+                    n > 1 ? Int(atan2(p[b].x - p[a].x, p[a].y - p[b].y) * 180 / .pi) : 999
+                }
+                text += "\(kind) \(Int(step.distance)) m, in \(heading(0, min(1, n - 1))), out \(heading(max(0, n - 2), n - 1)): \(step.instructions)\n"
+            }
+        }
+        let attachment = XCTAttachment(string: text)
+        attachment.name = "langkah"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testOffRoute() {
         let app = launch(home: farHome)
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))

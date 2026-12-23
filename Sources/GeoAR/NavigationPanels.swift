@@ -11,7 +11,7 @@ struct ManeuverCard: View {
         VStack(alignment: .leading, spacing: 4) {
             if guiding {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    if let distance = navigation.distanceToNext {
+                    if let distance = navigation.distanceToNext ?? navigation.remaining {
                         Text(TravelFormat.distance(distance))
                             .font(Theme.title(46, relativeTo: .largeTitle))
                             .foregroundStyle(Theme.mint)
@@ -25,7 +25,7 @@ struct ManeuverCard: View {
                             .foregroundStyle(Theme.yellow)
                     }
                 }
-                Text(navigation.nextInstruction ?? navigation.instruction)
+                Text(navigation.nextInstruction ?? "Menuju tujuan")
                     .font(Theme.body(17, bold: true, relativeTo: .headline))
             } else {
                 HStack(spacing: 12) {
@@ -65,6 +65,8 @@ struct NavigationCard: View {
                     if let remaining = navigation.remaining {
                         Text("\(TravelFormat.distance(remaining)) lagi")
                             .font(Theme.title(24))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
                     }
                     Text(destination).font(Theme.body()).lineLimit(2)
                 }

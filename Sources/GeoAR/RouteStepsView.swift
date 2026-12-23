@@ -49,5 +49,6 @@ struct RouteStepsView: View {
                 }
             }
         }
+        .tint(Theme.mint)
     }
 }
