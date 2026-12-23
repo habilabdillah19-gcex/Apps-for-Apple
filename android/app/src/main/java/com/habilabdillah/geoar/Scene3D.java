@@ -114,7 +114,8 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
         Filament.init();engine=Engine.create(Engine.Backend.OPENGL);
         renderer=engine.createRenderer();scene=engine.createScene();view=engine.createView();
         cameraEntity=EntityManager.get().create();camera=engine.createCamera(cameraEntity);camera.setExposure(16f,1/125f,100f);
-        view.setScene(scene);view.setCamera(camera);view.setBlendMode(View.BlendMode.TRANSLUCENT);view.setShadowingEnabled(false);
+        // The transparent swap chain already keeps alpha. BlendMode.TRANSLUCENT would only add one more full-screen copy per frame.
+        view.setScene(scene);view.setCamera(camera);view.setShadowingEnabled(false);
         View.MultiSampleAntiAliasingOptions smooth=new View.MultiSampleAntiAliasingOptions();smooth.enabled=true;smooth.sampleCount=4;view.setMultiSampleAntiAliasingOptions(smooth);
         view.setAntiAliasing(View.AntiAliasing.NONE);view.setDithering(View.Dithering.NONE);
         grading=new ColorGrading.Builder().toneMapper(new ToneMapper.Linear()).build(engine);view.setColorGrading(grading);
@@ -134,7 +135,12 @@ final class Scene3D extends TextureView implements TextureView.SurfaceTextureLis
     private void sky(ByteBuffer b){
         int side=b.getInt(),levels=b.getInt();float[] harmonics=new float[27];for(int i=0;i<27;i++)harmonics[i]=b.getFloat();
         skyTexture=new Texture.Builder().width(side).height(side).levels(levels).sampler(Texture.Sampler.SAMPLER_CUBEMAP).format(Texture.InternalFormat.RGBA16F).build(engine);
-        for(int m=0;m<levels;m++){int n=side>>m;skyTexture.setImage(engine,m,0,0,0,n,n,6,new Texture.PixelBufferDescriptor(take(b,n*n*48),Texture.Format.RGBA,Texture.Type.HALF));}
+        // Filament 1.75 (Texture.cpp, getTextureDataSize) halves an explicit height once more per level, so a full smaller level is
+        // rejected as too short. Single rows are not affected: only the first level goes up in one piece.
+        for(int m=0;m<levels;m++){int n=side>>m;
+            if(m==0)skyTexture.setImage(engine,0,0,0,0,n,n,6,new Texture.PixelBufferDescriptor(take(b,n*n*48),Texture.Format.RGBA,Texture.Type.HALF));
+            else for(int face=0;face<6;face++)for(int y=0;y<n;y++)
+                skyTexture.setImage(engine,m,0,y,face,n,1,1,new Texture.PixelBufferDescriptor(take(b,n*8),Texture.Format.RGBA,Texture.Type.HALF));}
         sky=new IndirectLight.Builder().reflections(skyTexture).irradiance(3,harmonics).intensity(24000).build(engine);scene.setIndirectLight(sky);
     }
     private void models(ByteBuffer b){
