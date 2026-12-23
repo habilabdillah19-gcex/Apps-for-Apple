@@ -805,8 +805,8 @@ public class MainActivity extends Activity implements LocationListener {
                 if(destroyed||token!=styleGeneration)return;
                 immersiveMap.install(loaded,dark);immersiveMap.apply(loaded,mapMode);
                 loaded.addSource(new GeoJsonSource("mapar-accuracy"));loaded.addSource(new GeoJsonSource("mapar-route"));loaded.addSource(new GeoJsonSource("mapar-gps"));loaded.addSource(new GeoJsonSource("mapar-destination"));
-                loaded.addLayer(new LineLayer("mapar-route-outline","mapar-route").withProperties(lineColor(dark?0x5552ffc0:0xff0b5c46),lineWidth(dark?13f:9f),lineCap("round"),lineJoin("round")));
-                loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(CyberHud.MINT),lineWidth(6f),lineCap("round"),lineJoin("round")));
+                loaded.addLayer(new LineLayer("mapar-route-outline","mapar-route").withProperties(lineColor(dark?0x5552ffc0:0xff0b5c46),lineWidth(dark?13f:9f),lineCap(org.maplibre.android.style.layers.Property.LINE_CAP_ROUND),lineJoin(org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND)));
+                loaded.addLayer(new LineLayer("mapar-route-line","mapar-route").withProperties(lineColor(CyberHud.MINT),lineWidth(6f),lineCap(org.maplibre.android.style.layers.Property.LINE_CAP_ROUND),lineJoin(org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND)));
                 loaded.addLayer(new FillLayer("mapar-accuracy-fill","mapar-accuracy").withProperties(fillColor(CyberHud.MINT),fillOpacity(.18f),fillOutlineColor(0xff0b7a5c)));
                 loaded.addLayer(new CircleLayer("mapar-gps-dot","mapar-gps").withProperties(circleRadius(8f),circleColor(CyberHud.WHITE),circleStrokeColor(0xff0b7a5c),circleStrokeWidth(4f)));
                 installDestinationPin(loaded,"mapar-destination");

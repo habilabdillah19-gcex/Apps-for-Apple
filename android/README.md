@@ -1,4 +1,4 @@
-# Map.AR Android v1.24.0
+# Map.AR Android v1.25.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v1.24.0 artifact. Extract the ZIP, open
-Map.AR-v1.24.0.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v1.25.0 artifact. Extract the ZIP, open
+Map.AR-v1.25.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -185,3 +185,13 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 - Local camera luminance adjusts edge fades and soft label halos, rather than flashing or darkening the landmark name. Ground arrows remain subject to existing tracking/accuracy gates; amber approximate or symbolic fallback remains distinct.
 - Phone/tablet sizing evaluated at 360dp and 640dp; physical Xiaomi Pad 7 and outdoor AR validation still required. Mini-map hides on insufficient viewport or unreliable position/orientation. Arrival ring, haptics and depth occlusion retain their existing confidence gates.
 - Compass tape is hidden until a recent location and reliable orientation are available; practice mode does not simulate real cardinal heading.
+
+## v1.25.0 — New look, every screen shape
+
+- Full-height map with floating translucent cards, round controls, Quicksand titles and Inter text (both SIL OFL, bundled). Mint is the route, magenta is the destination only, amber always means an uncertain position. System, light and dark themes remain.
+- Home shows Rumah, Kantor, Favorit and Jelajah plus "Rute & perjalanan". Less frequent route actions are under "Lainnya"; no function was removed.
+- AR view: compact cards and markers dimmed by half while walking, full details when standing still. An uncertain position is always explained, also while walking. "Anda sudah tiba" shows distance and travel time computed on the device.
+- Rounded ground chevrons, a frameless turn arrow close to a turn, a teardrop destination pin and a circular mini-map. The compass tape is now off by default (Pengaturan > Kompas HUD AR).
+- Landscape and resizable windows: a side panel from 560dp wide, a bottom card otherwise. Rotating the device keeps the active route. Sensor AR converts the rotation matrix, camera crop and field of view to the current screen rotation.
+- Accuracy gates are unchanged: 15 m for ARCore, 30 m for sensor arrows, 30–80 m for the amber approximate arrow, map only beyond that.
+- The 3D renderer is still the previous one. Physical checks in landscape on Xiaomi Pad 7 remain necessary.
