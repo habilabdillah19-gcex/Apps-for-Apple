@@ -1,0 +1,31 @@
+import Foundation
+
+@main
+enum InstructionTextChecks {
+    static func main() {
+        // The first group was returned by MapKit for routes in Samarinda.
+        let cases = [
+            ("Take a right onto Jalan K.H. Fakhruddin", "Belok kanan ke Jalan K.H. Fakhruddin"),
+            ("Turn left onto Jalan Slamet Riyadi", "Belok kiri ke Jalan Slamet Riyadi"),
+            ("Turn right", "Belok kanan"),
+            ("Take a left", "Belok kiri"),
+            ("Take a slight right turn onto W.R. Soepratman", "Belok sedikit kanan ke W.R. Soepratman"),
+            ("Walk over the bridge, Jalan Slamet Riyadi", "Lewati jembatan, Jalan Slamet Riyadi"),
+            ("Cross Jalan R.E. Martadinata and continue straight", "Seberangi Jalan R.E. Martadinata, lalu terus lurus"),
+            ("The destination is on your right", "Tujuan ada di sebelah kanan"),
+            ("Make a U-turn", "Putar balik"),
+            ("Continue onto Jalan Milono", "Terus lurus ke Jalan Milono"),
+            ("At the end of the road, turn left onto Jalan Milono", "Di ujung jalan, belok kiri ke Jalan Milono"),
+            ("At the roundabout, take the second exit onto Jalan Milono", "Di bundaran, ambil jalan keluar kedua ke Jalan Milono"),
+            // Unknown or already Indonesian text must stay whole.
+            ("Take the ferry onto Pulau Kaget", "Take the ferry onto Pulau Kaget"),
+            ("Belok kiri ke Jalan Milono", "Belok kiri ke Jalan Milono"),
+            ("", "")
+        ]
+        for (input, expected) in cases {
+            let output = InstructionText.indonesian(input)
+            precondition(output == expected, "\(input): \(output)")
+        }
+        print("Instruction text checks passed")
+    }
+}

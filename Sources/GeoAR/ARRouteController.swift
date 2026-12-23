@@ -191,7 +191,7 @@ final class ARRouteController: ObservableObject {
     private func readCamera(_ trip: ARTrip) -> Camera? {
         #if targetEnvironment(simulator)
         let spot: (RoutePoint, RoutePoint)? = trip.exploring
-            ? trip.position.map { ($0, RoutePoint(x: 0, y: -1)) }
+            ? trip.position.map { ($0, simulatedView(trip, from: $0)) }
             : zip(trip.progress.flatMap { trip.route.point(at: $0) }, trip.progress.flatMap { trip.route.tangent(at: $0) })
         guard let (p, d) = spot, let simulatedCamera else { return nil }
         // Relative to a fixed world point, like a real session.
@@ -213,6 +213,13 @@ final class ARRouteController: ObservableObject {
 
     #if targetEnvironment(simulator)
     private var simulatedBase = RoutePoint(x: 0, y: 0)
+
+    /// Faces the nearest place that can have a label, or north.
+    private func simulatedView(_ trip: ARTrip, from user: RoutePoint) -> RoutePoint {
+        let near = trip.places.map { ($0.point, $0.point.distance(to: user)) }.filter { $0.1 > 5 && $0.1 <= 150 }
+        guard let (point, meters) = near.min(by: { $0.1 < $1.1 }) else { return RoutePoint(x: 0, y: -1) }
+        return RoutePoint(x: (point.x - user.x) / meters, y: (point.y - user.y) / meters)
+    }
     #endif
 
     private func align(_ trip: ARTrip, _ camera: Camera) {

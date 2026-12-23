@@ -51,7 +51,7 @@ final class NavigationSession: ObservableObject {
         for (index, step) in route.steps.enumerated() {
             let points = step.polyline.points()
             guard step.polyline.pointCount >= 2 else { continue }
-            let label = step.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = InstructionText.indonesian(step.instructions)
             labels[index] = label.isEmpty ? "Ikuti rute" : label
             let stepOffset = offset
             for i in 0..<(step.polyline.pointCount - 1) {

@@ -133,7 +133,7 @@ struct ExploreView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Jelajah AR").font(Theme.title(22)).accessibilityAddTraits(.isHeader)
-                Text(nearby.message ?? "Tempat di sekitar Anda").font(Theme.body(14, relativeTo: .footnote))
+                Text(nearby.message ?? hint).font(Theme.body(14, relativeTo: .footnote))
             }
             Spacer(minLength: 0)
             Menu {
@@ -161,6 +161,15 @@ struct ExploreView: View {
         .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
         .glassCard()
         .padding(12)
+    }
+
+    /// Says that there are places when none is in the camera's direction.
+    private var hint: String {
+        let count = nearby.places.filter { category == .all || $0.category == category }.count
+        if nearby.places.isEmpty { return "Mencari tempat di sekitar Anda…" }
+        if count == 0 { return "Tidak ada \(category.rawValue.lowercased()) di sekitar sini." }
+        guard controller.mode == .full, controller.labels.isEmpty else { return "\(count) tempat di sekitar Anda" }
+        return "\(count) tempat di sekitar. Putar badan perlahan."
     }
 
     private var reason: String {

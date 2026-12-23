@@ -35,7 +35,7 @@ struct RouteStepsView: View {
                     ForEach(Array(route.steps.enumerated()), id: \.offset) { _, step in
                         if !step.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(step.instructions)
+                                Text(InstructionText.indonesian(step.instructions))
                                 Text(TravelFormat.distance(step.distance)).font(.caption).foregroundStyle(.secondary)
                                 if let notice = step.notice, !notice.isEmpty {
                                     Text(notice).font(.caption).foregroundStyle(.secondary)

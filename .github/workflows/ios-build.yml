@@ -33,6 +33,11 @@ jobs:
           swiftc Sources/GeoAR/RouteProgress.swift Sources/GeoAR/ARGuide.swift Tests/ARGuideChecks.swift -o /tmp/geoar-ar-checks
           /tmp/geoar-ar-checks
 
+      - name: Test instruction text
+        run: |
+          swiftc Sources/GeoAR/InstructionText.swift Tests/InstructionTextChecks.swift -o /tmp/geoar-text-checks
+          /tmp/geoar-text-checks
+
       - name: Test trip plan
         run: |
           swiftc Sources/GeoAR/PlaceBook.swift Sources/GeoAR/TripPlan.swift Tests/TripPlanChecks.swift -o /tmp/geoar-plan-checks

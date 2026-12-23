@@ -80,13 +80,13 @@ final class GeoARUITests: XCTestCase {
             for (index, point) in points.enumerated() {
                 move(to: point)
                 usleep(900_000)
-                if index == points.count / 3 {
+                if index == 2 {
                     XCTAssertTrue(remaining.waitForExistence(timeout: 5))
                     snap("7-navigasi")
                     app.buttons["Buka kamera AR"].tap()
                     XCTAssertTrue(app.buttons["Kembali ke peta"].waitForExistence(timeout: 5))
                 }
-                if index % 6 == 0 && index > points.count / 3 { snap("7-ar-\(index)") }
+                if index > 2 && index % (index < points.count / 3 ? 2 : 6) == 0 { snap("7-ar-\(index)") }
                 if index == points.count * 3 / 4 {
                     app.buttons["Lanjut jalan"].tap()
                 }
@@ -179,6 +179,7 @@ final class GeoARUITests: XCTestCase {
             usleep(900_000)
         }
         snap("16-jelajah")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label MATCHES '.+, [0-9]+ m'")).firstMatch.exists, "Label tempat tidak tampil")
         app.buttons["Tutup Jelajah AR"].tap()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
     }
