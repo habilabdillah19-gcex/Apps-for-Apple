@@ -19,6 +19,10 @@ public final class ScreenLayoutChecks {
         check(ScreenLayout.cardWidth(360,800)==336&&ScreenLayout.cardWidth(712,1067)==560&&ScreenLayout.cardWidth(1067,712)==344,"card widths");
         check(ScreenLayout.bodyMax(false,800,60,200,48,345)==320,"bottom card leaves the map visible");
         check(ScreenLayout.bodyMax(true,360,70,150,48,345)==140&&ScreenLayout.bodyMax(true,200,70,150,48,345)==48,"side panel fits a short window");
+        check(ScreenLayout.bodyMax(false,ScreenLayout.FULL,800,60,200,48,345)==540&&ScreenLayout.bodyMax(false,ScreenLayout.HALF,800,60,200,48,345)==320,"full and half height");
+        check(ScreenLayout.settle(1,-80,0,true,true)==2&&ScreenLayout.settle(1,80,0,true,true)==0&&ScreenLayout.settle(1,20,0,true,true)==1,"drag moves one height");
+        check(ScreenLayout.settle(1,-15,-900,true,true)==2&&ScreenLayout.settle(2,300,0,true,true)==0,"flick and long pull");
+        check(ScreenLayout.settle(1,90,0,false,true)==1&&ScreenLayout.settle(1,-90,0,true,false)==1&&ScreenLayout.settle(1,2,2000,true,true)==1,"limits, and a tap is not a drag");
         // Every rotation must produce the same projection for the same way of looking at the world.
         double[] east={1,0,0},up={0,0,1};
         for(int turn=0;turn<4;turn++){

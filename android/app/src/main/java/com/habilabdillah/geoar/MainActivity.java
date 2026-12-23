@@ -11,6 +11,7 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.content.res.ColorStateList;
+import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.text.TextUtils;
 import android.view.animation.DecelerateInterpolator;
@@ -49,7 +50,7 @@ public class MainActivity extends Activity implements LocationListener {
         GLASS=0xD9FFFFFF, GLASS_READING=0xF0FFFFFF, CARD=0x0F10151D, DISABLED=0x1410151D, DISABLED_TEXT=0xff5F716D,
         ERROR_SURFACE=0x1FB3261E;
     private boolean dark=false;
-    private enum Panel { MAIN, RESULTS, SAVED, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY, PICK }
+    private enum Panel { MAIN, RESULTS, EXPLORE, SAVE, STEPS, SETTINGS, SERVERS, ROUTES, OFFLINE, JOURNEY, JOURNAL, PICK }
     private enum Request { NONE, SEARCH, ROUTE }
     private Panel panel=Panel.MAIN;
     private Panel beforePick=Panel.MAIN;
@@ -127,6 +128,28 @@ public class MainActivity extends Activity implements LocationListener {
     private Toast lastToast;
     private final JourneyMath.TripClock trip=new JourneyMath.TripClock();
     private double navStartedAt=0;
+    // Journal: written on its own thread, so a slow map request never delays it.
+    private final ExecutorService disk=Executors.newSingleThreadExecutor();
+    private JournalStore journal;
+    private JournalStore.Summary summary;
+    private JournalStore.Trip pendingTrip;
+    private final JournalMath.WalkMeter walked=new JournalMath.WalkMeter();
+    private final JournalMath.Confirm nearGoal=new JournalMath.Confirm();
+    private boolean tripOpen=false,editGoals=false;
+    private long tripStarted=0;
+    private String journalNote="";
+    private final PositionEngine engine=new PositionEngine();
+    private StepSensor steps;
+    // Bottom card heights, tabs and the undo bar.
+    private boolean tall=false,sheetMoving=false;
+    private LinearLayout tabBar,undoBar;
+    private TextView undoText;
+    private Runnable undoAction;
+    private View grip;
+    private VelocityTracker gripSpeed;
+    private int gripMax;
+    private ObjectAnimator pulse;
+    private final Runnable hideUndo=()->{undoAction=null;undoBar.setVisibility(View.GONE);placeFloating();};
     private String arrivalDistance=null,arrivalTime="";
 
     @Override public void onCreate(Bundle state){
@@ -134,7 +157,7 @@ public class MainActivity extends Activity implements LocationListener {
         mapMode=MapPresentation.normalize(prefs.getInt("mapPresentation",MapPresentation.RELIEF));
         // Retire the legacy road-network routing switch; retain saved files for migration.
         prefs.edit().remove("offlineRouting").apply();
-        journey=new JourneyStore(getFilesDir());
+        journey=new JourneyStore(getFilesDir());journal=new JournalStore(getApplicationContext());steps=new StepSensor(this,this::onSteps);
         String theme=prefs.getString("theme","system");
         dark=theme.equals("dark")||theme.equals("system")&&(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if(dark){
@@ -175,7 +198,7 @@ public class MainActivity extends Activity implements LocationListener {
                 if(l.route.offline){NavCheckpoint.state(this,"paused");stopService(new Intent(this,NavigationService.class));applyLoaded(l);}
                 else {destination=l.destination;route=l.route;walking=l.walking;alternatives=Collections.singletonList(route);
                 progress=NavCheckpoint.prefs(this).getFloat("progress",0);journeyLeg=NavCheckpoint.prefs(this).getInt("journey",-1);
-                journeyEpoch=journey.epoch;navigating=true;following=true;backgrounded=true;checkpointEnabled=true;
+                journeyEpoch=journey.epoch;navigating=true;following=true;backgrounded=true;checkpointEnabled=true;navStartedAt=progress;openTrip();
                 search.setText(destination.name);lastMatchTime=SystemClock.elapsedRealtime();render(false);}
             }catch(Exception ignored){}
         }
@@ -343,29 +366,24 @@ public class MainActivity extends Activity implements LocationListener {
 
         sheet=column();sheet.setBackground(glass(28,false));sheet.setClickable(true);
         sheet.setPadding(dp(16),dp(8),dp(16),dp(12));
+        FrameLayout handle=new FrameLayout(this);View line=new View(this);line.setBackground(shape(dark?0x4DEAF4F2:0x3310151D,2));
+        handle.addView(line,new FrameLayout.LayoutParams(dp(36),dp(4),Gravity.CENTER));grip=handle;
+        grip.setOnTouchListener(this::dragSheet);grip.setOnClickListener(v->setLevel(level()==ScreenLayout.HALF&&canGrow()?ScreenLayout.FULL:ScreenLayout.HALF));
+        sheet.addView(grip,new LinearLayout.LayoutParams(-1,dp(16)));
         sheetHeader=row();heading=text("",20,INK,true);heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
         sheetHeader.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         headingValue=text("",18,TEAL,true);headingValue.setPadding(dp(8),0,0,0);sheetHeader.addView(headingValue);
         panelControl=iconButton(R.drawable.ic_geoar_collapse,"Ringkas panel",this::handlePanel);
         sheetHeader.addView(panelControl,new LinearLayout.LayoutParams(dp(48),dp(48)));
         sheet.addView(sheetHeader);
-        sheetHeader.setOnTouchListener((v,event)->{
-            if(event.getActionMasked()==MotionEvent.ACTION_DOWN){gripStart=event.getRawY();gripMoved=false;return true;}
-            if(event.getActionMasked()==MotionEvent.ACTION_MOVE){gripMoved|=Math.abs(event.getRawY()-gripStart)>dp(24);return true;}
-            if(event.getActionMasked()==MotionEvent.ACTION_UP){
-                float delta=event.getRawY()-gripStart;
-                if(panel==Panel.MAIN&&gripMoved){if(navigating||request!=Request.NONE)return true;collapsed=delta>0;render(true);}
-                else if(!gripMoved)v.performClick();
-                return true;
-            }
-            return true;
-        });
+        sheetHeader.setOnTouchListener(this::dragSheet);
         sheetHeader.setOnClickListener(v->handlePanel());
         bodyScroll=new BoundedScroll();sheetBody=column();bodyScroll.addView(sheetBody,new ScrollView.LayoutParams(-1,-2));
         // The scroll bar sits in the card's own margin, not over the content.
         bodyScroll.setPadding(0,0,dp(10),0);bodyScroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);bodyScroll.setScrollBarSize(dp(3));
         LinearLayout.LayoutParams scrollParams=new LinearLayout.LayoutParams(-1,-2);scrollParams.setMarginEnd(-dp(10));sheet.addView(bodyScroll,scrollParams);
         footer=column();sheet.addView(footer);
+        buildTabs();buildUndo();
         root.addView(sheet,new FrameLayout.LayoutParams(-1,-2));
         View.OnLayoutChangeListener settle=(v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)v.post(this::placeFloating);};
         root.addOnLayoutChangeListener(settle);
@@ -412,6 +430,9 @@ public class MainActivity extends Activity implements LocationListener {
         place(mapCredit,-2,-2,Gravity.BOTTOM|(side?Gravity.END:Gravity.CENTER_HORIZONTAL),gap,0,side?gap+insetRight:gap,insetBottom+dp(3));
         place(mapTools,-2,-2,Gravity.BOTTOM|Gravity.END,0,0,gap+insetRight,insetBottom+dp(side?28:34));
         place(pickMapButton,-2,dp(48),Gravity.BOTTOM|(side?Gravity.END:Gravity.START),gap+insetLeft,0,side?gap+insetRight+dp(60):0,insetBottom+dp(side?28:34));
+        // Tabs are next to the thumb on a phone. The side panel hangs from the top, so there they stay above it.
+        sheet.removeView(tabBar);sheet.addView(tabBar,side?0:sheet.getChildCount());showTabs();
+        place(undoBar,width,-2,Gravity.BOTTOM|(side?Gravity.END:Gravity.CENTER_HORIZONTAL),0,0,side?gap+insetRight:0,insetBottom+dp(side?28:30));
         root.post(this::placeFloating);
     }
     private void place(View v,int width,int height,int gravity,int left,int top,int right,int bottom){
@@ -422,11 +443,118 @@ public class MainActivity extends Activity implements LocationListener {
         if(destroyed||root.getHeight()<=0)return;
         boolean side=sidePanel();
         int above=topOverlay.getHeight()+dp(ScreenLayout.GAP_DP)/2;
-        int fixed=sheet.getPaddingTop()+sheet.getPaddingBottom()+(sheetHeader.getVisibility()==View.VISIBLE?sheetHeader.getHeight():0)+footer.getHeight()+dp(side?20:40);
-        int max=ScreenLayout.bodyMax(side,root.getHeight()-insetTop-insetBottom,above,fixed,dp(48),dp(345));
-        if(bodyScroll.max!=max){bodyScroll.max=max;bodyScroll.requestLayout();}
+        int fixed=sheet.getPaddingTop()+sheet.getPaddingBottom()+shown(sheetHeader)+shown(grip)+shown(tabBar)+shown(footer)+dp(side?20:40);
+        int max=ScreenLayout.bodyMax(side,tall?ScreenLayout.FULL:ScreenLayout.HALF,root.getHeight()-insetTop-insetBottom,above,fixed,dp(48),dp(345));
+        if(!sheetMoving&&bodyScroll.max!=max){bodyScroll.max=max;bodyScroll.requestLayout();}
         sheet.setTranslationY(side?insetTop+above+dp(8):0);
-        float lift=side?0:-sheet.getHeight();mapTools.setTranslationY(lift);pickMapButton.setTranslationY(lift);
+        float lift=side?0:-sheet.getHeight();undoBar.setTranslationY(lift);
+        if(undoBar.getVisibility()==View.VISIBLE)lift-=undoBar.getHeight()+dp(8);mapTools.setTranslationY(lift);pickMapButton.setTranslationY(lift);
+        // A full card leaves no room for the round buttons below the search field.
+        mapTools.setVisibility(!side&&mapTools.getTop()+lift<topOverlay.getBottom()?View.INVISIBLE:View.VISIBLE);
+    }
+    private static int shown(View v){return v.getVisibility()==View.VISIBLE?v.getHeight():0;}
+    // ---- Bottom card with three heights ----
+    private int level(){return collapsed?ScreenLayout.PEEK:tall?ScreenLayout.FULL:ScreenLayout.HALF;}
+    private int bodyMax(int level){
+        int above=topOverlay.getHeight()+dp(ScreenLayout.GAP_DP)/2,fixed=sheet.getPaddingTop()+sheet.getPaddingBottom()+shown(sheetHeader)+shown(grip)+shown(tabBar)+shown(footer)+dp(40);
+        return ScreenLayout.bodyMax(sidePanel(),level,root.getHeight()-insetTop-insetBottom,above,fixed,dp(48),dp(345));
+    }
+    private boolean canGrow(){return !sidePanel()&&(tall||collapsed||sheetBody.getHeight()>bodyMax(ScreenLayout.HALF));}
+    private boolean draggable(){return !navigating&&request==Request.NONE&&panel!=Panel.PICK&&(arrivalDistance==null||panel!=Panel.MAIN);}
+    private boolean dragSheet(View v,MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            gripStart=e.getRawY();gripMoved=false;gripMax=bodyScroll.getVisibility()==View.VISIBLE?bodyScroll.getHeight():0;
+            if(gripSpeed!=null)gripSpeed.recycle();gripSpeed=VelocityTracker.obtain();
+        }
+        // The card moves under the finger, so speed is measured on the screen and not inside the card.
+        MotionEvent onScreen=MotionEvent.obtain(e);onScreen.offsetLocation(0,e.getRawY()-e.getY());if(gripSpeed!=null)gripSpeed.addMovement(onScreen);onScreen.recycle();
+        float delta=e.getRawY()-gripStart;
+        if(action==MotionEvent.ACTION_MOVE){
+            gripMoved|=Math.abs(delta)>dp(8);
+            if(gripMoved&&draggable()&&!sidePanel()&&gripMax>0){
+                sheetMoving=true;int max=Math.max(dp(48),Math.min(bodyMax(ScreenLayout.FULL),Math.round(gripMax-delta)));
+                if(max!=bodyScroll.max){bodyScroll.max=max;bodyScroll.requestLayout();}
+            }
+        }else if(action==MotionEvent.ACTION_UP){
+            float density=getResources().getDisplayMetrics().density,speed=0;
+            if(gripSpeed!=null){gripSpeed.computeCurrentVelocity(1000);speed=gripSpeed.getYVelocity()/density;}
+            if(!gripMoved)v.performClick();
+            else if(draggable())setLevel(ScreenLayout.settle(level(),delta/density,speed,true,canGrow()));
+            sheetMoving=false;placeFloating();
+        }else if(action==MotionEvent.ACTION_CANCEL){sheetMoving=false;placeFloating();}
+        return true;
+    }
+    private void setLevel(int next){
+        int before=level();if(next==before)return;
+        collapsed=next==ScreenLayout.PEEK;tall=next==ScreenLayout.FULL;
+        // Only the destination card has other content when it is small. Everything else keeps its views and text fields.
+        if(panel==Panel.MAIN&&(before==ScreenLayout.PEEK||collapsed)){render(true);return;}
+        hideKeyboard();showLevel();placeFloating();
+    }
+    private void showLevel(){
+        boolean peek=collapsed&&panel!=Panel.MAIN&&panel!=Panel.PICK;
+        if(panel!=Panel.MAIN){bodyScroll.setVisibility(peek||sheetBody.getChildCount()==0?View.GONE:View.VISIBLE);footer.setVisibility(peek?View.GONE:View.VISIBLE);}
+        else footer.setVisibility(View.VISIBLE);
+        grip.setVisibility(sheetHeader.getVisibility()==View.VISIBLE&&draggable()&&!sidePanel()?View.VISIBLE:View.GONE);
+        grip.setContentDescription(level()==ScreenLayout.HALF?"Panel penuh":"Panel setengah");
+    }
+    // ---- Tabs ----
+    private void buildTabs(){
+        tabBar=row();tabBar.setPadding(0,dp(4),0,0);
+        int[] icons={R.drawable.ic_geoar_map,R.drawable.ic_geoar_explore,R.drawable.ic_geoar_journal,R.drawable.ic_geoar_routes};
+        String[] names={"Peta","Jelajah","Jurnal","Perjalanan"};Panel[] panels={Panel.MAIN,Panel.EXPLORE,Panel.JOURNAL,Panel.ROUTES};
+        for(int i=0;i<4;i++){
+            final Panel target=panels[i];LinearLayout tab=column();tab.setGravity(Gravity.CENTER);tab.setMinimumHeight(dp(56));
+            ImageView image=new ImageView(this);image.setImageResource(icons[i]);image.setScaleType(ImageView.ScaleType.CENTER);tab.addView(image,new LinearLayout.LayoutParams(dp(52),dp(30)));
+            TextView label=text(names[i],12,MUTED,false);label.setGravity(Gravity.CENTER);label.setSingleLine(true);tab.addView(label);
+            tab.setContentDescription(names[i]);tab.setBackground(ripple(Color.TRANSPARENT,20,0));tab.setOnClickListener(v->openTab(target));pressFeedback(tab);
+            tabBar.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+        }
+    }
+    private void openTab(Panel target){
+        if(tabOf(panel)==tabOf(target)&&panel==target){if(collapsed)setLevel(ScreenLayout.HALF);return;}
+        open(target);
+    }
+    private static int tabOf(Panel p){return p==Panel.EXPLORE?1:p==Panel.JOURNAL?2:p==Panel.ROUTES||p==Panel.JOURNEY?3:0;}
+    private void showTabs(){
+        boolean top=tabOf(panel)>0||panel==Panel.MAIN&&stage()==UiState.Stage.HOME,typing=insetBottom>dp(160);
+        tabBar.setVisibility(top&&!typing&&!navigating&&request==Request.NONE?View.VISIBLE:View.GONE);
+        for(int i=0;i<4;i++){
+            LinearLayout tab=(LinearLayout)tabBar.getChildAt(i);boolean on=i==tabOf(panel);ImageView image=(ImageView)tab.getChildAt(0);TextView label=(TextView)tab.getChildAt(1);
+            tab.setSelected(on);image.setColorFilter(on?TEAL:MUTED);image.setBackground(on?shape(dark?CyberHud.SOFT:0x1F0B7A5C,15):null);
+            label.setTextColor(on?TEAL:MUTED);label.setTypeface(on?Fonts.bold(this):Fonts.body(this));
+        }
+    }
+    // ---- Undo ----
+    private void buildUndo(){
+        undoBar=row();undoBar.setBackground(outline(dark?0xff1b2430:0xff10201D,24,dark?CyberHud.CARD_LINE:0));undoBar.setPadding(dp(18),dp(4),dp(8),dp(4));undoBar.setClickable(true);
+        undoText=text("",14,CyberHud.WHITE,false);undoText.setMaxLines(2);undoText.setEllipsize(TextUtils.TruncateAt.END);undoBar.addView(undoText,new LinearLayout.LayoutParams(0,-2,1));
+        Button back=button("Urungkan",false,()->{Runnable action=undoAction;clock.removeCallbacks(hideUndo);hideUndo.run();if(action!=null)action.run();});
+        back.setTextColor(CyberHud.MINT);back.setBackground(ripple(Color.TRANSPARENT,24,0));undoBar.addView(back,new LinearLayout.LayoutParams(-2,dp(48)));
+        undoBar.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);undoBar.setVisibility(View.GONE);
+        undoBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)v.post(this::placeFloating);});root.addView(undoBar);
+    }
+    /** Says what was removed and offers to put it back for a few seconds. */
+    private void offerUndo(String what,Runnable action){
+        undoText.setText(what);undoAction=action;undoBar.setVisibility(View.VISIBLE);placeFloating();
+        int wait=8000;
+        if(Build.VERSION.SDK_INT>=29)wait=((android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE)).getRecommendedTimeoutMillis(wait,android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT|android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        clock.removeCallbacks(hideUndo);clock.postDelayed(hideUndo,wait);
+    }
+    private View swipe(View content,Runnable delete){return new SwipeRow(this,content,dark?0xffB3423C:RED,Color.WHITE,Fonts.bold(this),delete);}
+    /** Grey shapes where the content will come, so the card does not jump when it arrives. */
+    private void skeleton(String what,int rows){
+        LinearLayout box=column();box.setContentDescription(what);
+        for(int i=0;i<rows;i++){
+            LinearLayout item=row();item.setPadding(dp(12),dp(10),dp(12),dp(10));item.setBackground(shape(CARD,18));
+            View dot=new View(this);dot.setBackground(shape(PALE,18));item.addView(dot,new LinearLayout.LayoutParams(dp(36),dp(36)));
+            LinearLayout lines=column();View one=new View(this),two=new View(this);one.setBackground(shape(PALE,6));two.setBackground(shape(PALE,5));
+            lines.addView(one,new LinearLayout.LayoutParams(dp(i%2==0?170:130),dp(12)));LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(dp(i%2==0?90:110),dp(10));second.topMargin=dp(8);lines.addView(two,second);
+            LinearLayout.LayoutParams at=new LinearLayout.LayoutParams(0,-2,1);at.setMarginStart(dp(12));item.addView(lines,at);append(box,item,i==0?0:6);
+        }
+        append(sheetBody,box,4);
+        if(motionEnabled()){pulse=ObjectAnimator.ofFloat(box,View.ALPHA,1f,.5f);pulse.setDuration(800);pulse.setRepeatCount(ValueAnimator.INFINITE);pulse.setRepeatMode(ValueAnimator.REVERSE);pulse.start();}
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration changed){
         super.onConfigurationChanged(changed);arrange();
@@ -446,13 +574,13 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void open(Panel next){
         if(navigating||request!=Request.NONE)return;
-        hideKeyboard();if(next!=Panel.JOURNEY&&journeyOverview!=null){journeyOverview=null;draw();}panel=next;collapsed=false;render(true);
+        hideKeyboard();if(next!=Panel.JOURNEY&&journeyOverview!=null){journeyOverview=null;draw();}panel=next;collapsed=false;tall=false;if(next==Panel.JOURNAL){editGoals=false;loadJournal();}render(true);
     }
     private void handlePanel(){
         if(request!=Request.NONE){cancelRequest();return;}
         if(panel==Panel.PICK){cancelPick();return;}
         if(panel==Panel.SERVERS||panel==Panel.OFFLINE){hideKeyboard();panel=Panel.SETTINGS;render(true);return;}
-        if(panel!=Panel.MAIN){hideKeyboard();journeyOverview=null;draw();panel=Panel.MAIN;render(true);return;}
+        if(panel!=Panel.MAIN){hideKeyboard();journeyOverview=null;draw();panel=Panel.MAIN;tall=false;collapsed=false;render(true);return;}
         if(!navigating){collapsed=!collapsed;render(true);}
     }
     private void hideKeyboard(){
@@ -470,6 +598,7 @@ public class MainActivity extends Activity implements LocationListener {
         navInstruction.setText(guideText(guidance));
         if(!navigating){guideOverlay.setBackground(glass(26,false));navInstruction.setTextColor(INK);}
         primaryButton=null;recalcButton=null;notice=null;navRemaining=null;navBar=null;pickConfirm=null;pickCoordinates=null;
+        if(pulse!=null){pulse.cancel();pulse=null;}
         sheetBody.removeAllViews();footer.removeAllViews();
         boolean isMain=panel==Panel.MAIN;
         headingValue.setText("");sheet.setBackground(glass(28,!isMain));
@@ -482,7 +611,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(isMain){
             switch(s){
                 case HOME:homePanel();break;
-                case SEARCHING:loadingPanel("Mencari tempat","Memuat hasil pencarian…");break;
+                case SEARCHING:heading.setText("Mencari tempat");skeleton("Memuat hasil pencarian…",4);append(footer,button("Batal",false,this::cancelRequest),8);break;
                 case ROUTING:loadingPanel("Menghitung rute","Mencari jalur "+(walking?"jalan kaki":"mobil")+"…");break;
                 case DESTINATION:destinationPanel(false);break;
                 case PREVIEW:if(arrivalDistance!=null)arrivalPanel();else destinationPanel(true);break;
@@ -490,7 +619,8 @@ public class MainActivity extends Activity implements LocationListener {
             }
         }else switch(panel){
             case RESULTS:resultsPanel();break;
-            case SAVED:savedPanel();break;
+            case EXPLORE:explorePanel();break;
+            case JOURNAL:journalPanel();break;
             case SAVE:savePanel();break;
             case STEPS:stepsPanel();break;
             case SETTINGS:settingsPanel();break;
@@ -507,6 +637,7 @@ public class MainActivity extends Activity implements LocationListener {
             notice.setBackground(shape(messageError?ERROR_SURFACE:CARD,16));
             append(footer,notice,8);
         }
+        showLevel();showTabs();
         bodyScroll.scrollTo(0,0);
         if(animate&&motionEnabled()&&bodyScroll.getVisibility()==View.VISIBLE){
             sheetBody.animate().cancel();sheetBody.setAlpha(.75f);sheetBody.setTranslationY(dp(8));
@@ -518,11 +649,10 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout shortcuts=row();
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_home,"Rumah","Rumah",()->chooseShortcut("home","Rumah")),1,true);
         weighted(shortcuts,shortcut(R.drawable.ic_geoar_work,"Kantor","Kantor",()->chooseShortcut("work","Kantor")),1,false);
-        weighted(shortcuts,shortcut(R.drawable.ic_geoar_star,"Favorit","Tujuan tersimpan",()->open(Panel.SAVED)),1,false);
-        weighted(shortcuts,shortcut(R.drawable.ic_geoar_explore,"Jelajah","Eksplorasi AR",this::requestDiscovery),1,false);
+        weighted(shortcuts,shortcut(R.drawable.ic_geoar_star,"Favorit","Tujuan tersimpan",()->open(Panel.EXPLORE)),1,false);
+        weighted(shortcuts,shortcut(R.drawable.ic_geoar_ar,"Kamera AR","Eksplorasi AR",this::requestDiscovery),1,false);
         append(sheetBody,shortcuts,0);
         if(NavCheckpoint.resumable(this))append(sheetBody,button("Lanjutkan navigasi tersimpan",true,this::resumeSavedNavigation),4);
-        append(sheetBody,linkRow(R.drawable.ic_geoar_routes,"Rute & perjalanan","Tersimpan, impor, perjalanan jauh",()->open(Panel.ROUTES)),4);
     }
     /** Shown once after a finished walk or drive. Distance and time come from the matched route, not from a server. */
     private void arrivalPanel(){
@@ -531,9 +661,14 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout metrics=row();weighted(metrics,metric(arrivalDistance,walking?"jalan kaki":"mobil"),1,true);
         if(!arrivalTime.isEmpty())weighted(metrics,metric(arrivalTime,"waktu tempuh"),1,false);
         append(sheetBody,metrics,6);
-        append(sheetBody,text("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.",12,MUTED,false),6);
+        if(pendingTrip==null)append(sheetBody,text("Titik tujuan dari peta. Periksa pintu masuk dan keadaan sekitar.",12,MUTED,false),6);
+        if(pendingTrip!=null){
+            LinearLayout ask=column();ask.setBackground(shape(CARD,20));ask.setPadding(dp(16),dp(12),dp(16),dp(8));
+            ask.addView(text("Catat di jurnal perjalanan?",16,INK,true));append(ask,text("Tempat, jarak, dan waktu, hanya di perangkat ini. Bisa dihapus di Pengaturan.",12,MUTED,false),2);
+            LinearLayout answers=row();weighted(answers,choice("Catat",true,()->allowJournal(true)),1,true);weighted(answers,button("Jangan",false,()->allowJournal(false)),1,false);append(ask,answers,6);append(sheetBody,ask,6);
+        }else if(!journalNote.isEmpty())append(sheetBody,linkRow(R.drawable.ic_geoar_journal,"Buka jurnal",journalNote,()->open(Panel.JOURNAL)),6);
         append(footer,button("Selesai",true,this::clearDestination),6);
-        append(footer,button("Simpan tempat ini",false,()->open(Panel.SAVE)),0);
+        if(pendingTrip==null)append(footer,button("Simpan tempat ini",false,()->open(Panel.SAVE)),0);
     }
     private void beginPick(LatLng initial){
         if(navigating||request!=Request.NONE||(panel!=Panel.MAIN&&panel!=Panel.RESULTS))return;
@@ -639,7 +774,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(p!=null){choose(p);return;}
         if(destination!=null){saveAs(key,destination);return;}
         toast(label+" belum diatur. Pilih tujuan lalu ketuk Simpan.");
-        open(Panel.SAVED);
+        open(Panel.EXPLORE);
     }
     private void resultsPanel(){
         heading.setText("Hasil pencarian");
@@ -654,25 +789,107 @@ public class MainActivity extends Activity implements LocationListener {
         Button b=button(label,false,action);b.setTypeface(Fonts.body(this));b.setTextSize(14);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         b.setBackground(new InsetDrawable(ripple(CARD,18,0),0,dp(2),0,dp(2)));b.setPadding(dp(16),dp(10),dp(16),dp(10));return b;
     }
-    private void savedPanel(){
-        heading.setText("Tujuan tersimpan");
-        boolean has=false;
+    private void explorePanel(){
+        heading.setText("Jelajah");
+        append(sheetBody,linkRow(R.drawable.ic_geoar_ar,"Eksplorasi AR","Lihat landmark sekitar lewat kamera",this::requestDiscovery),0);
+        append(sheetBody,text("Tujuan tersimpan",14,INK,true),6);
         for(String key:new String[]{"home","work"}){
             Network.Place p=stored(key);String label=key.equals("home")?"Rumah":"Kantor";
-            if(p!=null){append(sheetBody,placeRow(label+" · "+p.name,()->choose(p)),has?8:0);has=true;}
-            else {append(sheetBody,placeRow("Atur "+label,()->{if(destination!=null)saveAs(key,destination);else{toast("Cari tujuan terlebih dahulu, lalu Simpan sebagai "+label+".");panel=Panel.MAIN;render(true);search.requestFocus();}}),has?8:0);has=true;}
+            if(p!=null)append(sheetBody,placeRow(label+" · "+p.name,()->choose(p)),6);
+            else append(sheetBody,placeRow("Atur "+label,()->{if(destination!=null)saveAs(key,destination);else{toast("Cari tujuan terlebih dahulu, lalu Simpan sebagai "+label+".");panel=Panel.MAIN;render(true);search.requestFocus();}}),6);
         }
-        List<Network.Place> favorites=list("favorites");
-        if(!favorites.isEmpty()){
-            append(sheetBody,text("Favorit",14,INK,true),16);
-            for(Network.Place p:favorites)append(sheetBody,placeRow(p.name,()->choose(p)),8);
+        savedList("favorites","Favorit");savedList("history","Riwayat terbaru");
+    }
+    private void savedList(String key,String label){
+        List<Network.Place> all=list(key);if(all.isEmpty())return;
+        append(sheetBody,text(label,14,INK,true),6);append(sheetBody,text("Geser ke kiri untuk menghapus.",12,MUTED,false),2);
+        for(Network.Place p:all)append(sheetBody,swipe(placeRow(p.name,()->choose(p)),()->{
+            List<Network.Place> now=list(key);int at=-1;for(int i=0;i<now.size()&&at<0;i++)if(now.get(i).same(p))at=i;if(at<0)return;
+            now.remove(at);writeList(key,now);final int index=at;int y=bodyScroll.getScrollY();render(false);bodyScroll.post(()->bodyScroll.scrollTo(0,y));
+            offerUndo(title(p)+" dihapus",()->{List<Network.Place> back=list(key);if(back.stream().noneMatch(x->x.same(p)))back.add(Math.min(index,back.size()),p);writeList(key,back);if(panel==Panel.EXPLORE)render(false);});
+        }),6);
+    }
+    // ---- Journal ----
+    private void loadJournal(){
+        summary=null;
+        disk.submit(()->{JournalStore.Summary s=null;try{s=journal.summary(System.currentTimeMillis(),TimeZone.getDefault());}catch(RuntimeException ignored){}
+            final JournalStore.Summary loaded=s;runOnUiThread(()->{if(destroyed)return;summary=loaded;if(panel==Panel.JOURNAL){int y=bodyScroll.getScrollY();if(loaded==null)toast("Jurnal tidak dapat dibuka.");else{render(false);bodyScroll.post(()->bodyScroll.scrollTo(0,y));}}});});
+    }
+    /** Changes the journal in the background and shows the new numbers. */
+    private void changeJournal(Runnable change){
+        disk.submit(()->{try{change.run();}catch(RuntimeException e){runOnUiThread(()->{if(!destroyed)toast("Jurnal tidak dapat diubah.");});}
+            JournalStore.Summary s=null;try{s=journal.summary(System.currentTimeMillis(),TimeZone.getDefault());}catch(RuntimeException ignored){}
+            final JournalStore.Summary loaded=s;runOnUiThread(()->{if(destroyed||loaded==null)return;summary=loaded;if(panel==Panel.JOURNAL){int y=bodyScroll.getScrollY();render(false);bodyScroll.post(()->bodyScroll.scrollTo(0,y));}});});
+    }
+    private void allowJournal(boolean yes){
+        prefs.edit().putBoolean("journal",yes).apply();JournalStore.Trip t=pendingTrip;pendingTrip=null;
+        if(yes&&t!=null)store(t);render(false);
+    }
+    private void openTrip(){tripOpen=true;tripStarted=System.currentTimeMillis();walked.start(progress,SystemClock.elapsedRealtime());nearGoal.reset();engine.reset();pendingTrip=null;journalNote="";}
+    /** Ends the running trip. A stopped trip counts only for the metres walked; the person is asked once, after an arrival. */
+    private void closeTrip(boolean arrived){
+        if(!tripOpen)return;tripOpen=false;if(destination==null)return;
+        JournalStore.Trip t=new JournalStore.Trip(destination,tripStarted,System.currentTimeMillis(),trip.elapsed(SystemClock.elapsedRealtime())/1000,walking?walked.metres():Math.max(0,progress-navStartedAt),walking,arrived);
+        if(!arrived&&(!walking||t.metres<JournalMath.MIN_TRIP_METRES))return;
+        if(!prefs.contains("journal")){if(arrived)pendingTrip=t;}
+        else if(prefs.getBoolean("journal",false))store(t);
+    }
+    private void store(JournalStore.Trip t){
+        disk.submit(()->{String note;try{note=journal.add(t);if(!note.isEmpty())note="Tersimpan di jurnal · "+note;}catch(RuntimeException e){note=t.arrived?"Jurnal tidak dapat disimpan":"";}
+            final String shown=note;runOnUiThread(()->{if(destroyed)return;journalNote=shown;if(arrivalDistance!=null&&panel==Panel.MAIN)render(false);});});
+    }
+    private void journalPanel(){
+        heading.setText("Jurnal perjalanan");
+        if(summary==null){skeleton("Memuat jurnal…",4);return;}
+        boolean on=prefs.getBoolean("journal",false);
+        if(!on){
+            append(sheetBody,text("Catat tempat yang Anda datangi, jarak jalan kaki, dan target pribadi. Semua tersimpan hanya di perangkat ini.",14,MUTED,false),0);
+            append(sheetBody,button("Nyalakan jurnal",true,()->allowJournal(true)),6);
         }
-        List<Network.Place> history=list("history");
-        if(!history.isEmpty()){
-            append(sheetBody,text("Riwayat terbaru",14,INK,true),16);
-            for(Network.Place p:history)append(sheetBody,placeRow(p.name,()->choose(p)),8);
+        if(on||!summary.places.isEmpty()||summary.walked>0){
+            LinearLayout totals=row();
+            weighted(totals,metric(summary.walked<1000?distance(summary.walked):JournalMath.km(summary.walked)+" km","jalan kaki"),1,true);weighted(totals,metric(""+summary.places.size(),"tempat"),1,false);weighted(totals,metric(""+summary.trips,"perjalanan"),1,false);append(sheetBody,totals,4);
+            goals();
+            append(sheetBody,text("Tempat ditemukan",16,INK,true),6);
+            append(sheetBody,text(summary.places.isEmpty()?"Belum ada. Tempat masuk ke sini setelah Anda tiba dengan navigasi.":"Ketuk untuk pergi lagi, geser ke kiri untuk menghapus.",12,MUTED,false),2);
+            long now=System.currentTimeMillis();
+            for(JournalStore.Place p:summary.places){
+                View item=linkRow(R.drawable.ic_geoar_place,ArExperience.shortName(p.name),JournalMath.date(p.last,now,TimeZone.getDefault())+(p.visits>1?" · "+p.visits+" kunjungan":""),()->choose(new Network.Place(p.name,p.point.lat,p.point.lon)));
+                item.setBackground(ripple(CARD,18,0));
+                append(sheetBody,swipe(item,()->{summary.places.remove(p);changeJournal(()->journal.remove(p.id));offerUndo(ArExperience.shortName(p.name)+" dihapus dari jurnal",()->changeJournal(()->journal.restore(p)));}),6);
+            }
         }
-        append(footer,button("Kelola data",false,()->open(Panel.SETTINGS)),8);
+        append(sheetBody,text("Warna jalur AR",16,INK,true),6);LinearLayout colours=row();
+        String[] keys={"mint","magenta","blue"},names={"Mint","Magenta","Biru"};String chosen=prefs.getString("pathColour","mint");
+        for(int i=0;i<3;i++){final String key=keys[i];Button b=choice(names[i],key.equals(chosen),()->{prefs.edit().putString("pathColour",key).apply();int y=bodyScroll.getScrollY();render(false);bodyScroll.post(()->bodyScroll.scrollTo(0,y));});
+            GradientDrawable dot=shape(0xff000000|Ar3dPlan.CORE_RGB[Ar3dPlan.tint(key)],7);dot.setBounds(0,0,dp(14),dp(14));b.setCompoundDrawables(dot,null,null,null);b.setCompoundDrawablePadding(dp(6));b.setContentDescription(names[i]+(key.equals(chosen)?", dipilih":""));weighted(colours,b,1,i==0);}
+        append(sheetBody,colours,4);
+    }
+    private void goals(){
+        LinearLayout title=row();title.addView(text("Target pribadi",16,INK,true),new LinearLayout.LayoutParams(0,-2,1));
+        Button edit=button(editGoals?"Selesai":"Ubah",false,()->{editGoals=!editGoals;int y=bodyScroll.getScrollY();render(false);bodyScroll.post(()->bodyScroll.scrollTo(0,y));});edit.setContentDescription(editGoals?"Selesai mengubah target":"Ubah target");title.addView(edit,new LinearLayout.LayoutParams(-2,dp(48)));append(sheetBody,title,6);
+        int km=prefs.getInt("goalKm",5),places=prefs.getInt("goalPlaces",3);
+        if(editGoals){
+            append(sheetBody,stepper("Jalan kaki per minggu","goalKm",km,JournalMath.MAX_WEEK_KM," km"),4);append(sheetBody,stepper("Tempat baru per bulan","goalPlaces",places,JournalMath.MAX_MONTH_PLACES," tempat"),4);return;
+        }
+        if(km>0)goal("Jalan kaki minggu ini",JournalMath.km(summary.week)+" / "+km+" km",JournalMath.percent(summary.week,km*1000.0));
+        if(places>0)goal("Tempat baru bulan ini",summary.monthPlaces+" / "+places,JournalMath.percent(summary.monthPlaces,places));
+        if(km<=0&&places<=0)append(sheetBody,text("Target dimatikan.",12,MUTED,false),2);
+    }
+    private void goal(String label,String value,int percent){
+        LinearLayout card=column();card.setBackground(shape(CARD,18));card.setPadding(dp(16),dp(10),dp(16),dp(14));LinearLayout top=row();
+        top.addView(text(label,14,INK,false),new LinearLayout.LayoutParams(0,-2,1));top.addView(text(value,16,TEAL,true));card.addView(top);
+        View line=bar(percent);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(6));lp.topMargin=dp(8);line.setContentDescription(label+" "+percent+"%");card.addView(line,lp);append(sheetBody,card,4);
+    }
+    /** Minus and plus around a number. Zero turns the goal off. */
+    private View stepper(String label,String key,int value,int most,String unit){
+        LinearLayout card=row();card.setBackground(shape(CARD,18));card.setPadding(dp(16),dp(4),dp(6),dp(4));LinearLayout words=column();
+        words.addView(text(label,14,INK,false));TextView amount=text(value==0?"Mati":value+unit,16,TEAL,true);amount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);words.addView(amount);card.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton less=iconButton(R.drawable.ic_geoar_minus,"Kurangi "+label,()->{}),more=iconButton(R.drawable.ic_geoar_plus,"Tambah "+label,()->{});
+        less.setBackground(ripple(PALE,24,0));more.setBackground(ripple(PALE,24,0));int[] now={value};
+        Runnable show=()->{amount.setText(now[0]==0?"Mati":now[0]+unit);less.setEnabled(now[0]>0);more.setEnabled(now[0]<most);less.setAlpha(now[0]>0?1:.4f);more.setAlpha(now[0]<most?1:.4f);};
+        less.setOnClickListener(v->{now[0]=Math.max(0,now[0]-1);prefs.edit().putInt(key,now[0]).apply();show.run();});more.setOnClickListener(v->{now[0]=Math.min(most,now[0]+1);prefs.edit().putInt(key,now[0]).apply();show.run();});show.run();
+        card.addView(less,new LinearLayout.LayoutParams(dp(48),dp(48)));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));lp.setMarginStart(dp(8));card.addView(more,lp);return card;
     }
     private void savePanel(){
         heading.setText("Simpan tujuan");
@@ -731,6 +948,8 @@ public class MainActivity extends Activity implements LocationListener {
         option("Suara arah AR (stereo)","arAudio",false);
         option("Getaran waypoint AR","arHaptic",true);
         option("Kompas HUD AR","arAzimuth",true);
+        option("Penstabil posisi jalan kaki (langkah + kompas)","positionEngine",true);
+        option("Catat jurnal perjalanan","journal",false);
         option("Tampilan AR 3D","ar3d",true);
         option("Navigasi latar belakang (notifikasi)","backgroundNav",false);
         option("Utamakan rute tanpa tol","avoidTolls",false);
@@ -744,10 +963,12 @@ public class MainActivity extends Activity implements LocationListener {
         });append(sheetBody,history,0);
         append(sheetBody,placeRow("Server pencarian dan rute",()->open(Panel.SERVERS)),8);
         append(sheetBody,placeRow("Sumber peta dan atribusi",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://openfreemap.org/quick_start/")))),8);
+        append(sheetBody,placeRow("Hapus seluruh jurnal",()->new AlertDialog.Builder(this).setMessage("Hapus semua tempat, jarak, dan perjalanan di jurnal? Ini tidak dapat diurungkan.")
+            .setPositiveButton("Hapus",(d,i)->{changeJournal(()->journal.clear());toast("Jurnal dihapus");}).setNegativeButton("Batal",null).show()),8);
         append(sheetBody,placeRow("Hapus semua tujuan tersimpan",()->new AlertDialog.Builder(this).setMessage("Hapus Rumah, Kantor, favorit, dan riwayat?")
             .setPositiveButton("Hapus",(d,i)->{prefs.edit().remove("home").remove("work").remove("favorites").remove("history").apply();toast("Tujuan tersimpan dihapus");})
             .setNegativeButton("Batal",null).show()),8);
-        append(sheetBody,text("Pencarian dan rute baru memerlukan internet. Kata pencarian dan lokasi awal/tujuan dikirim ke layanan yang dipilih. Rute dan rekaman lokal dapat dihapus. Geospatial opsional menggunakan layanan Google untuk posisi visual. Navigasi layar mati bersifat opsional dengan notifikasi; kamera selalu ditutup saat aplikasi tidak aktif.",13,MUTED,false),16);
+        append(sheetBody,text("Pencarian dan rute baru memerlukan internet. Kata pencarian dan lokasi awal/tujuan dikirim ke layanan yang dipilih. Rute, rekaman, dan jurnal hanya ada di perangkat dan dapat dihapus. Penstabil posisi membaca sensor gerak selama navigasi jalan kaki dan tidak menyimpannya. Geospatial opsional menggunakan layanan Google untuk posisi visual. Navigasi layar mati bersifat opsional dengan notifikasi; kamera selalu ditutup saat aplikasi tidak aktif.",13,MUTED,false),16);
         append(sheetBody,text("Map.AR "+BuildConfig.VERSION_NAME+" · Android",12,MUTED,false),16);
     }
     private void serversPanel(){
@@ -1145,7 +1366,7 @@ public class MainActivity extends Activity implements LocationListener {
     private void choose(Network.Place place){choose(place,false);}
     private void choose(Network.Place place,boolean keepZoom){
         if(navigating)return;
-        generation++;request=Request.NONE;journeyLeg=-1;journeyEpoch=-1;journeyOverview=null;resumePending=false;arrivalDistance=null;route=null;alternatives=new ArrayList<>();routeIndex=0;progress=0;following=false;destination=place;
+        generation++;request=Request.NONE;journeyLeg=-1;journeyEpoch=-1;journeyOverview=null;resumePending=false;arrivalDistance=null;route=null;alternatives=new ArrayList<>();routeIndex=0;progress=0;following=false;tall=false;destination=place;
         hideKeyboard();search.setText(place.name);panel=Panel.MAIN;collapsed=false;message="";messageError=false;
         draw();render(true);if(map!=null)root.post(()->{if(!destroyed&&map!=null&&destination==place)camera(CameraUpdateFactory.newCameraPosition(facing(place.point.lat,place.point.lon,keepZoom?Math.max(15,map.getCameraPosition().zoom):15,map.getCameraPosition().tilt)),250);});
     }
@@ -1226,7 +1447,7 @@ public class MainActivity extends Activity implements LocationListener {
                 Network.Route result=requestRoutes(endpoint,origin,dest.point,mode,false).get(0);
                 if(leg>=0)journey.save(leg,result,dest,mode,je);
                 runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;
-                    double before=progress;route=result;alternatives=Collections.singletonList(result);routeIndex=0;progress=0;navStartedAt-=before;arArrival.reset();arArrived=false;spoken=-1;offCount=0;lastMatchTime=SystemClock.elapsedRealtime();
+                    double before=progress;route=result;alternatives=Collections.singletonList(result);routeIndex=0;progress=0;navStartedAt-=before;walked.rebase(0,SystemClock.elapsedRealtime());engine.reset();arArrival.reset();arArrived=false;spoken=-1;offCount=0;lastMatchTime=SystemClock.elapsedRealtime();
                     cacheRoute();saveCheckpoint();draw();render(false);updateProgress();
                 });
             }catch(Exception e){runOnUiThread(()->{if(!valid(token)||!navigating)return;rerouting=false;updateActions();showGuidance(routingError(),true,remainingLabel);});}
@@ -1265,11 +1486,7 @@ public class MainActivity extends Activity implements LocationListener {
         LinearLayout modes=row();
         Button car=choice("Mobil",!journey.walking,()->journeyMode(false)),foot=choice("Jalan kaki",journey.walking,()->journeyMode(true));
         car.setEnabled(!journeyBusy);foot.setEnabled(!journeyBusy);weighted(modes,car,1,true);weighted(modes,foot,1,false);append(sheetBody,modes,8);
-        for(int i=0;i<total;i++){
-            String status=i<journey.active?"Selesai":i==journey.active?"Aktif":"Berikutnya";
-            append(sheetBody,text((i+1)+". "+journey.stops.get(i).name,14,INK,true),8);
-            append(sheetBody,text(status+(journey.ready(i)?String.format(new Locale("id","ID")," · %.1f km · tersimpan",journey.km[i]):" · belum dihitung"),12,MUTED,false),2);
-        }
+        for(int i=0;i<total;i++)append(sheetBody,stop(i,total),i==0?6:0);
         if(total>journey.active){
             Button next=button(journey.ready(journey.active)?"Buka segmen aktif":"Hitung segmen aktif",true,this::openJourneyLeg);next.setEnabled(!journeyBusy);append(footer,next,8);
         }
@@ -1281,6 +1498,18 @@ public class MainActivity extends Activity implements LocationListener {
         Button remove=button("Hapus titik terakhir",false,()->{try{journey.removeLast();journeyOverview=null;journeyLeg=-1;draw();render(false);}catch(Exception e){toast("Gagal menghapus");}});remove.setEnabled(total>0&&!journeyBusy);append(sheetBody,remove,8);
         Button clear=button("Hapus perjalanan",false,()->new AlertDialog.Builder(this).setMessage("Hapus semua titik singgah dan segmen tersimpan?").setPositiveButton("Hapus",(d,i)->{try{journey.clear();journeyLeg=-1;journeyOverview=null;draw();render(false);}catch(Exception e){toast("Gagal menghapus");}}).setNegativeButton("Batal",null).show());clear.setEnabled(total>0&&!journeyBusy);append(sheetBody,clear,8);
         append(sheetBody,text("Hitung tiap segmen melalui internet. Segmen tersimpan tidak diperbarui tanpa internet. Waktu total adalah waktu tempuh estimasi, tidak termasuk berhenti.",12,MUTED,false),12);
+    }
+    /** One stop of the long trip: a numbered dot, joined to the next one. */
+    private View stop(int i,int total){
+        boolean done=i<journey.active,now=i==journey.active;LinearLayout item=row();item.setGravity(Gravity.TOP);
+        LinearLayout rail=column();rail.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView dot=text(done?"✓":""+(i+1),13,done?CyberHud.ON_MINT:now?TEAL:MUTED,true);dot.setGravity(Gravity.CENTER);dot.setIncludeFontPadding(false);dot.setBackground(done?shape(CyberHud.MINT,14):now?outline(PALE,14,TEAL):shape(PALE,14));
+        rail.addView(dot,new LinearLayout.LayoutParams(dp(28),dp(28)));
+        if(i<total-1){View line=new View(this);line.setBackgroundColor(done?CyberHud.MINT:LINE);rail.addView(line,new LinearLayout.LayoutParams(dp(2),0,1));}
+        item.addView(rail,new LinearLayout.LayoutParams(dp(28),-1));
+        LinearLayout words=column();words.setPadding(0,dp(2),0,dp(14));words.addView(text(journey.stops.get(i).name,14,INK,true));
+        append(words,text((done?"Selesai":now?"Aktif":"Berikutnya")+(journey.ready(i)?String.format(new Locale("id","ID")," · %.1f km · tersimpan",journey.km[i]):" · belum dihitung"),12,MUTED,false),2);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(12));item.addView(words,lp);return item;
     }
     private void journeyMode(boolean walking){
         if(journeyBusy||journey.walking==walking)return;
@@ -1382,13 +1611,13 @@ public class MainActivity extends Activity implements LocationListener {
         if(route!=null&&route.offline){toast("Hitung ulang online sebelum navigasi.");return;}
         if(!UiState.canStart(stage(),usable())){toast("Hitung rute dan pastikan lokasi akurat");return;}
         arrivalDistance=null;trip.start(SystemClock.elapsedRealtime());
-        navigating=true;following=true;progress=resumePending?Math.min(resumeProgress,route.lengths[route.lengths.length-1]):0;resumePending=false;navStartedAt=progress;arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
+        navigating=true;following=true;progress=resumePending?Math.min(resumeProgress,route.lengths[route.lengths.length-1]):0;resumePending=false;navStartedAt=progress;openTrip();arArrival.reset();arArrived=false;offSince=0;lastReroute=SystemClock.elapsedRealtime()-30000;rerouting=false;recording=prefs.getBoolean("recordTrip",false);track=new ArrayList<>();if(recording)recordPoint(fix);arOffRoute=Double.POSITIVE_INFINITY;guidanceWarning=true;offCount=0;spoken=-1;lastMatchTime=SystemClock.elapsedRealtime();
         guidance="Menentukan posisi pada rute…";remainingLabel=km(route)+" · "+eta(route);message="";messageError=false;collapsed=false;panel=Panel.MAIN;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordHistory();saveCheckpoint();startBackgroundNavigation();render(true);followAfterLayout();updateProgress();
     }
     private void stopNav(){stopNav(false);}
     private void stopNav(boolean preserve){
-        boolean was=navigating;
+        boolean was=navigating;if(was)closeTrip(false);
         closeAR();openCameraAfterPermission=false;if(was&&recording)saveTrip();recording=false;rerouting=false;navigating=false;following=false;backgrounded=false;
         if(was){NavCheckpoint.state(this,preserve?"paused":"stopped");stopService(new Intent(this,NavigationService.class));checkpointEnabled=false;}
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);if(tts!=null)tts.stop();
@@ -1415,9 +1644,9 @@ public class MainActivity extends Activity implements LocationListener {
         }catch(Exception e){toast("Sesi tersimpan tidak tersedia.");}
     }
     private void completeSegment(){
-        double walked=Math.max(0,progress-navStartedAt);long elapsed=trip.elapsed(SystemClock.elapsedRealtime());
+        closeTrip(true);double covered=Math.max(0,progress-navStartedAt);long elapsed=trip.elapsed(SystemClock.elapsedRealtime());
         int done=journeyLeg;stopNav();if(done>=0){try{journey.complete(done);journeyLeg=-1;journeyEpoch=-1;panel=Panel.JOURNEY;toast("Segmen selesai. Lanjutkan saat berhenti aman.");render(true);return;}catch(Exception ignored){}}
-        arrivalDistance=distance(walked);arrivalTime=elapsed>=1000?JourneyMath.duration(elapsed/1000.0):"";
+        arrivalDistance=distance(covered);arrivalTime=elapsed>=1000?JourneyMath.duration(elapsed/1000.0):"";
         panel=Panel.MAIN;collapsed=false;message="";messageError=false;render(true);
     }
     private void toggleVoice(){
@@ -1454,12 +1683,17 @@ public class MainActivity extends Activity implements LocationListener {
         lastMatchTime=now;arOffRoute=m.offRoute;
         if(m.offRoute>NavigationPolicy.threshold(walking,fix.getAccuracy())){
             arArrival.reset();arArrived=false;
-            if(offCount++==0)offSince=now;
+            nearGoal.reset();if(offCount++==0)offSince=now;if(offCount>=3)engine.reset();
             if(NavigationPolicy.reroute(prefs.getBoolean("autoReroute",true),route.imported,rerouting,offCount,now-offSince,now-lastReroute,fix.getAccuracy()))reroute(false);
             showGuidance(rerouting?"Menghitung ulang rute…":route.imported?"Di luar jalur impor · periksa peta":!internetAvailable()?"Di luar rute · sambungkan internet":"Di luar rute atau GPS tidak pasti",true,remainingLabel);
             return;
         }
-        offCount=0;offSince=0;progress=m.meters;
+        offCount=0;offSince=0;double matched=m.meters;
+        if(walking&&prefs.getBoolean("positionEngine",true)){
+            engine.fix(m.raw,fix.getAccuracy(),fix.hasSpeed()?fix.getSpeed():Double.NaN,fix.getElapsedRealtimeNanos(),route.lengths[route.lengths.length-1]);
+            if(engine.ready())matched=Math.max(progress,engine.at());
+        }
+        progress=matched;if(walking)walked.add(progress,fix.getAccuracy(),now);
         if(checkpointEnabled&&now-lastCheckpoint>5000){lastCheckpoint=now;NavCheckpoint.progress(this,progress);}
         if(arView==null)draw();
         double total=route.lengths[route.lengths.length-1], remaining=Math.max(0,total-progress);
@@ -1473,18 +1707,27 @@ public class MainActivity extends Activity implements LocationListener {
                 showGuidance("Akhir jalur · periksa akses tujuan",false,"POI "+distance(goalDistance)+" · periksa akses aman");return;
             }
         }else if(remaining<25&&fix.getAccuracy()<=25&&goalDistance<Math.max(18,fix.getAccuracy()*1.5)){
+            if(!nearGoal.update(fix.getElapsedRealtimeNanos(),true)){showGuidance("Di sekitar tujuan",false,"Memastikan posisi…");return;}
             if(journeyLeg>=0&&!arArrival.update(fix.getElapsedRealtimeNanos(),fix.getAccuracy(),remaining,goalDistance,endDistance,m.offRoute<=12))return;
             completeSegment();return;
-        }
+        }else nearGoal.reset();
         int next=route.nextStep(progress);Network.Step step=route.steps.get(next);
         double until=Math.max(0,route.lengths[step.index]-progress);
         String duration=total>0?JourneyMath.duration(route.seconds*remaining/total):"";
         showGuidance(distance(until)+"\n"+step.instruction,false,"Sisa "+distance(remaining)+(duration.isEmpty()?"":" · ±"+duration));
         if(voice&&voiceReady&&tts!=null&&until<150&&spoken!=next){spoken=next;tts.speak(step.instruction,TextToSpeech.QUEUE_FLUSH,null,"step-"+next);}
     }
+    /** Steps move the arrows between two location readings. The reading itself still decides whether they may be shown. */
+    private void onSteps(int count,double stride,long at){
+        if(!navigating||!walking||route==null||offCount>0||!engine.ready()||!usable())return;
+        double heading=arView==null?Double.NaN:arView.headingNow();
+        for(int i=0;i<count;i++)engine.step(stride,heading,route.points,route.lengths,SystemClock.elapsedRealtimeNanos());
+        if(arView!=null&&!discoveryOpen)arView.advance(engine.at());
+    }
     private String distance(double m){return m>=1000?String.format(new Locale("id","ID"),"%.1f km",m/1000):Math.round(m)+" m";}
     private void updateActions(){
         if(searchButton==null)return;
+        steps.set(foreground&&navigating&&walking&&prefs.getBoolean("positionEngine",true));
         searchButton.setEnabled(request==Request.NONE&&!navigating);
         settingsButton.setEnabled(request==Request.NONE&&!navigating);
         clearButton.setEnabled(request==Request.NONE&&!navigating);
@@ -1519,7 +1762,7 @@ public class MainActivity extends Activity implements LocationListener {
         if(backgrounded&&navigating){
             backgrounded=false;progress=Math.max(progress,NavCheckpoint.prefs(this).getFloat("progress",0));lastMatchTime=SystemClock.elapsedRealtime();
             String state=NavCheckpoint.prefs(this).getString("state","");
-            if("arrived".equals(state)){completeSegment();}
+            if("arrived".equals(state)){walked.add(progress,0,SystemClock.elapsedRealtime());completeSegment();}
             else if("stopped".equals(state)){stopNav();message="Navigasi diakhiri";}
             else if(!NavigationService.active){stopNav(true);message="Navigasi dijeda · lanjutkan sesi tersimpan";}
             else {getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);guidance="Memperbarui posisi…";}
@@ -1527,7 +1770,7 @@ public class MainActivity extends Activity implements LocationListener {
         startGPS();render(false);if(openCameraAfterPermission)openAR();else if(discoveryPermissionPending)openDiscovery();
     }
     @Override protected void onPause(){
-        foreground=false;generation++;rerouting=false;if(offlineMaps!=null)offlineMaps.stop();
+        foreground=false;steps.set(false);generation++;rerouting=false;if(offlineMaps!=null)offlineMaps.stop();
         if(request!=Request.NONE){request=Request.NONE;message="Proses dihentikan saat aplikasi ditutup. Coba lagi.";messageError=false;panel=Panel.MAIN;}
         closeAR();
         if(navigating&&!cameraPermissionPending&&!arInstallPending){
@@ -1546,5 +1789,5 @@ public class MainActivity extends Activity implements LocationListener {
         b.putBoolean("mapar.picking",panel==Panel.PICK);RouteGeometry.Point pick=picker.point();
         if(panel==Panel.PICK&&pick!=null){b.putBoolean("mapar.pickPoint",true);b.putDouble("mapar.pickLat",pick.lat);b.putDouble("mapar.pickLon",pick.lon);}
     }
-    @Override protected void onDestroy(){closeAR();destroyed=true;clock.removeCallbacks(tick);worker.shutdownNow();if(tts!=null){tts.stop();tts.shutdown();}mapView.onDestroy();super.onDestroy();}
+    @Override protected void onDestroy(){closeAR();destroyed=true;clock.removeCallbacks(tick);worker.shutdownNow();steps.set(false);disk.submit(()->journal.close());disk.shutdown();if(tts!=null){tts.stop();tts.shutdown();}mapView.onDestroy();super.onDestroy();}
 }

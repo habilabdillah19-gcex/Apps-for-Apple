@@ -1,4 +1,4 @@
-# Map.AR Android v2.0.1
+# Map.AR Android v2.1.0
 
 A separate Android prototype of the Map.AR urban navigation app (Android 7.0+).
 It uses native Java, MapLibre Native, OpenStreetMap raster tiles, Nominatim
@@ -8,8 +8,8 @@ services. No Google Maps key or Apple developer account is required.
 ## Install the APK
 
 Open this repository's Actions tab, select Map.AR Android APK, open the successful
-run and download the Map.AR-Android-v2.0.1 artifact. Extract the ZIP, open
-Map.AR-v2.0.1.apk on the Android phone, and allow that specific file manager
+run and download the Map.AR-Android-v2.1.0 artifact. Extract the ZIP, open
+Map.AR-v2.1.0.apk on the Android phone, and allow that specific file manager
 or browser to install unknown apps when Android requests it. Turn that permission
 off again once installed. Use the APK only from the repository you control.
 The APK is debug-signed for private testing (not Play Store distribution).
@@ -214,3 +214,12 @@ Tap the small map-mode control to cycle **Relief → 3D → 2D**. Relief is the 
 ### v2.0.1
 
 - The turn instruction, turn sign, notification and voice stay on the current turn until 3 m before the corner. They used to move to the next step 12 m before it, which hid the turn just when it was needed.
+
+## v2.1.0 — Journal, tabs, position engine
+
+- Personal journal in SQLite (`JournalStore`), on the device only. A place is recorded after three separate readings near the destination; a visit within 50 m of a known place counts as a return visit. Walked distance is progress on the route between positions of 25 m or better; driving and simulation do not count. Weekly distance (from Monday) and new places per month are personal goals that can be changed or turned off. The app asks before the first record; Pengaturan turns the journal off or deletes it.
+- The route colour in the 3D view can be mint, magenta or blue. Amber still means an uncertain position. The flat drawing in sensor mode follows it; flat ARCore arrows stay mint.
+- Tabs: Peta, Jelajah, Jurnal, Perjalanan. The bottom card has three heights and follows the finger. Favourites, history and journal places are deleted with a swipe to the left (or the screen reader action "Hapus") and can be put back. Lists that load show grey shapes. In the side panel on wide screens the tabs stay at the top.
+- Walking position (`PositionEngine`): steps from the accelerometer (no permission needed) and the compass move the position along the route between readings; each reading corrects it by how sure both are. Accuracy gates, off-route detection and arrival limits are unchanged; accuracy and off-route checks use the raw reading. It never moves more than 20 m on steps alone, nor stays further from a reading than that reading's own accuracy (5 m at least). Pengaturan > Penstabil posisi turns it off. Not used for driving or in the background service.
+- On the map, arrival now needs three readings near the destination instead of one.
+- `PositionChecks` compares the engine with the plain matched position on simulated noisy readings. This is a simulation: step detection, compass quality and the benefit outdoors still need a physical device.
