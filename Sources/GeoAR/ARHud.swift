@@ -4,9 +4,9 @@ import SwiftUI
 // Text and round controls over the camera, without cards. The middle belongs to the street.
 
 extension View {
-    /// Keeps text without a card readable over a bright street.
+    /// Keeps text without a card readable over a bright street. The shade is wide and soft, so letters get no outline.
     func overStreet() -> some View {
-        shadow(color: Theme.ink.opacity(0.9), radius: 1.5, y: 1).shadow(color: Theme.ink.opacity(0.7), radius: 6)
+        shadow(color: Theme.ink.opacity(0.45), radius: 14)
     }
 }
 
@@ -227,7 +227,7 @@ struct ARHud: View {
         VStack(spacing: 6) {
             if let heading = controller.heading {
                 CompassTape(heading: heading, color: certain ? Theme.arMint : Theme.yellow,
-                            destination: navigation.phase == .guiding ? trip.position.map { ARGuide.bearing($0, trip.destination) } : nil)
+                            destination: navigation.phase == .guiding ? destinationBearing : nil)
             }
             VStack(spacing: 4) {
                 Text(navigation.phase == .guiding ? navigation.nextInstruction ?? "Menuju tujuan" : navigation.instruction)
@@ -246,6 +246,13 @@ struct ARHud: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .overStreet()
+    }
+
+    private var destinationBearing: Double? {
+        #if targetEnvironment(simulator)
+        if let bearing = controller.photoBearing { return bearing }
+        #endif
+        return trip.position.map { ARGuide.bearing($0, trip.destination) }
     }
 
     private func note(_ text: String) -> some View {

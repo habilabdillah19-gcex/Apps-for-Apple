@@ -184,8 +184,33 @@ final class GeoARUITests: XCTestCase {
         }
         snap("16-jelajah")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label MATCHES '.+, [0-9]+ m'")).firstMatch.exists, "Label tempat tidak tampil")
-        app.buttons["Tutup Jelajah AR"].tap()
+        let near = app.buttons.matching(NSPredicate(format: "label CONTAINS ', jarak '")).firstMatch
+        XCTAssertTrue(near.exists, "Carousel tempat tidak tampil")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("16-jelajah-mendatar")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        snap("16-jelajah-tegak")
+        near.tap()
+        XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30), "Tempat dari carousel tidak menjadi tujuan")
+        app.buttons["Bersihkan tujuan"].tap()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 5))
+    }
+
+    func testPlanSteps() {
+        let app = XCUIApplication()
+        let names = ["Tugu Kujang", "Kebun Raya Bogor", "Museum Zoologi", "Stasiun Bogor"]
+        let stops = names.enumerated().map { "{\"name\":\"\($1)\",\"latitude\":-6.6\($0),\"longitude\":106.8}" }.joined(separator: ",")
+        let hex = Data("{\"stops\":[\(stops)],\"completed\":2,\"walking\":true}".utf8).map { String(format: "%02x", $0) }.joined()
+        app.launchArguments = ["-geoar.plan.v1", "<\(hex)>", "-geoar.appearance", "Gelap"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Perjalanan"].waitForExistence(timeout: 20))
+        app.buttons["Perjalanan"].tap()
+        let step = app.descendants(matching: .any)["Langkah 3 dari 4, Museum Zoologi, Berikutnya"].firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Buka rute").count, 1)
+        snap("25-langkah")
     }
 
     /// The camera also guides toward a destination that is kilometers away.

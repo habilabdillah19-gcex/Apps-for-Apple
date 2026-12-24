@@ -39,7 +39,7 @@ struct ARPlace {
     let point: RoutePoint
 
     init(_ place: SavedPlace, _ frame: LocalFrame) {
-        id = place.id
+        id = NearbyPlace.id(place)
         name = place.name.count > 32 ? "\(place.name.prefix(29))…" : place.name
         point = frame.point(MKMapPoint(CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
     }
@@ -141,7 +141,8 @@ final class ARRouteController: ObservableObject {
     private static let arrowRange = 2.0...18.8
     static let turnRange = 45.0
     static let drivingTurnRange = 300.0
-    static let destinationRange = 60.0
+    /// The pin stands at the destination from here on. It keeps the same size on the screen.
+    static let destinationRange = 120.0
     /// Farther away, a light beam marks the direction of the destination.
     static let beaconRange = 10_000.0
 
@@ -333,6 +334,8 @@ final class ARRouteController: ObservableObject {
     private var simulatedBase = RoutePoint(x: 0, y: 0)
     private var simulatedYaw = 0.125
     private var photoAxis: RoutePoint?
+    /// Bearing to the monument in the picture, for the compass.
+    private(set) var photoBearing: Double?
     private var photoStart = RoutePoint(x: 0, y: 0)
 
     /// Meters along the photographed street. It is shorter than most routes, so the middle of a long one stands still.
@@ -367,11 +370,17 @@ final class ARRouteController: ObservableObject {
             RoutePoint(x: photoStart.x + axis.x * ahead - axis.y * right, y: photoStart.y + axis.y * ahead + axis.x * right)
         }
         var result = trip
-        result.route = RouteProgress(segments: [RouteSegment(start: point(0), end: point(trip.route.total), offset: 0, step: 0)])
-        let at = simulatedProgress ?? progress, user = point(at)
-        let monument = Walk.view(simulatedMeters(trip))
+        let at = simulatedProgress ?? progress, user = point(at), walked = simulatedMeters(trip), total = trip.route.total
+        // The path leads to the monument: it bends there at the next turn, or shortly before the end.
+        let bend = min(total, trip.nextTurn.flatMap { $0 > at + 0.5 ? $0 : nil } ?? max(total - 12, at + 1))
+        let turn = Walk.bearing(walked + bend - at), rest = total - bend
+        let corner = point(bend), end = point(bend + rest * cos(turn), rest * sin(turn))
+        result.route = RouteProgress(segments: [RouteSegment(start: point(0), end: corner, offset: 0, step: 0),
+                                                RouteSegment(start: corner, end: end, offset: bend, step: 0)])
+        let away = real.distance(to: trip.destination), bearing = Walk.bearing(walked)
+        photoBearing = ARGuide.bearing(RoutePoint(x: 0, y: 0), axis) + bearing * 180 / .pi
         result.position = user
-        result.destination = point(at + monument.ahead, monument.right)
+        result.destination = point(at + away * cos(bearing), away * sin(bearing))
         result.places = trip.places.filter { $0.point.distance(to: trip.destination) > 18 }.map { $0.moved(by: RoutePoint(x: user.x - real.x, y: user.y - real.y)) }
         return result
     }
@@ -381,6 +390,8 @@ final class ARRouteController: ObservableObject {
         let at = simulatedProgress.map { $0 + (target - $0) * min(1, simulatedStep * 2.5) } ?? target
         simulatedProgress = at
         if simulatedStart == nil { simulatedStart = at }
+        // The picture cannot turn, so the camera looks along the photographed street.
+        if street.walk != nil, let photoAxis, let p = trip.route.point(at: at) { return (p, photoAxis) }
         guard let p = trip.route.point(at: at), let a = trip.route.point(at: at - 2), let b = trip.route.point(at: at + 4),
               a.distance(to: b) > 0.1 else { return nil }
         let length = a.distance(to: b)
@@ -404,12 +415,9 @@ final class ARRouteController: ObservableObject {
 
     /// Faces the nearest place that can have a label, or north.
     private func simulatedView(_ trip: ARTrip, from user: RoutePoint) -> RoutePoint {
-        if street.walk != nil, let name = ProcessInfo.processInfo.environment["GEOAR_SIM_FACE"],
-           let place = trip.places.first(where: { $0.name.localizedCaseInsensitiveContains(name) }) {
-            let meters = max(1, place.point.distance(to: user))
-            let d = RoutePoint(x: (place.point.x - user.x) / meters, y: (place.point.y - user.y) / meters)
-            let turn = SimulatedStreet.Walk.bearing(simulatedMeters(trip)), c = cos(turn), s = sin(turn)
-            return RoutePoint(x: d.x * c + d.y * s, y: d.y * c - d.x * s)
+        if street.walk != nil, let text = ProcessInfo.processInfo.environment["GEOAR_SIM_FACE"], let landmark = Double(text) {
+            let bearing = landmark * .pi / 180 - SimulatedStreet.Walk.bearing(0)
+            return RoutePoint(x: sin(bearing), y: -cos(bearing))
         }
         let near = trip.places.map { ($0.point, $0.point.distance(to: user)) }.filter { $0.1 > 5 && $0.1 <= 150 }
         guard let (point, meters) = near.min(by: { $0.1 < $1.1 }) else { return RoutePoint(x: 0, y: -1) }
@@ -521,7 +529,7 @@ final class ARRouteController: ObservableObject {
         guard mode == .full, !trip.arrived, let user = alignment.route(camera.ground) else { return result }
         let limit = trip.exploring ? 6 : 3
         let bounds = view.bounds.insetBy(dx: 60, dy: 0)
-        let band = (view.bounds.height * 0.26)...(view.bounds.height * 0.7)
+        let band = (view.bounds.height * 0.26)...(view.bounds.height * (trip.exploring ? 0.58 : 0.7))
         var candidates: [(id: String, name: String, meters: Double, point: RoutePoint, height: Float)] = []
         for place in trip.places {
             let meters = place.point.distance(to: user)

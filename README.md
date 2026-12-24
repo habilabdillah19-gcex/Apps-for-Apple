@@ -4,7 +4,7 @@ GeoAR is developed in two clearly separated product stages.
 
 ## Product roadmap
 
-### GeoAR 1.7.0 — Urban Navigation
+### GeoAR 1.8.0 — Urban Navigation
 
 The first release focuses on everyday urban navigation using real-world maps and public roads.
 

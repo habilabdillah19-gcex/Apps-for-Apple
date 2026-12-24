@@ -73,8 +73,9 @@ final class ShowcaseTests: XCTestCase {
                 found.append(walk)
             }
         }
-        // The photo was taken on the sidewalk of Jalan Raya Pajajaran, southeast of the monument.
-        if let real = found.first(where: { $0.bearing == 150 && $0.route.distance > 90 && $0.route.distance < 200 }) { return real }
+        // From the west along Jalan Otto Iskandardinata, with the fence of the botanical garden on the left as in the photo.
+        // The last turn is to the right, where the photo shows the monument.
+        if let real = found.first(where: { $0.bearing == 270 && $0.route.distance > 90 && $0.route.distance < 200 }) { return real }
         let good = found.filter { $0.gap < 50 && $0.route.distance > 90 && $0.route.distance < 330 }
         return try XCTUnwrap((good.isEmpty ? found : good).min { $0.bend - Double(min($0.turns, 2)) * 40 < $1.bend - Double(min($1.turns, 2)) * 40 })
     }
@@ -119,8 +120,15 @@ final class ShowcaseTests: XCTestCase {
         for p in line { log(String(format: "vertex %.6f %.6f", p.coordinate.latitude, p.coordinate.longitude)) }
         move(to: start)
 
+        let fine = points(along: walk.route, spacing: 0.13)
+        // The spot of the photo, about 50 m before the monument, and the direction to the monument from there.
+        let goal = MKMapPoint(monument.placemark.coordinate)
+        let spot = fine.firstIndex { MKMapPoint($0).distance(to: goal) < 52 } ?? 0
+        let here = MKMapPoint(fine[spot])
+        let facing = atan2(goal.x - here.x, here.y - goal.y) * 180 / .pi
+
         app = XCUIApplication()
-        app.launchEnvironment = ["GEOAR_SIM_WALK": environment["WALK"] ?? "", "GEOAR_SIM_SLOW": "3", "GEOAR_SIM_FACE": "Kujang"]
+        app.launchEnvironment = ["GEOAR_SIM_WALK": environment["WALK"] ?? "", "GEOAR_SIM_SLOW": "3", "GEOAR_SIM_FACE": String(format: "%.1f", facing)]
         app.launch()
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20) || app.buttons["Atur Rumah"].exists)
         // Sent again, because a slow simulator can lose a position set before the launch.
@@ -129,6 +137,10 @@ final class ShowcaseTests: XCTestCase {
         log("scene beranda")
         pause(3)
         try tap(app.textFields["Cari tempat atau alamat"])
+        // A slow simulator shows the keyboard late, or loses the first tap.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 15) { app.textFields["Cari tempat atau alamat"].tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        pause(1)
         for letter in "Tugu Kujang" { app.textFields["Cari tempat atau alamat"].typeText(String(letter)) }
         let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Tugu Kujang'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 20))
@@ -153,7 +165,6 @@ final class ShowcaseTests: XCTestCase {
         try tap(app.buttons["Mulai jalan"])
         // The camera opens 16 m before the last turn, or as far before the arrival as the photographed street is long.
         let end = total - 12, opening = max(6, min(corner - 16, end - 24))
-        let fine = points(along: walk.route, spacing: 0.13)
         func index(at meters: Double) -> Int { min(fine.count - 1, max(0, Int(Double(fine.count) * meters / total))) }
         for i in stride(from: 0, to: index(at: opening), by: 9) {
             move(to: fine[i])
@@ -199,12 +210,12 @@ final class ShowcaseTests: XCTestCase {
         try tap(app.buttons["Jurnal"])
         log("scene jurnal")
         pause(4)
+        try tap(app.buttons["Perjalanan"])
+        log("scene perjalanan")
+        pause(4)
         try tap(app.buttons["Peta"])
         pause(1.5)
 
-        // The spot of the photo, about 50 m before the monument.
-        let goal = MKMapPoint(monument.placemark.coordinate)
-        let spot = fine.firstIndex { MKMapPoint($0).distance(to: goal) < 52 } ?? 0
         move(to: fine[spot])
         pause(1)
         log("scene jelajah")
@@ -218,10 +229,16 @@ final class ShowcaseTests: XCTestCase {
                 pause(0.3)
             }
         }
-        stroll(36)
+        stroll(20)
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS ', jarak '")).firstMatch
+        if item.exists {
+            log("scene geser")
+            item.swipeLeft(velocity: .slow)
+            stroll(8)
+        }
         try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Filter tempat'")).firstMatch)
         pause(1.2)
-        try tap(app.buttons["Landmark"].firstMatch)
+        try tap(app.buttons["Kuliner"].firstMatch)
         stroll(16)
         try tap(app.buttons["Tutup Jelajah AR"])
         pause(2)
@@ -242,6 +259,8 @@ final class ShowcaseTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         pause(9)
         log("scene selesai")
+        // A slow recording runs behind and would lose its last seconds.
+        pause(15)
         XCUIDevice.shared.orientation = .portrait
     }
 }
