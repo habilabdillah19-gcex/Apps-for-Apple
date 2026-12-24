@@ -34,6 +34,22 @@ final class GeoARUITests: XCTestCase {
         add(shot)
     }
 
+    /// The simulated street has no grey, so grey near a short edge means that nothing is drawn there.
+    private func hasBlankEdge() -> Bool {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return true }
+        return [0.03, 0.97].contains { part in
+            let along = image.height > image.width
+            let x = Double(image.width) * (along ? 0.5 : part), y = Double(image.height) * (along ? part : 0.5)
+            guard let dot = image.cropping(to: CGRect(x: x.rounded(), y: y.rounded(), width: 1, height: 1)) else { return true }
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(dot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let low = pixel[..<3].min()!, high = pixel[..<3].max()!
+            return low > 60 && high - low < 20
+        }
+    }
+
     func testSearchAndPreview() {
         let app = launch(home: farHome)
         XCTAssertTrue(app.buttons["Rumah"].waitForExistence(timeout: 20))
@@ -189,9 +205,11 @@ final class GeoARUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
         snap("16-jelajah-mendatar")
+        XCTAssertFalse(hasBlankEdge(), "Gambar AR tidak mengisi layar mendatar")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         snap("16-jelajah-tegak")
+        XCTAssertFalse(hasBlankEdge(), "Gambar AR tidak mengisi layar tegak")
         near.tap()
         XCTAssertTrue(app.buttons["Mulai jalan"].waitForExistence(timeout: 30), "Tempat dari carousel tidak menjadi tujuan")
         app.buttons["Bersihkan tujuan"].tap()
