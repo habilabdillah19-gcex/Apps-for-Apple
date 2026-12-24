@@ -36,6 +36,46 @@ struct ARContainer: UIViewRepresentable {
     let controller: ARRouteController
     let trip: ARTrip
 
-    func makeUIView(context: Context) -> ARView { controller.view }
-    func updateUIView(_ view: ARView, context: Context) { controller.update(trip) }
+    func makeUIView(context: Context) -> ARHostView { ARHostView(controller.view) }
+    func updateUIView(_ view: ARHostView, context: Context) { controller.update(trip) }
+}
+
+/// ARView can miss the new size when the phone turns: its drawing layer then stays as wide as before, with a blank
+/// area beside it. It takes over the next change of size after the turn, so a layer that is behind gets one.
+final class ARHostView: UIView {
+    private let content: ARView
+
+    init(_ content: ARView) {
+        self.content = content
+        super.init(frame: .zero)
+        addSubview(content)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard content.frame != bounds else { return }
+        content.frame = bounds
+        catchUp(tries: 4)
+    }
+
+    private func catchUp(tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, tries > 0, self.isBehind else { return }
+            self.content.frame = self.bounds.insetBy(dx: 0, dy: 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self else { return }
+                self.content.frame = self.bounds
+                self.catchUp(tries: tries - 1)
+            }
+        }
+    }
+
+    private var isBehind: Bool {
+        (content.layer.sublayers ?? []).contains {
+            $0 is CAMetalLayer && (abs($0.frame.width - bounds.width) > 2 || abs($0.frame.height - bounds.height) > 2)
+        }
+    }
 }
