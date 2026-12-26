@@ -12,13 +12,14 @@ final class PlanView extends View {
     Geometry geometry=Geometry.build(null,window),routeGeometry=geometry;
     double centerE,centerN,centerZ;float zoom=1,panX,panY,lastX,lastY;boolean panning,orbit,panMode;
     double yaw=35,pitch=52;
-    float[] pixels=new float[0];
+    float[] pixels=new float[0];Map<String,Integer> colors=Collections.emptyMap();boolean labels=true;RlLabels annotations;
     PlanView(Context c){super(c);setContentDescription("Denah UTM 2D / model string 3D");
         pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){zoom=Math.max(.2f,Math.min(50f,zoom*d.getScaleFactor()));invalidate();return true;}});
     }
     void setData(Design d,Design r,Set<String> v,Geometry.Window f){
         design=d;routes=r;visible=v;window=f;geometry=Geometry.build(d,window);routeGeometry=Geometry.build(r,Geometry.Window.ALL);fit();
     }
+    void setStyles(Map<String,Integer> selected,boolean showLabels){colors=new HashMap<>(selected);labels=showLabels;invalidate();}
     void setWindow(Geometry.Window f){window=f;geometry=Geometry.build(design,f);invalidate();}
     void setOrbit(boolean on){orbit=on;panMode=false;fit();}
     void fit(){
@@ -26,10 +27,7 @@ final class PlanView extends View {
         zoom=1;panX=panY=0;invalidate();
     }
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
-    static int color(String layer){
-        int[] cs={0xff52ffc0,0xff6cbdfd,0xffffce74,0xffcbabff,0xfffe8fa9,0xffe7ef8c};
-        return cs[Math.floorMod(layer.hashCode(),cs.length)];
-    }
+    static int color(String layer){return LayerStyle.color(layer,Collections.emptyMap());}
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);c.drawColor(NAVY);float w=getWidth(),h=getHeight();
         p.setColor(0xff25333f);p.setStrokeWidth(1);
@@ -46,10 +44,12 @@ final class PlanView extends View {
         double y=Math.toRadians(orbit?yaw:0),t=Math.toRadians(orbit?pitch:90);
         double co=Math.cos(y),si=Math.sin(y),ct=Math.cos(t),st=Math.sin(t);
         float cx=w/2+panX,cy=h/2+panY;
+        annotations=labels?new RlLabels(w,h,dp(1),dp(54),dp(42)):null;
         c.save();c.clipRect(0,0,w,h);
         if(orbit)drawGrid(c,d,scale,cx,cy,co,si,ct,st);
         draw(c,geometry,scale,cx,cy,co,si,ct,st,false);
         if(!orbit)draw(c,routeGeometry,scale,cx,cy,co,si,ct,st,true);
+        if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1));
         c.restore();
         p.setColor(WHITE);p.setTextSize(dp(11));p.setTextAlign(Paint.Align.LEFT);
         if(orbit){
@@ -91,12 +91,17 @@ final class PlanView extends View {
     void draw(Canvas c,Geometry g,double s,float cx,float cy,double co,double si,double ct,double st,boolean route){
         for(Geometry.Batch batch:g.batches){
             if(!route&&!visible.contains(batch.layer))continue;
-            p.setColor(route?0xffffce74:color(batch.layer));p.setStrokeWidth(dp(route?2.2f:1.25f));
+            int color=route?0xffffce74:LayerStyle.color(batch.layer,colors);p.setColor(color);p.setStrokeWidth(dp(route?2.2f:1.25f));
             double[] a=batch.xyz;int size=a.length/3*2;if(pixels.length<size)pixels=new float[size];
             for(int i=0,j=0;i<a.length;i+=3){
                 pixels[j++]=screenX(a[i],a[i+1],s,cx,co,si);pixels[j++]=screenY(a[i],a[i+1],a[i+2],s,cy,co,si,ct,st);
             }
             c.drawLines(pixels,0,size,p);
+            if(!route&&annotations!=null&&!annotations.full())for(int i=0,j=0;i<a.length&&!annotations.full();i+=6,j+=4){
+                if(!RlLabels.horizontal(a[i+2],a[i+5]))continue;
+                float x=(pixels[j]+pixels[j+2])/2,y=(pixels[j+1]+pixels[j+3])/2;
+                annotations.add(x,y,(a[i+2]+a[i+5])/2,color,Math.hypot(pixels[j]-pixels[j+2],pixels[j+1]-pixels[j+3]));
+            }
         }
     }
     @Override public boolean onTouchEvent(android.view.MotionEvent e){

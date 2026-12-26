@@ -65,6 +65,31 @@ public final class MiningChecks {
         check(align.fit(0,.2,-5)==null&&align.fit(0,1,-4)==null,"A/B residual gates");
         float[] localClip=new float[6];check(align.clip(new double[]{499990,9100000,100,500010,9100000,100},0,localClip),"line clips into 8m local sphere");near(localClip[0],-8,1e-6,"sphere entry");near(localClip[3],8,1e-6,"sphere exit");
         ControlAlignment northAlign=new ControlAlignment(new Design.Vertex(500000,9100000,100),new Design.Vertex(500000,9100004,100));fit=northAlign.fit(0,0,-4);near(fit.ex,1,1e-8,"north fit east right");near(fit.ez,0,1e-8,"north fit east z");
-        System.out.println("UTM, DXF, STR, project merge, layer batches, RL clipping, manual pose, local control alignment and camera clipping checks passed");
+        Set<String> selected=new HashSet<>(combined.layers());String styled=selected.iterator().next();selected.remove(styled);
+        Map<String,Integer> colors=new HashMap<>();colors.put(styled,LayerStyle.PALETTE[7]);
+        ProjectCodec.Snapshot snapshot=new ProjectCodec.Snapshot("Proyek uji",south,files,null,st,"route.geojson",selected,colors,band,true,false);
+        byte[] saved=ProjectCodec.encode(snapshot);ProjectCodec.Snapshot restored=ProjectCodec.decode(new ByteArrayInputStream(saved));
+        check(restored.design.vertices==9&&restored.routes.vertices==4&&restored.files.size()==2,"project geometry/route round trip");
+        check(restored.crs.epsg()==south.epsg()&&restored.visible.equals(selected)&&restored.colors.equals(colors)&&restored.orbit&&!restored.labels,"project settings round trip");
+        near(restored.window.min,42,0,"saved RL minimum");near(restored.window.max,43,0,"saved RL maximum");
+        for(int i=0;i<combined.lines.size();i++){
+            Design.StringLine before=combined.lines.get(i),after=restored.design.lines.get(i);
+            check(before.closed==after.closed&&before.layer.equals(after.layer),"string identity preserved");
+            for(int j=0;j<before.points.size();j++){Design.Vertex v=before.points.get(j),w=after.points.get(j);near(v.e,w.e,0,"Easting exact");near(v.n,w.n,0,"Northing exact");near(v.z,w.z,0,"RL exact");}
+        }
+        byte[] corrupt=saved.clone();corrupt[corrupt.length-1]^=1;
+        try{ProjectCodec.decode(new ByteArrayInputStream(corrupt));throw new AssertionError("corrupt checksum accepted");}catch(IOException expected){}
+        try{ProjectCodec.decode(new ByteArrayInputStream(Arrays.copyOf(saved,saved.length-1)));throw new AssertionError("truncated project accepted");}catch(IOException expected){}
+        try{ProjectCodec.projectName("../private");throw new AssertionError("path traversal accepted");}catch(IllegalArgumentException expected){}
+        ProjectCodec.Snapshot demo=new ProjectCodec.Snapshot("Contoh",south,Collections.emptyMap(),d,null,"",d.layers(),Collections.emptyMap(),Geometry.Window.ALL,false,true);
+        check(ProjectCodec.decode(new ByteArrayInputStream(ProjectCodec.encode(demo))).sample,"synthetic flag persists and cannot activate field AR");
+        check(DesignLevels.find(d,d.layers()).size()==1,"only horizontal RL level detected");
+        near(DesignLevels.find(d,d.layers()).get(0).rl,30,0,"actual level");
+        RlLabels label=new RlLabels(500,900,1,50,50);
+        check(label.add(120,120,30,LayerStyle.PALETTE[0],40),"label accepted");
+        check(!label.add(140,125,40,LayerStyle.PALETTE[1],45),"label collision suppressed");
+        check(!label.add(300,500,30,LayerStyle.PALETTE[1],45),"duplicate RL suppressed");
+        check(!label.add(10,10,50,LayerStyle.PALETTE[1],45),"offscreen label suppressed");
+        System.out.println("UTM, DXF, STR, project merge, geometry, camera, atomic snapshot codec, palette and RL annotation checks passed");
     }
 }

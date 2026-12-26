@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.4)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.5)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -32,3 +32,9 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 - ARCore is optional; no ARCore-supported hardware is required for install, 2D/3D, sensor preview or manual camera simulation. Version 1.58.0 matches Map.AR's existing Android SDK integration.
 - Experimental local 2-control-point mode: user enters known UTM E/N/RL points, taps real horizontal detected surfaces A/B at 2–8 m horizontal separation; anchors preserve world tracking. No GNSS/compass required. No automatic location alignment or altitude estimation. A/B baseline consistency thresholds are rejection gates, not accuracy certification. Hide design if camera, anchor tracking, baseline, or 8 m camera radius fails. Filter geometry clipped to 8 m 3D radius around A.
 - ARCore local mode does not use Geospatial or cloud anchors and does not transmit design files. Google Play Services for AR availability/install/runtime compatibility varies by device. No ARCore field validation or real-world occlusion; only test in safe controlled environments and compare independently against survey controls. 
+
+## Alpha.5
+- Up to 24 named local projects. Explicit save/save-as, open, delete saved snapshot, and restore the last saved project on restart. Geometry is copied into validated versioned snapshots (CRC32, bounded sizes/counts, atomic files), not linked to external file paths. No network or upload; original DXF/STR/GeoJSON unchanged. Unsaved edits are not automatically persisted; current AR tracking sessions are never saved. Uninstall erases the app-private snapshots.
+- User-defined color overrides per source layer, shared between 2D/3D and all three camera modes. No material or crest/toe classification inferred.
+- Optional RL annotations from near-horizontal segments, limited to five non-overlapping labels; color follows layer. Quick selection of actual detected RL levels (±0.25 m default filter). This does not generate TIN surfaces or automatically identify benches.
+- Device compatibility unchanged (camera/GNSS/ARCore optional, four native ABIs); actual field tracking and Xiaomi hardware validation still outstanding.

@@ -19,8 +19,8 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
     final LocationManager lm;final SensorManager sm;final Sensor sensor;final Handler ui=new Handler(Looper.getMainLooper());
     Camera camera;Location fix,reference;long rotationAt,lastFrameAt;int projected;boolean running,ready,orientationGood,invalidated;String cameraError="";
     float[] rotation=new float[9];double hfov=55,vfov=70;int frameW,frameH;
-    ArPreview(Activity h,Design d,Set<String> visible,Utm.Crs c,double cameraRl,Geometry.Window filter,ManualPose manualPose,Runnable close){
-        super(h);host=h;design=d;layers=new HashSet<>(visible);crs=c;manual=manualPose;rl=cameraRl;geometry=Geometry.build(d,filter);
+    ArPreview(Activity h,Design d,Set<String> visible,Utm.Crs c,double cameraRl,Geometry.Window filter,ManualPose manualPose,Map<String,Integer> colors,boolean labels,Runnable close){
+        super(h);final Map<String,Integer> styles=new HashMap<>(colors);host=h;design=d;layers=new HashSet<>(visible);crs=c;manual=manualPose;rl=cameraRl;geometry=Geometry.build(d,filter);
         setBackgroundColor(0xff10151d);
         cameraView=new TextureView(h);cameraView.setSurfaceTextureListener(this);addView(cameraView,new LayoutParams(-1,-1));
         overlay=new View(h){
@@ -34,10 +34,11 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
                     double[] local=manual!=null?null:crs.localFrame(fix.getLatitude(),fix.getLongitude());
                     double declination=manual!=null?0:new GeomagneticField((float)fix.getLatitude(),(float)fix.getLongitude(),0,System.currentTimeMillis()).getDeclination();
                     double fx=getWidth()/2d/Math.tan(Math.toRadians(hfov)/2),fy=getHeight()/2d/Math.tan(Math.toRadians(vfov)/2);
+                    RlLabels annotations=labels?new RlLabels(getWidth(),getHeight(),getResources().getDisplayMetrics().density,dp(115),dp(135)):null;
                     canvas.save();canvas.clipRect(0,0,getWidth(),getHeight());
                     for(Geometry.Batch l:geometry.batches){
                         if(!layers.contains(l.layer))continue;
-                        p.setColor(PlanView.color(l.layer));p.setStrokeWidth(dp(2.2f));p.setStyle(Paint.Style.STROKE);
+                        int paintColor=LayerStyle.color(l.layer,styles);p.setColor(paintColor);p.setStrokeWidth(dp(2.2f));p.setStyle(Paint.Style.STROKE);
                         double[] xyz=l.xyz;int size=xyz.length/6*4,k=0;if(pixels.length<size)pixels=new float[size];
                         for(int i=0;i<xyz.length;i+=6){
                             if(manual!=null){manual.camera(xyz[i],xyz[i+1],xyz[i+2],a);manual.camera(xyz[i+3],xyz[i+4],xyz[i+5],b);}
@@ -46,18 +47,24 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
                                     Math.max(s[0],s[2])>=0&&Math.min(s[0],s[2])<=getWidth()&&Math.max(s[1],s[3])>=0&&Math.min(s[1],s[3])<=getHeight()){
                                 projected++;
                                 for(int j=0;j<4;j++)pixels[k++]=(float)s[j];
+                                if(annotations!=null&&!annotations.full()&&RlLabels.horizontal(xyz[i+2],xyz[i+5])){
+                                    // Actual 3D midpoint with perspective projection, not screen midpoint.
+                                    double x=(a[0]+b[0])/2,y=(a[1]+b[1])/2,z=(a[2]+b[2])/2;
+                                    if(z>=.5&&x*x+y*y+z*z<=14400)annotations.add((float)(getWidth()/2d+fx*x/z),(float)(getHeight()/2d-fy*y/z),(xyz[i+2]+xyz[i+5])/2,paintColor,Math.hypot(s[2]-s[0],s[3]-s[1]));
+                                }
                             }
                         }
                         if(k>0)canvas.drawLines(pixels,0,k,p);
                     }
+                    if(annotations!=null)RlLabelPaint.draw(canvas,p,annotations.list,getResources().getDisplayMetrics().density);
                     canvas.restore();
                 }catch(IllegalArgumentException ignored){}
             }
         };overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(overlay,new LayoutParams(-1,-1));
-        LinearLayout top=new LinearLayout(h);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(16),dp(12),dp(16),dp(16));top.setBackgroundColor(0xc010151d);
+        LinearLayout top=new LinearLayout(h);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(16),dp(12),dp(16),dp(16));top.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xf010151d,0x0010151d}));
         TextView title=new TextView(h);title.setText(manual!=null?"MINING.AR  /  SIMULASI MANUAL":"MINING.AR  /  PRATINJAU SENSOR");title.setTextSize(15);title.setTextColor(PlanView.MINT);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);top.addView(title);
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(14);status.setText(manual!=null?"Menunggu kamera…":"Menunggu kamera dan GNSS…");top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
-        LinearLayout footer=new LinearLayout(h);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(16),dp(10),dp(16),dp(12));footer.setBackgroundColor(0xd010151d);
+        LinearLayout footer=new LinearLayout(h);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(16),dp(10),dp(16),dp(12));footer.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));
         TextView caution=new TextView(h);caution.setText(manual!=null?"POSE INPUT MANUAL · TIDAK MELACAK GERAK/POSISI. Jangan digunakan untuk navigasi, penggalian, atau survei.":"Perkiraan, bukan survei/alat keselamatan. Berhenti di lokasi aman. RL kamera manual; tanpa ARCore anchor atau occlusion.");caution.setTextColor(0xffffce74);caution.setTextSize(12);footer.addView(caution);
         Button back=new Button(h);back.setText("Kembali ke denah");back.setAllCaps(false);back.setOnClickListener(v->close.run());footer.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));addView(footer,new LayoutParams(-1,-2,Gravity.BOTTOM));
         lm=(LocationManager)h.getSystemService(Context.LOCATION_SERVICE);sm=(SensorManager)h.getSystemService(Context.SENSOR_SERVICE);sensor=sm==null?null:sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);

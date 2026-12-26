@@ -20,6 +20,9 @@ def tap(label):
     n=find(label);assert n is not None,label
     a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
     shell("input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.7)
+def edit(text):
+    n=next((z for z in nodes() if z.get("class")=="android.widget.EditText"),None);assert n is not None,"EditText"
+    a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")));shell("input","tap",str((a+c)//2),str((b+d)//2));shell("input","text",text);time.sleep(.5)
 def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 adb("install","-r",str(apk),timeout=90)
 shell("wm","size","540x1170");shell("wm","density","234")
@@ -36,9 +39,12 @@ tap("3D");assert find("2D") is not None;shot("04-model-3d")
 tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
 tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
 tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
+tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not None;edit("Smoke_Project");tap("Simpan");time.sleep(1.5)
+assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
-shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2);tap("Contoh sintetis")
-assert find("CONTOH SINTETIS",False) is not None;shot("06-tablet")
-shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;shot("07-tablet-landscape")
+shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("2D") is not None
+assert find("CONTOH SINTETIS",False) is not None;assert find("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
+shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;shot("08-tablet-landscape")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, RL filter, compatibility dialog, CRS dialog, tablet layout and resize. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, RL filter, compatibility dialog, CRS dialog, project save/restore, persistence of layer and mode, tablet layout and resize. No live AR claimed.")
