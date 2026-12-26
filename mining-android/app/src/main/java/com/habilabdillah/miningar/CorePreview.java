@@ -20,7 +20,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
     final float[] view=new float[16],projection=new float[16],model=new float[16],pv=new float[16],mvp=new float[16];
     
     volatile boolean running,closed,reset;volatile float[] tap;volatile String state="Arahkan kamera perlahan ke permukaan titik A";
-    long lastStatus;int width,height,texture,bgProgram,lineProgram,lastRotation=-1;boolean textureBound;
+    long lastStatus,lastFrameAt,lastTimestamp,noticeUntil;String notice="";int width,height,texture,bgProgram,lineProgram,lastRotation=-1;boolean textureBound;
     Anchor a,b;int total;
     static final class Batch {final FloatBuffer data;final int count,color;Batch(float[] p,int size,int color){data=buffer(Arrays.copyOf(p,size));count=size/3;this.color=color;}}
     CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Runnable back){
@@ -53,7 +53,8 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         try{session.pause();}catch(RuntimeException ignored){}
         try{session.close();}catch(RuntimeException ignored){}
     }
-    void clear(){if(a!=null)a.detach();if(b!=null)b.detach();a=b=null;tap=null;}
+    void clear(){if(a!=null)a.detach();if(b!=null)b.detach();a=b=null;tap=null;noticeUntil=0;}
+    void notice(String s){notice=s;noticeUntil=SystemClock.uptimeMillis()+2200;update(s);}
     void update(String s){
         long now=SystemClock.uptimeMillis();state=s;if(now-lastStatus<250)return;lastStatus=now;post(()->{if(!closed)status.setText(state);});
     }
@@ -99,12 +100,12 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
             if(a==null){a=hit.createAnchor();update("A terkunci · tekan titik kontrol B yang diketahui");}
             else{
                 Pose pa=a.getPose(),pb=hit.getHitPose();
-                if(a.getTrackingState()!=TrackingState.TRACKING||controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz())==null){update("B ditolak: jarak/beda RL tidak sesuai. Tekan B yang benar.");return;}
+                if(a.getTrackingState()!=TrackingState.TRACKING||controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz())==null){notice("B ditolak: jarak/beda RL tidak sesuai. Tekan B yang benar.");return;}
                 b=hit.createAnchor();update("A/B tersimpan · memeriksa tracking");
             }
             return;
         }
-        update("Permukaan belum terdeteksi; arahkan perlahan dan tekan lagi.");
+        notice("Permukaan belum terdeteksi; arahkan perlahan dan tekan lagi.");
     }
     @Override public void onDrawFrame(GL10 ignored){
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
@@ -115,11 +116,13 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
             if(rot!=lastRotation){session.setDisplayGeometry(rot,width,height);lastRotation=rot;}
             if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
             Frame frame=session.update();background(frame);com.google.ar.core.Camera camera=frame.getCamera();
+            long now=SystemClock.uptimeMillis();if(frame.getTimestamp()!=0&&lastTimestamp!=frame.getTimestamp()){lastTimestamp=frame.getTimestamp();lastFrameAt=now;}
+            if(lastFrameAt==0||now-lastFrameAt>=1500){tap=null;update("Frame kamera belum aktual • overlay disembunyikan");return;}
             if(camera.getTrackingState()!=TrackingState.TRACKING){tap=null;update("Tracking belum aktif • "+camera.getTrackingFailureReason());return;}
             float[] touch=tap;tap=null;if(touch!=null)capture(frame,touch);
-            if(a==null){if(touch==null)update("Tekan titik kontrol A pada permukaan yang terdeteksi");return;}
+            if(a==null){if(touch==null)update(now<noticeUntil?notice:"Tekan titik kontrol A pada permukaan yang terdeteksi");return;}
             if(a.getTrackingState()!=TrackingState.TRACKING){update("Tracking A hilang · overlay disembunyikan");return;}
-            if(b==null){if(touch==null)update("A terkunci · tekan titik B (2–8 m dari A)");return;}
+            if(b==null){if(touch==null)update(now<noticeUntil?notice:"A terkunci · tekan titik B (2–8 m dari A)");return;}
             if(b.getTrackingState()!=TrackingState.TRACKING){update("Tracking B hilang · overlay disembunyikan");return;}
             Pose pa=a.getPose(),pb=b.getPose(),pc=camera.getPose();
             ControlAlignment.Fit f=controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz());

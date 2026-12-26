@@ -35,7 +35,11 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.4.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.4.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.4.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.4.apk | tee /tmp/mining-badging.txt
+          if grep -E "^ *uses-feature: name='android.hardware.(camera|location|sensor.compass)" /tmp/mining-badging.txt; then
+            echo "Unexpected mandatory camera/location/compass feature"; exit 1
+          fi
+          grep -q "sdkVersion:'24'" /tmp/mining-badging.txt
           (cd dist && sha256sum Mining.AR-v2.0.0-alpha.4.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:

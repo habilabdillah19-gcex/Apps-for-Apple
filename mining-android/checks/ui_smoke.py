@@ -21,7 +21,7 @@ def tap(label):
     a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
     shell("input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.7)
 def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
-adb("install","-g","-r",str(apk),timeout=90)
+adb("install","-r",str(apk),timeout=90)
 shell("wm","size","540x1170");shell("wm","density","234")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
 assert find("Mining.AR") is not None;assert find("Zona UTM belum dipilih") is not None
