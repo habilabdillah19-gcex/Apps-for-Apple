@@ -6,16 +6,22 @@ import java.util.zip.CRC32;
 
 /** Bounded versioned snapshot of parsed geometry, view settings and CRS. No source URI dependency. */
 final class ProjectCodec {
-    static final int MAGIC=0x4d415250,VERSION=1,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
+    static final int MAGIC=0x4d415250,VERSION=2,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
     static final class Snapshot {
         final String title,routeName;final Utm.Crs crs;final Map<String,Design> files;final Design sampleDesign,design,routes;
         final Set<String> visible;final Map<String,Integer> colors;final Geometry.Window window;
-        final boolean sample,orbit,labels;
+        final boolean sample,orbit,labels,rasterOn;final GeoRaster raster;final int rasterOpacity;
         Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels){
+            this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,null,true,75);
+        }
+        Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels,GeoRaster raster,boolean rasterOn,int rasterOpacity){
             this.title=projectName(title);this.crs=Objects.requireNonNull(crs);this.files=Collections.unmodifiableMap(new LinkedHashMap<>(files));this.sampleDesign=sampleDesign;sample=sampleDesign!=null;
-            if(files.size()>MAX_FILES||sample&&!files.isEmpty()||!sample&&files.isEmpty()&&routes==null)throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
+            if(files.size()>MAX_FILES||sample&&!files.isEmpty()||!sample&&files.isEmpty()&&routes==null&&raster==null)throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
             design=sample?sampleDesign:files.isEmpty()?null:ProjectDesign.merge(files);
             if(sample&&routes!=null)throw new IllegalArgumentException("Contoh sintetis tidak boleh digabung rute");
+            if(raster!=null&&(raster.epsg!=crs.epsg()||sample))throw new IllegalArgumentException("CRS raster tidak cocok dengan proyek");
+            if(rasterOpacity<0||rasterOpacity>100)throw new IllegalArgumentException("Opasitas raster tidak valid");
+            this.raster=raster;this.rasterOn=rasterOn;this.rasterOpacity=rasterOpacity;
             this.routes=routes;this.routeName=routes==null?"":Objects.requireNonNull(routeName);
             Set<String> known=design==null?Collections.emptySet():design.layers();
             if(!known.containsAll(visible)||!known.containsAll(colors.keySet()))throw new IllegalArgumentException("Layer proyek tidak cocok");
@@ -75,6 +81,10 @@ final class ProjectCodec {
             out.writeInt(s.colors.size());for(String l:new TreeSet<>(s.colors.keySet())){putText(out,l);out.writeInt(s.colors.get(l));}
             out.writeBoolean(s.window.all());if(!s.window.all()){out.writeDouble(s.window.min);out.writeDouble(s.window.max);}
             out.writeBoolean(s.orbit);out.writeBoolean(s.labels);
+            out.writeBoolean(s.raster!=null);if(s.raster!=null){GeoRaster g=s.raster;putText(out,g.name);out.writeInt(g.epsg);out.writeInt(g.sourceWidth);out.writeInt(g.sourceHeight);out.writeInt(g.width);out.writeInt(g.height);
+                for(double v:new double[]{g.e0,g.n0,g.a,g.b,g.c,g.d})out.writeDouble(v);
+                for(int pixel:g.pixels)out.writeInt(pixel);out.writeBoolean(s.rasterOn);out.writeInt(s.rasterOpacity);
+            }
         }
         byte[] payload=buf.toByteArray();if(payload.length>MAX_BYTES)throw new IOException("Proyek terlalu besar untuk disimpan");
         CRC32 crc=new CRC32();crc.update(payload);ByteArrayOutputStream result=new ByteArrayOutputStream(payload.length+20);
@@ -83,7 +93,7 @@ final class ProjectCodec {
     }
     static Snapshot decode(InputStream input)throws IOException{
         DataInputStream stream=new DataInputStream(input);
-        if(stream.readInt()!=MAGIC||stream.readInt()!=VERSION)throw new IOException("Format proyek tidak didukung");
+        if(stream.readInt()!=MAGIC)throw new IOException("Format proyek tidak didukung");int version=stream.readInt();if(version!=1&&version!=VERSION)throw new IOException("Versi proyek tidak didukung");
         int size=count(stream.readInt(),MAX_BYTES,"ukuran proyek");long expected=stream.readLong();byte[] bytes=new byte[size];stream.readFully(bytes);
         if(stream.read()!=-1)throw new IOException("Data tambahan tidak dikenal");
         CRC32 crc=new CRC32();crc.update(bytes);if(crc.getValue()!=expected)throw new IOException("Checksum proyek tidak cocok");
@@ -100,8 +110,16 @@ final class ProjectCodec {
             Map<String,Integer> colors=new HashMap<>();n=count(in.readInt(),DxfReader.MAX_VERTICES,"warna");
             for(int i=0;i<n;i++)if(colors.put(text(in),in.readInt())!=null)throw new IOException("Warna ganda");
             Geometry.Window window=in.readBoolean()?Geometry.Window.ALL:Geometry.Window.finite(in.readDouble(),in.readDouble());
-            boolean orbit=in.readBoolean(),labels=in.readBoolean();if(in.read()!=-1)throw new IOException("Data proyek tidak valid");
-            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels);
+            boolean orbit=in.readBoolean(),labels=in.readBoolean();GeoRaster raster=null;boolean rasterOn=true;int opacity=75;
+            if(version>=2&&in.readBoolean()){
+                String rasterName=text(in);int epsg=in.readInt(),sw=in.readInt(),sh=in.readInt(),w=count(in.readInt(),GeoRaster.MAX_SIDE,"lebar raster"),h=count(in.readInt(),GeoRaster.MAX_SIDE,"tinggi raster");
+                if(w==0||h==0||w>sw||h>sh)throw new IOException("Dimensi raster tidak valid");
+                double e0=in.readDouble(),n0=in.readDouble(),a=in.readDouble(),b=in.readDouble(),c=in.readDouble(),d=in.readDouble();
+                int[] pixels=new int[w*h];for(int i=0;i<pixels.length;i++)pixels[i]=in.readInt();
+                raster=new GeoRaster(rasterName,epsg,sw,sh,w,h,e0,n0,a,b,c,d,pixels);rasterOn=in.readBoolean();opacity=in.readInt();
+            }
+            if(in.read()!=-1)throw new IOException("Data proyek tidak valid");
+            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity);
         }catch(IllegalArgumentException|NullPointerException e){throw new IOException("Isi proyek tidak valid",e);}
     }
 }

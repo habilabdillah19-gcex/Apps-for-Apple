@@ -29,6 +29,7 @@ shell("wm","size","540x1170");shell("wm","density","234")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
 assert find("Mining.AR") is not None;assert find("Zona UTM belum dipilih") is not None
 shot("01-home")
+tap("GeoTIFF");assert find("Layer GeoTIFF") is not None;assert find("Impor GeoTIFF") is not None;tap("Tutup")
 tap("Contoh sintetis");assert find("CONTOH SINTETIS",False) is not None
 assert find("EPSG:32750",False) is not None
 assert find("AR pratinjau").get("enabled")=="false"

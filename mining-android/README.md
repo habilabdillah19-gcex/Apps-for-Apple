@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.5)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.6)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -38,3 +38,10 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 - User-defined color overrides per source layer, shared between 2D/3D and all three camera modes. No material or crest/toe classification inferred.
 - Optional RL annotations from near-horizontal segments, limited to five non-overlapping labels; color follows layer. Quick selection of actual detected RL levels (±0.25 m default filter). This does not generate TIN surfaces or automatically identify benches.
 - Device compatibility unchanged (camera/GNSS/ARCore optional, four native ABIs); actual field tracking and Xiaomi hardware validation still outstanding.
+
+## Alpha.6 — GeoTIFF overlay
+- Import a single local georeferenced raster (.tif/.tiff) through Android's document picker. Select the project CRS first. Projected WGS84 / UTM EPSG:32601–32660 or EPSG:32701–32760, metres only; exact EPSG match required. Geographic/other projected CRS, BigTIFF, unreferenced TIFF, inconsistent tiepoints and unsupported variants are rejected with conversion guidance, never silently repositioned.
+- Classic TIFF strips and tiles, integer 8-bit RGB/RGBA/palette/gray, 16-bit integer and Float32 single-band grayscale preview. Supports uncompressed, LZW, DEFLATE, PackBits and 8-bit RGB/YCbCr JPEG tiles/strips (pixel interleaved), TIFF integer horizontal predictor, both byte orders and separate RGB(A) bands for lossless compression. Explicit alpha and numeric single-band NoData handled; JPEG NoData and separate internal TIFF masks are not interpreted. Floating-point predictor 3 and unsupported codecs require conversion. First full image only: no overview selection or on-demand full-resolution tile cache.
+- Affine pixel-corner transform from ModelPixelScale + ModelTiepoint or ModelTransformation (including rotation and skew); PixelIsPoint half-pixel correction. No invented extent, no geocoding. Original DXF/STR coordinates and RL unchanged. Raster opacity 0–100%, toggle, raster fit, bounds/GSD metadata, zero-overlap warning. Fit defaults to design when design exists. Raster visible only in 2D; 3D string and camera modes do not claim terrain, elevation or orthophoto anchoring. Float and Int16 values are grayscale stretched for display, not an analytical DEM.
+- Cache-streamed import up to 512 MiB, source dimension max 100,000 pixels per side, output bounded to 1536 px longest side (1024 px on low-memory devices); max 16 MiB decoded per TIFF block and 2 GiB decoded work per import. Oversized/sparse/incompatible blocks fail with explicit messages. Preview snapshots include original affine, dimensions, opacity, visibility and sampled ARGB pixels, not full GeoTIFF; codec v2 opens v1/alpha.5 snapshots. No network, no mandatory AR/GNSS hardware.
+- Tests use small synthetic GDAL fixtures only; source mine files are never committed. Tests independently compare affine corner positions, exact RGB lossless pixels, JPEG approximate color, NoData, rotation, pixel-is-point, downsample footprint, CRS rejection, and raster+DXF snapshot round-trip. Future TIN/DEM draping and analytical elevations require separate validation; no survey-grade claim.
