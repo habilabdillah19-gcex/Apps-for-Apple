@@ -60,6 +60,11 @@ public final class MiningChecks {
         manual=new ManualPose(500000,9100000,100,90,0);manual.camera(500010,9100000,100,view);near(view[0],0,1e-9,"manual east center");near(view[2],10,1e-9,"manual east forward");
         manual=new ManualPose(500000,9100000,100,0,45);manual.camera(500000,9100010,110,view);near(view[1],0,1e-8,"tilt center");near(view[2],Math.sqrt(200),1e-8,"tilt forward");
         try{new ManualPose(500000,9100000,100,360,0);throw new AssertionError("invalid heading accepted");}catch(IllegalArgumentException expected){}
-        System.out.println("UTM, DXF, STR, project merge, layer batches, RL clipping, manual pose and camera clipping checks passed");
+        ControlAlignment align=new ControlAlignment(new Design.Vertex(500000,9100000,100),new Design.Vertex(500004,9100000,100.2));
+        ControlAlignment.Fit fit=align.fit(0,.2,-4);check(fit!=null,"two control fit");near(fit.ex,0,1e-8,"E basis x");near(fit.ez,-1,1e-8,"E basis z");
+        check(align.fit(0,.2,-5)==null&&align.fit(0,1,-4)==null,"A/B residual gates");
+        float[] localClip=new float[6];check(align.clip(new double[]{499990,9100000,100,500010,9100000,100},0,localClip),"line clips into 8m local sphere");near(localClip[0],-8,1e-6,"sphere entry");near(localClip[3],8,1e-6,"sphere exit");
+        ControlAlignment northAlign=new ControlAlignment(new Design.Vertex(500000,9100000,100),new Design.Vertex(500000,9100004,100));fit=northAlign.fit(0,0,-4);near(fit.ex,1,1e-8,"north fit east right");near(fit.ez,0,1e-8,"north fit east z");
+        System.out.println("UTM, DXF, STR, project merge, layer batches, RL clipping, manual pose, local control alignment and camera clipping checks passed");
     }
 }

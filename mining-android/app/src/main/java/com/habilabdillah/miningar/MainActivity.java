@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     final Map<String,Design> datasets=new LinkedHashMap<>();
     Design design,routes;Utm.Crs crs;Set<String> visible=new HashSet<>();String name="",routeName="";boolean sample=false,busy=false;
-    LinearLayout root,controls;PlanView plan;TextView meta,crsLabel,message;Button layers,ar,route,filterBtn,modeBtn,panBtn;ArPreview preview;double pendingRl;ManualPose pendingManual;
+    LinearLayout root,controls;PlanView plan;TextView meta,crsLabel,message;Button layers,ar,route,filterBtn,modeBtn,panBtn;ArPreview preview;CorePreview corePreview;double pendingRl;ManualPose pendingManual;ControlAlignment pendingControl;boolean installPending;
     Geometry.Window window=Geometry.Window.ALL;boolean orbit=false,panMode=false;
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);showPlan();}
@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,p);}
     void showPlan(){
         if(preview!=null){preview.stop();preview=null;}
+        if(corePreview!=null){corePreview.stop();corePreview=null;}
         root=new LinearLayout(this);root.setBackgroundColor(NAVY);root.setPadding(dp(10),dp(8),dp(10),dp(8));
         Configuration config=getResources().getConfiguration();
         boolean wide=config.orientation==Configuration.ORIENTATION_LANDSCAPE&&config.screenWidthDp>=600;
@@ -53,7 +54,7 @@ public final class MainActivity extends Activity {
         LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand=txt("Mining.AR",26,MINT,true);heading.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         Button check=button("Perangkat",this::showDevice);heading.addView(check,new LinearLayout.LayoutParams(dp(110),dp(44)));
-        controls.addView(heading);controls.addView(txt("DESIGN VIEWER  /  2.0.0 ALPHA.3",11,WHITE,true));
+        controls.addView(heading);controls.addView(txt("DESIGN VIEWER  /  2.0.0 ALPHA.4",11,WHITE,true));
         crsLabel=txt("",13,WHITE,true);crsLabel.setPadding(dp(4),dp(6),dp(4),dp(2));controls.addView(crsLabel);
         LinearLayout a=row();addButton(a,button("Pilih zona UTM",this::chooseCrs));addButton(a,button("Impor DXF / STR",()->pick(DXF)));controls.addView(a);
         LinearLayout b=row();route=button("Impor GeoJSON",()->pick(ROUTE));addButton(b,route);addButton(b,button("Contoh sintetis",this::loadExample));controls.addView(b);
@@ -72,7 +73,12 @@ public final class MainActivity extends Activity {
         Button clear=button("Hapus desain",this::clearDesign);footer.addView(clear,new LinearLayout.LayoutParams(dp(108),dp(44)));viewport.addView(footer);
         refresh();
     }
-    void showDevice(){report("Kompatibilitas perangkat",new DeviceProfile(this).report());}
+    void showDevice(){
+        String core;
+        try{com.google.ar.core.ArCoreApk.Availability a=com.google.ar.core.ArCoreApk.getInstance().checkAvailability(this);core=a.isSupported()?"didukung (instalasi/izin diperiksa saat dibuka)":a.isTransient()?"sedang diperiksa":"belum terkonfirmasi ("+a.name()+")";}
+        catch(Exception|LinkageError e){core="tidak tersedia";}
+        report("Kompatibilitas perangkat",new DeviceProfile(this).report()+"\nARCore: "+core);
+    }
     void refresh(){
         crsLabel.setText(crs==null?"Zona UTM belum dipilih":crs.title());
         String m=design==null?"Belum ada desain":(sample?"CONTOH SINTETIS":name)+" · "+design.lines.size()+" string · "+design.vertices+" vertex\n"+
@@ -226,10 +232,50 @@ public final class MainActivity extends Activity {
         DeviceProfile profile=new DeviceProfile(this);
         if(!profile.rear){report("Kamera tidak tersedia","Gunakan 2D/3D tanpa kamera.");return;}
         new AlertDialog.Builder(this).setTitle("Mode tampilan kamera")
-            .setItems(new String[]{"GNSS + orientasi · pratinjau sensor","Simulasi manual · tanpa GPS / kompas"},(d,w)->{if(w==0)sensorDialog();else manualDialog();})
+            .setItems(new String[]{"ARCore · 2 titik kontrol lokal","GNSS + orientasi · pratinjau sensor","Simulasi manual · tanpa GPS / kompas"},(d,w)->{if(w==0)controlDialog();else if(w==1)sensorDialog();else manualDialog();})
             .setNegativeButton("Batal",null).show();
     }
+    void controlDialog(){
+        try{
+            com.google.ar.core.ArCoreApk.Availability capability=com.google.ar.core.ArCoreApk.getInstance().checkAvailability(this);
+            if(!capability.isSupported()){report("ARCore belum tersedia",capability.isTransient()?"Pemeriksaan perangkat berlangsung. Coba buka kembali.":"Perangkat/layanan belum mendukung ARCore. Gunakan viewer atau simulasi kamera manual.");return;}
+        }catch(Exception|LinkageError e){report("ARCore tidak tersedia","Gunakan viewer atau simulasi kamera manual.");return;}
+        pendingManual=null;pendingControl=null;
+        ScrollView scroll=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),0,dp(18),0);scroll.addView(panel);
+        EditText ae=number("A — Easting",null),an=number("A — Northing",null),az=number("A — RL",null),be=number("B — Easting",null),bn=number("B — Northing",null),bz=number("B — RL",null);
+        for(EditText e:new EditText[]{ae,an,az,be,bn,bz})panel.addView(e);
+        CheckBox ack=new CheckBox(this);ack.setText("A dan B adalah titik fisik yang diketahui pada CRS/RL desain. Saya berada di area aman. Pratinjau bukan survei.");panel.addView(ack);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Kalibrasi ARCore A/B")
+            .setMessage("Masukkan dua koordinat kontrol pada permukaan yang terlihat. Jarak horizontal 2–8 m. Setelah kamera terbuka tekan titik fisik A lalu B. Tidak perlu GPS atau kompas.").setView(scroll)
+            .setNegativeButton("Batal",null).setPositiveButton("Buka",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                Design.Vertex a=new Design.Vertex(value(ae),value(an),value(az)),b=new Design.Vertex(value(be),value(bn),value(bz));
+                if(a.e<100000||a.e>900000||b.e<100000||b.e>900000||a.n<0||a.n>10000000||b.n<0||b.n>10000000||Math.abs(a.z)>10000||Math.abs(b.z)>10000)throw new IllegalArgumentException("Periksa koordinat UTM dan RL");
+                ControlAlignment c=new ControlAlignment(a,b);if(!c.near(design))throw new IllegalArgumentException("Titik A harus dekat desain");
+                if(!ack.isChecked())throw new IllegalArgumentException("Konfirmasi kontrol diperlukan");
+                pendingControl=c;d.dismiss();askPermission();
+            }catch(IllegalArgumentException e){bz.setError(e.getMessage()==null?"Koordinat tidak valid":e.getMessage());}
+        }));d.show();
+    }
+    void openCore(boolean userRequested){
+        if(pendingControl==null||design==null||sample||corePreview!=null)return;
+        com.google.ar.core.Session session=null;
+        try{
+            com.google.ar.core.ArCoreApk.InstallStatus status=com.google.ar.core.ArCoreApk.getInstance().requestInstall(this,userRequested);
+            if(status==com.google.ar.core.ArCoreApk.InstallStatus.INSTALL_REQUESTED){installPending=true;return;}
+            installPending=false;session=new com.google.ar.core.Session(this);
+            com.google.ar.core.Config cfg=session.getConfig();cfg.setPlaneFindingMode(com.google.ar.core.Config.PlaneFindingMode.HORIZONTAL);cfg.setFocusMode(com.google.ar.core.Config.FocusMode.AUTO);session.configure(cfg);
+            corePreview=new CorePreview(this,session,pendingControl,design,visible,window,this::showPlan);setContentView(corePreview);
+            if(!corePreview.start())throw new IllegalStateException("Kamera/sesi ARCore gagal");
+        }catch(Exception|LinkageError e){
+            installPending=false;
+            if(corePreview!=null)showPlan();else if(session!=null)try{session.close();}catch(RuntimeException ignored){}
+            report("ARCore tidak dapat dibuka","Periksa Google Play Services for AR dan dukungan perangkat. Viewer dan simulasi manual tetap tersedia.");
+        }
+    }
     void manualDialog(){
+        pendingControl=null;
         ScrollView scroll=new ScrollView(this);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),0,dp(20),0);scroll.addView(content);
         EditText e=number("Easting kamera (m)",null),n=number("Northing kamera (m)",null),z=number("RL kamera (m)",null),
@@ -249,7 +295,7 @@ public final class MainActivity extends Activity {
     }
     void sensorDialog(){
         if(!new DeviceProfile(this).sensorMode()){report("Sensor terbatas","Pratinjau GNSS memerlukan kamera belakang, GNSS dan rotation vector. Gunakan simulasi manual atau model 3D.");return;}
-        pendingManual=null;
+        pendingManual=null;pendingControl=null;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),0,dp(20),0);
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);e.setSingleLine(true);e.setHint("RL kamera (meter)");content.addView(e);
         CheckBox check=new CheckBox(this);check.setText("Saya berada di titik aman; RL kamera sesuai datum Z desain. Ini bukan panduan kerja/survei.");content.addView(check);
@@ -259,17 +305,17 @@ public final class MainActivity extends Activity {
         }));d.show();
     }
     void askPermission(){
-        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED||(pendingManual==null&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)){
-            requestPermissions(pendingManual!=null?new String[]{Manifest.permission.CAMERA}:new String[]{Manifest.permission.CAMERA,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSIONS);
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED||(pendingManual==null&&pendingControl==null&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)){
+            requestPermissions((pendingManual!=null||pendingControl!=null)?new String[]{Manifest.permission.CAMERA}:new String[]{Manifest.permission.CAMERA,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSIONS);
         }else openAr();
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
-        super.onRequestPermissionsResult(r,p,g);if(r==PERMISSIONS){if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED&&(pendingManual!=null||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED))openAr();else toast("Izin kamera / lokasi yang diperlukan belum diberikan");}
+        super.onRequestPermissionsResult(r,p,g);if(r==PERMISSIONS){if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED&&(pendingManual!=null||pendingControl!=null||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED))openAr();else toast("Izin kamera / lokasi yang diperlukan belum diberikan");}
     }
-    void openAr(){if(design==null||sample||crs==null||preview!=null)return;preview=new ArPreview(this,design,visible,crs,pendingRl,window,pendingManual,this::showPlan);setContentView(preview);preview.start();}
+    void openAr(){if(design==null||sample||crs==null||preview!=null||corePreview!=null)return;if(pendingControl!=null){openCore(true);return;}preview=new ArPreview(this,design,visible,crs,pendingRl,window,pendingManual,this::showPlan);setContentView(preview);preview.start();}
     void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
-    @Override public void onBackPressed(){if(preview!=null)showPlan();else super.onBackPressed();}
-    @Override protected void onPause(){if(preview!=null)preview.stop();super.onPause();}
-    @Override protected void onResume(){super.onResume();if(preview!=null&&!preview.running)showPlan();}
-    @Override protected void onDestroy(){if(preview!=null)preview.stop();executor.shutdownNow();super.onDestroy();}
+    @Override public void onBackPressed(){if(preview!=null||corePreview!=null)showPlan();else super.onBackPressed();}
+    @Override protected void onPause(){if(preview!=null)preview.stop();if(corePreview!=null)corePreview.stop();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(installPending){installPending=false;openCore(false);}else if((preview!=null&&!preview.running)||(corePreview!=null&&!corePreview.running))showPlan();}
+    @Override protected void onDestroy(){if(preview!=null)preview.stop();if(corePreview!=null)corePreview.stop();executor.shutdownNow();super.onDestroy();}
 }

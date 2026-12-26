@@ -1,0 +1,138 @@
+package com.habilabdillah.miningar;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.opengl.*;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.*;
+import com.google.ar.core.*;
+import java.nio.*;
+import java.util.*;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/** Optional ARCore local control-point preview. No Geospatial API, survey guarantee, or real-world occlusion. */
+final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
+    final Activity host;final Session session;final ControlAlignment controls;final GLSurfaceView gl;
+    final TextView status;final List<Batch> batches=new ArrayList<>();
+    final FloatBuffer quad=buffer(new float[]{-1,-1,1,-1,-1,1,1,1}),uv=buffer(new float[8]);
+    final float[] view=new float[16],projection=new float[16],model=new float[16],pv=new float[16],mvp=new float[16];
+    
+    volatile boolean running,closed,reset;volatile float[] tap;volatile String state="Arahkan kamera perlahan ke permukaan titik A";
+    long lastStatus;int width,height,texture,bgProgram,lineProgram,lastRotation=-1;boolean textureBound;
+    Anchor a,b;int total;
+    static final class Batch {final FloatBuffer data;final int count,color;Batch(float[] p,int size,int color){data=buffer(Arrays.copyOf(p,size));count=size/3;this.color=color;}}
+    CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Runnable back){
+        super(h);host=h;session=s;controls=c;setBackgroundColor(PlanView.NAVY);
+        Geometry geometry=Geometry.build(design,window);
+        float[] segment=new float[6];
+        for(Geometry.Batch group:geometry.batches)if(layers.contains(group.layer)){
+            float[] clipped=new float[group.xyz.length];int k=0;
+            for(int i=0;i<group.xyz.length;i+=6)if(controls.clip(group.xyz,i,segment)){System.arraycopy(segment,0,clipped,k,6);k+=6;}
+            if(k>0){batches.add(new Batch(clipped,k,PlanView.color(group.layer)));total+=k/6;}
+        }
+        gl=new GLSurfaceView(h);gl.setEGLContextClientVersion(2);gl.setEGLConfigChooser(8,8,8,8,16,0);gl.setRenderer(this);gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        gl.setContentDescription("Kamera ARCore · tekan titik kontrol fisik");gl.setOnTouchListener((v,e)->{
+            if(e.getAction()==MotionEvent.ACTION_UP){tap=new float[]{e.getX(),e.getY()};v.performClick();}return true;
+        });
+        addView(gl,new LayoutParams(-1,-1));
+        LinearLayout top=new LinearLayout(h);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(14),dp(10),dp(14),dp(10));top.setBackgroundColor(PlanView.NAVY);
+        TextView title=new TextView(h);title.setText("MINING.AR  /  KONTROL LOKAL ARCORE");title.setTextColor(PlanView.MINT);title.setTextSize(14);top.addView(title);
+        status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(13);status.setText(state);top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
+        LinearLayout foot=new LinearLayout(h);foot.setOrientation(LinearLayout.VERTICAL);foot.setBackgroundColor(PlanView.NAVY);foot.setPadding(dp(12),dp(8),dp(12),dp(8));
+        TextView warning=new TextView(h);warning.setText("Eksperimental • radius 8 m dari A • tanpa occlusion. Bukan pengukuran survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
+        LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang A/B");again.setAllCaps(false);again.setOnClickListener(v->{reset=true;});row.addView(again,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button close=new Button(h);close.setText("Kembali");close.setAllCaps(false);close.setOnClickListener(v->back.run());row.addView(close,new LinearLayout.LayoutParams(0,dp(48),1));foot.addView(row);addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
+    }
+    int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    boolean start(){if(closed)return false;try{session.resume();running=true;gl.onResume();return true;}catch(Exception|LinkageError e){update("ARCore tidak bisa memulai kamera");return false;}}
+    void stop(){
+        if(closed)return;running=false;gl.onPause();closed=true;
+        try{clear();}catch(RuntimeException ignored){}
+        try{session.pause();}catch(RuntimeException ignored){}
+        try{session.close();}catch(RuntimeException ignored){}
+    }
+    void clear(){if(a!=null)a.detach();if(b!=null)b.detach();a=b=null;tap=null;}
+    void update(String s){
+        long now=SystemClock.uptimeMillis();state=s;if(now-lastStatus<250)return;lastStatus=now;post(()->{if(!closed)status.setText(state);});
+    }
+    static FloatBuffer buffer(float[] a){FloatBuffer b=ByteBuffer.allocateDirect(a.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();b.put(a).position(0);return b;}
+    static int shader(int type,String src){
+        int s=GLES20.glCreateShader(type);GLES20.glShaderSource(s,src);GLES20.glCompileShader(s);int[] ok=new int[1];GLES20.glGetShaderiv(s,GLES20.GL_COMPILE_STATUS,ok,0);
+        if(ok[0]==0)throw new IllegalStateException("Shader tidak didukung");return s;
+    }
+    static int program(String v,String f){
+        int vs=shader(GLES20.GL_VERTEX_SHADER,v),fs=shader(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();
+        GLES20.glAttachShader(p,vs);GLES20.glAttachShader(p,fs);GLES20.glLinkProgram(p);GLES20.glDeleteShader(vs);GLES20.glDeleteShader(fs);
+        int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException("Program GL tidak didukung");return p;
+    }
+    @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
+        try{
+            GLES20.glClearColor(.04f,.06f,.08f,1);int[] id=new int[1];GLES20.glGenTextures(1,id,0);texture=id[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+            bgProgram=program("attribute vec2 p;attribute vec2 uv;varying vec2 t;void main(){t=uv;gl_Position=vec4(p,0.,1.);}",
+              "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES cameraTex;varying vec2 t;void main(){gl_FragColor=texture2D(cameraTex,t);}");
+            lineProgram=program("attribute vec3 p;uniform mat4 transform;void main(){gl_Position=transform*vec4(p,1.);}",
+              "precision mediump float;uniform vec4 tint;void main(){gl_FragColor=tint;}");
+            textureBound=false;lastRotation=-1;
+        }catch(RuntimeException|LinkageError ex){running=false;update("GPU tidak mendukung ARCore renderer. Kembali ke viewer.");}
+    }
+    @Override public void onSurfaceChanged(GL10 ignored,int w,int h){width=w;height=h;lastRotation=-1;GLES20.glViewport(0,0,w,h);}
+    void background(Frame frame){
+        if(frame.getTimestamp()==0)return;
+        quad.position(0);uv.position(0);frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,quad,Coordinates2d.TEXTURE_NORMALIZED,uv);
+        quad.position(0);uv.position(0);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glUseProgram(bgProgram);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glUniform1i(GLES20.glGetUniformLocation(bgProgram,"cameraTex"),0);
+        int p=GLES20.glGetAttribLocation(bgProgram,"p"),t=GLES20.glGetAttribLocation(bgProgram,"uv");GLES20.glEnableVertexAttribArray(p);GLES20.glEnableVertexAttribArray(t);
+        GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,0,quad);GLES20.glVertexAttribPointer(t,2,GLES20.GL_FLOAT,false,0,uv);GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(p);GLES20.glDisableVertexAttribArray(t);
+    }
+    void capture(Frame f,float[] touch){
+        if(touch==null||b!=null)return;
+        for(HitResult hit:f.hitTest(touch[0],touch[1])){
+            if(!(hit.getTrackable() instanceof Plane))continue;
+            Plane plane=(Plane)hit.getTrackable();
+            if(plane.getTrackingState()!=TrackingState.TRACKING||plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||!plane.isPoseInPolygon(hit.getHitPose())||hit.getDistance()>8)continue;
+            if(a==null){a=hit.createAnchor();update("A terkunci · tekan titik kontrol B yang diketahui");}
+            else{
+                Pose pa=a.getPose(),pb=hit.getHitPose();
+                if(a.getTrackingState()!=TrackingState.TRACKING||controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz())==null){update("B ditolak: jarak/beda RL tidak sesuai. Tekan B yang benar.");return;}
+                b=hit.createAnchor();update("A/B tersimpan · memeriksa tracking");
+            }
+            return;
+        }
+        update("Permukaan belum terdeteksi; arahkan perlahan dan tekan lagi.");
+    }
+    @Override public void onDrawFrame(GL10 ignored){
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
+        if(!running||closed||width<1||height<1||bgProgram==0)return;
+        try{
+            if(reset){reset=false;clear();}
+            int rot=host.getWindowManager().getDefaultDisplay().getRotation();
+            if(rot!=lastRotation){session.setDisplayGeometry(rot,width,height);lastRotation=rot;}
+            if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
+            Frame frame=session.update();background(frame);com.google.ar.core.Camera camera=frame.getCamera();
+            if(camera.getTrackingState()!=TrackingState.TRACKING){tap=null;update("Tracking belum aktif • "+camera.getTrackingFailureReason());return;}
+            float[] touch=tap;tap=null;if(touch!=null)capture(frame,touch);
+            if(a==null){if(touch==null)update("Tekan titik kontrol A pada permukaan yang terdeteksi");return;}
+            if(a.getTrackingState()!=TrackingState.TRACKING){update("Tracking A hilang · overlay disembunyikan");return;}
+            if(b==null){if(touch==null)update("A terkunci · tekan titik B (2–8 m dari A)");return;}
+            if(b.getTrackingState()!=TrackingState.TRACKING){update("Tracking B hilang · overlay disembunyikan");return;}
+            Pose pa=a.getPose(),pb=b.getPose(),pc=camera.getPose();
+            ControlAlignment.Fit f=controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz());
+            if(f==null){update("Kontrol A/B tidak konsisten · ulangi kalibrasi");return;}
+            if(Math.sqrt(Math.pow(pc.tx()-pa.tx(),2)+Math.pow(pc.ty()-pa.ty(),2)+Math.pow(pc.tz()-pa.tz(),2))>ControlAlignment.RADIUS){update("Di luar radius 8 m dari A · overlay disembunyikan");return;}
+            camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,40);
+            Arrays.fill(model,0);model[0]=(float)f.ex;model[2]=(float)f.ez;model[5]=1;model[8]=(float)f.ez;model[10]=-(float)f.ex;model[12]=pa.tx();model[13]=pa.ty();model[14]=pa.tz();model[15]=1;
+            android.opengl.Matrix.multiplyMM(pv,0,projection,0,view,0);android.opengl.Matrix.multiplyMM(mvp,0,pv,0,model,0);
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glUseProgram(lineProgram);GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(lineProgram,"transform"),1,false,mvp,0);
+            int pos=GLES20.glGetAttribLocation(lineProgram,"p"),tint=GLES20.glGetUniformLocation(lineProgram,"tint");GLES20.glEnableVertexAttribArray(pos);GLES20.glLineWidth(2);
+            for(Batch batch:batches){batch.data.position(0);GLES20.glUniform4f(tint,Color.red(batch.color)/255f,Color.green(batch.color)/255f,Color.blue(batch.color)/255f,1);GLES20.glVertexAttribPointer(pos,3,GLES20.GL_FLOAT,false,0,batch.data);GLES20.glDrawArrays(GLES20.GL_LINES,0,batch.count);}
+            GLES20.glDisableVertexAttribArray(pos);
+            update(String.format(Locale.US,"Tracking lokal • %d segmen dalam radius\nSelisih baseline %.2f m | RL %.2f m (bukan akurasi survei)",total,f.baselineError,f.verticalError));
+        }catch(Exception|LinkageError e){running=false;update("Sesi ARCore terhenti · kembali ke viewer");}
+    }
+}

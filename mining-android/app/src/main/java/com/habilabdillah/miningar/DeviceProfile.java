@@ -32,8 +32,7 @@ final class DeviceProfile {
             "Heap aplikasi: "+memory+" MB"+(lowRam?" · perangkat low-RAM":"")+"\n\n"+
             "2D/3D: tersedia tanpa sensor\n"+
             "Simulasi kamera manual: "+(rear?"tersedia":"kamera belakang diperlukan")+"\n"+
-            "Pratinjau sensor: "+(sensorMode()?"hardware terdeteksi; fix aktual tetap diperlukan":"hardware belum memenuhi syarat")+"\n"+
-            "ARCore: belum terintegrasi pada versi ini; dukungan perangkat belum diuji.";
+            "Pratinjau sensor: "+(sensorMode()?"hardware terdeteksi; fix aktual tetap diperlukan":"hardware belum memenuhi syarat");
     }
     static String yes(boolean x){return x?"terdeteksi":"tidak terdeteksi";}
 }

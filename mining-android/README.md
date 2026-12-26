@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.3)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.4)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -27,3 +27,8 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 - File-grouped searchable layer manager, per-file checkboxes, select/hide all. Colors identify layer IDs only, not inferred rock classification.
 - Capability report on device; compatible Android 7/API 24+ application, no mandatory camera/GNSS/rotation sensors, no Google Play Services or ARCore dependency. 2D/3D require none. Camera-only manual pose simulation uses user's E/N/RL/grid azimuth/tilt, does not request location or track motion. Explicit warning always shown; not real-world anchored AR. Sensor preview still requires real GNSS + rotation vector + camera. No automatic switch that could masquerade as tracking.
 - Tablet layout responds to landscape without discarding loaded design; CPU batch rendering avoids per-line view objects and camera segment allocation. Actual tablet compatibility/performance must be validated on hardware. No claims of survey-grade accuracy.
+
+## Alpha.4
+- ARCore is optional; no ARCore-supported hardware is required for install, 2D/3D, sensor preview or manual camera simulation. Version 1.58.0 matches Map.AR's existing Android SDK integration.
+- Experimental local 2-control-point mode: user enters known UTM E/N/RL points, taps real horizontal detected surfaces A/B at 2–8 m horizontal separation; anchors preserve world tracking. No GNSS/compass required. No automatic location alignment or altitude estimation. A/B baseline consistency thresholds are rejection gates, not accuracy certification. Hide design if camera, anchor tracking, baseline, or 8 m camera radius fails. Filter geometry clipped to 8 m 3D radius around A.
+- ARCore local mode does not use Geospatial or cloud anchors and does not transmit design files. Google Play Services for AR availability/install/runtime compatibility varies by device. No ARCore field validation or real-world occlusion; only test in safe controlled environments and compare independently against survey controls. 

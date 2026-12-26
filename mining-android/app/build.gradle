@@ -6,11 +6,12 @@ android {
         applicationId 'com.habilabdillah.miningar'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '2.0.0-alpha.3'
+        versionCode 4
+        versionName '2.0.0-alpha.4'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+dependencies { implementation 'com.google.ar:core:1.58.0' }
