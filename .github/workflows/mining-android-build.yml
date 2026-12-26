@@ -1,0 +1,44 @@
+name: Mining.AR Android
+on:
+  push:
+    branches: ['feature/miningar-v2']
+    paths: ['mining-android/**', '.github/workflows/mining-android-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mining-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test geospatial foundation
+        run: |
+          mkdir -p /tmp/mining-checks
+          javac -d /tmp/mining-checks app/src/main/java/com/habilabdillah/miningar/{Utm,Design,DxfReader,Projection}.java checks/MiningChecks.java
+          java -cp /tmp/mining-checks com.habilabdillah.miningar.MiningChecks
+      - name: Install SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Assemble and lint
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Verify APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.1.apk
+          (cd dist && sha256sum Mining.AR-v2.0.0-alpha.1.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mining.AR-Android-v2.0.0-alpha.1
+          path: mining-android/dist/
+          if-no-files-found: error

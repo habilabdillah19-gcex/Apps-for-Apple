@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.habilabdillah.miningar'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.habilabdillah.miningar'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '2.0.0-alpha.1'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
