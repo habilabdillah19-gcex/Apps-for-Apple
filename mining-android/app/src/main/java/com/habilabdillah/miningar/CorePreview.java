@@ -22,15 +22,15 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
     volatile boolean running,closed,reset;volatile float[] tap;volatile String state="Arahkan kamera perlahan ke permukaan titik A";
     long lastStatus,lastFrameAt,lastTimestamp,noticeUntil;String notice="";int width,height,texture,bgProgram,lineProgram,lastRotation=-1;boolean textureBound;
     Anchor a,b;int total;
-    static final class Batch {final FloatBuffer data;final int count,color;Batch(float[] p,int size,int color){data=buffer(Arrays.copyOf(p,size));count=size/3;this.color=color;}}
-    CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Map<String,Integer> colors,boolean labels,Runnable back){
+    static final class Batch {final FloatBuffer data;final int count,color;final boolean generated;Batch(float[] p,int size,int color,boolean generated){this.generated=generated;data=buffer(Arrays.copyOf(p,size));count=size/3;this.color=color;}}
+    CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Map<String,Integer> colors,boolean labels,SurfaceMesh mesh,Runnable back){
         super(h);host=h;session=s;controls=c;showLabels=labels;setBackgroundColor(PlanView.NAVY);
-        Geometry geometry=Geometry.build(design,window);
+        Geometry geometry=SurfaceMesh.append(Geometry.build(design,window),mesh,window);
         float[] segment=new float[6];
-        for(Geometry.Batch group:geometry.batches)if(layers.contains(group.layer)){
+        for(Geometry.Batch group:geometry.batches)if(layers.contains(group.layer)||SurfaceMesh.PREVIEW_LAYER.equals(group.layer)){
             float[] clipped=new float[group.xyz.length];int k=0;
             for(int i=0;i<group.xyz.length;i+=6)if(controls.clip(group.xyz,i,segment)){System.arraycopy(segment,0,clipped,k,6);k+=6;}
-            if(k>0){batches.add(new Batch(clipped,k,LayerStyle.color(group.layer,colors)));total+=k/6;}
+            if(k>0){boolean generated=SurfaceMesh.PREVIEW_LAYER.equals(group.layer);batches.add(new Batch(clipped,k,generated?0xffdfaa65:LayerStyle.color(group.layer,colors),generated));total+=k/6;}
         }
         gl=new GLSurfaceView(h);gl.setEGLContextClientVersion(2);gl.setEGLConfigChooser(8,8,8,8,16,0);gl.setRenderer(this);gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         gl.setContentDescription("Kamera ARCore · tekan titik kontrol fisik");gl.setOnTouchListener((v,e)->{
@@ -43,7 +43,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         };
         labelView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(labelView,new LayoutParams(-1,-1));
         LinearLayout top=new LinearLayout(h);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(14),dp(10),dp(14),dp(10));top.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xf010151d,0x0010151d}));
-        TextView title=new TextView(h);title.setText("MINING.AR  /  KONTROL LOKAL ARCORE");title.setTextColor(PlanView.MINT);title.setTextSize(14);top.addView(title);
+        TextView title=new TextView(h);title.setText(mesh==null?"MINING.AR  /  KONTROL LOKAL ARCORE":"MINING.AR  /  ARCORE · MESH PERKIRAAN");title.setTextColor(PlanView.MINT);title.setTextSize(14);top.addView(title);
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(13);status.setText(state);top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout foot=new LinearLayout(h);foot.setOrientation(LinearLayout.VERTICAL);foot.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));foot.setPadding(dp(12),dp(8),dp(12),dp(8));
         TextView warning=new TextView(h);warning.setText("Eksperimental • radius 8 m dari A • tanpa occlusion. Bukan pengukuran survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
@@ -150,7 +150,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         if(!showLabels||now-labelUpdate<100){return;}labelUpdate=now;
         float density=getResources().getDisplayMetrics().density;RlLabels output=new RlLabels(width,height,density,115*density,135*density);
         float[] a=new float[4],b=new float[4],mid=new float[4],v=new float[4];
-        for(Batch batch:batches){
+        for(Batch batch:batches){if(batch.generated)continue;
             FloatBuffer p=batch.data;
             for(int i=0;i<batch.count*3&&!output.full();i+=6){
                 float ax=p.get(i),ay=p.get(i+1),az=p.get(i+2),bx=p.get(i+3),by=p.get(i+4),bz=p.get(i+5);

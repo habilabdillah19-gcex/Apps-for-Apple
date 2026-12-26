@@ -28,6 +28,12 @@ final class GeoRaster {
     }
     static boolean validEpsg(int e){return e>=32601&&e<=32660||e>=32701&&e<=32760;}
     double e(double x,double y){return e0+a*x+b*y;}double n(double x,double y){return n0+c*x+d*y;}
+    boolean texture(double e,double n,float[] out,int off){
+        double de=e-e0,dn=n-n0,det=a*d-b*c,x=(de*d-b*dn)/det,y=(a*dn-c*de)/det;
+        if(x<-.000001||x>sourceWidth+.000001||y<-.000001||y>sourceHeight+.000001)return false;
+        out[off]=(float)(Math.max(0,Math.min(sourceWidth,x))*width/sourceWidth);
+        out[off+1]=(float)(Math.max(0,Math.min(sourceHeight,y))*height/sourceHeight);return true;
+    }
     double pixelE(){return Math.hypot(a,c);}double pixelN(){return Math.hypot(b,d);}
     boolean overlaps(Design v){return v==null||minE<=v.maxE&&maxE>=v.minE&&minN<=v.maxN&&maxN>=v.minN;}
     // Polarized footprint: bounds are for fitting only, pixels use the exact affine.

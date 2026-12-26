@@ -32,7 +32,7 @@ final class GeoTiffReader {
             if(tags.put(tag,new Tag(type,(int)num,raw))!=null)throw error("Atribut TIFF ganda: "+tag);
         }
     }
-    static boolean needed(int t){return t==254||t==256||t==257||t==258||t==259||t==262||t==266||t==273||t==274||t==277||t==278||t==279||t==284||t==317||t==320||t==322||t==323||t==324||t==325||t==338||t==339||t==347||t==33550||t==33922||t==34264||t==34735||t==42113;}
+    static boolean needed(int t){return t==254||t==256||t==257||t==258||t==259||t==262||t==266||t==273||t==274||t==277||t==278||t==279||t==284||t==317||t==320||t==322||t==323||t==324||t==325||t==338||t==339||t==347||t==33550||t==33922||t==34264||t==34735||t==42112||t==42113;}
     ByteBuffer wrap(byte[] bytes){return ByteBuffer.wrap(bytes).order(order);}
     static long u32(int i){return i&0xffffffffL;}
     byte[] read(long off,int n)throws IOException{
@@ -72,11 +72,16 @@ final class GeoTiffReader {
     }
     interface JpegDecoder {int[] decode(byte[] jpeg,int width,int height)throws IOException;}
     static GeoRaster read(File path,String name,int epsg,int maxSide)throws IOException{return read(path,name,epsg,maxSide,null);}
+    static SurfaceMesh readDem(File path,String name,int epsg,int side)throws IOException{
+        try(RandomAccessFile f=new RandomAccessFile(path,"r")){GeoTiffReader r=new GeoTiffReader(f);GeoRaster grid=r.decode(name,epsg,Math.max(2,Math.min(side,150)),null,true);return SurfaceMesh.fromDem(grid,r.demSamples);}
+        catch(IllegalArgumentException e){throw error(e.getMessage()==null?"DEM tidak valid":e.getMessage());}
+    }
+    private float[] demSamples;
     static GeoRaster read(File path,String name,int epsg,int maxSide,JpegDecoder jpeg)throws IOException{
-        try(RandomAccessFile f=new RandomAccessFile(path,"r")){return new GeoTiffReader(f).decode(name,epsg,Math.max(1,Math.min(GeoRaster.MAX_SIDE,maxSide)),jpeg);}
+        try(RandomAccessFile f=new RandomAccessFile(path,"r")){return new GeoTiffReader(f).decode(name,epsg,Math.max(1,Math.min(GeoRaster.MAX_SIDE,maxSide)),jpeg,false);}
         catch(IllegalArgumentException e){throw error(e.getMessage()==null?"Metadata GeoTIFF tidak valid":e.getMessage());}
     }
-    GeoRaster decode(String name,int expectedEpsg,int maxSide,JpegDecoder jpegDecoder)throws IOException{
+    GeoRaster decode(String name,int expectedEpsg,int maxSide,JpegDecoder jpegDecoder,boolean dem)throws IOException{
         int epsg=geoKey(3072,-1);
         if(geoKey(1024,1)!=1||!GeoRaster.validEpsg(epsg)||geoKey(3076,9001)!=9001)throw error("CRS harus WGS84 / UTM meter (EPSG:326xx/327xx). Reproject di GIS dahulu");
         if(epsg!=expectedEpsg)throw error("CRS berbeda: GeoTIFF EPSG:"+epsg+" / proyek EPSG:"+expectedEpsg+". Reproject raster; koordinat tidak diubah otomatis");
@@ -92,6 +97,14 @@ final class GeoTiffReader {
         boolean jpeg=compression==7;boolean rgb=(photo==2||jpeg&&photo==6)&&(samples==3||samples==4)&&bits==8&&format==1;
         boolean palette=photo==3&&samples==1&&bits==8&&format==1;
         boolean gray=(photo==0||photo==1)&&samples==1&&(bits==8&&format==1||bits==16&&(format==1||format==2)||bits==32&&format==3);
+        if(dem){
+            if(geoKey(4099,9001)!=9001)throw error("Satuan vertikal DEM bukan meter; konversi dahulu");
+            Tag metadata=tags.get(42112);
+            if(metadata!=null){String xml=new String(metadata.raw,java.nio.charset.StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+                if(xml.contains("role=\"scale\"")||xml.contains("role=\"offset\"")||xml.contains("role='scale'")||xml.contains("role='offset'"))throw error("DEM mengandung scale/offset band; ubah ke RL meter dahulu");
+            }
+        }
+        if(dem&&(!gray||bits==8||photo!=1))throw error("DEM memerlukan satu band numerik Int16/UInt16 atau Float32, bukan orthophoto.");
         if(!rgb&&!palette&&!gray)throw error("Raster harus RGB/RGBA 8-bit, palet 8-bit, grayscale 8/16-bit atau Float32 1 band");
         if(samples==4&&(extra.length!=1||(extra[0]!=1&&extra[0]!=2)))throw error("Band keempat bukan alpha eksplisit");if(samples!=4&&extra.length!=0)throw error("ExtraSamples tidak didukung");
         if(compression!=1&&compression!=5&&compression!=7&&compression!=8&&compression!=32946&&compression!=32773)throw error("Kompresi TIFF belum didukung: "+compression+" (ekspor LZW/DEFLATE/uncompressed)");
@@ -163,6 +176,7 @@ final class GeoTiffReader {
         if(stretch){if(!Double.isFinite(min))throw error("Raster tidak memiliki sample valid");for(int i=0;i<values.length;i++)if(Float.isFinite(values[i])){
             int g=min==max?128:(int)Math.round(255*(values[i]-min)/(max-min));if(photo==0)g=255-g;pixels[i]=0xff000000|g*0x010101;
         }}
+        if(dem)demSamples=values;
         return new GeoRaster(name,epsg,sw,sh,w,h,t[0],t[1],t[2],t[3],t[4],t[5],pixels);
     }
     byte[] readBlock(long[] offsets,long[] counts,int index)throws IOException{

@@ -6,22 +6,28 @@ import java.util.zip.CRC32;
 
 /** Bounded versioned snapshot of parsed geometry, view settings and CRS. No source URI dependency. */
 final class ProjectCodec {
-    static final int MAGIC=0x4d415250,VERSION=2,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
+    static final int MAGIC=0x4d415250,VERSION=3,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
     static final class Snapshot {
         final String title,routeName;final Utm.Crs crs;final Map<String,Design> files;final Design sampleDesign,design,routes;
         final Set<String> visible;final Map<String,Integer> colors;final Geometry.Window window;
-        final boolean sample,orbit,labels,rasterOn;final GeoRaster raster;final int rasterOpacity;
+        final boolean sample,orbit,labels,rasterOn;final GeoRaster raster;final int rasterOpacity;final SurfaceMesh tin,dem;final int surfaceMode;final boolean texture;
         Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels){
             this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,null,true,75);
         }
         Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels,GeoRaster raster,boolean rasterOn,int rasterOpacity){
+            this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,raster,rasterOn,rasterOpacity,null,null,0,true);
+        }
+        Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels,GeoRaster raster,boolean rasterOn,int rasterOpacity,SurfaceMesh tin,SurfaceMesh dem,int surfaceMode,boolean texture){
             this.title=projectName(title);this.crs=Objects.requireNonNull(crs);this.files=Collections.unmodifiableMap(new LinkedHashMap<>(files));this.sampleDesign=sampleDesign;sample=sampleDesign!=null;
-            if(files.size()>MAX_FILES||sample&&!files.isEmpty()||!sample&&files.isEmpty()&&routes==null&&raster==null)throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
+            if(files.size()>MAX_FILES||sample&&!files.isEmpty()||!sample&&files.isEmpty()&&routes==null&&raster==null&&dem==null)throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
             design=sample?sampleDesign:files.isEmpty()?null:ProjectDesign.merge(files);
             if(sample&&routes!=null)throw new IllegalArgumentException("Contoh sintetis tidak boleh digabung rute");
             if(raster!=null&&(raster.epsg!=crs.epsg()||sample))throw new IllegalArgumentException("CRS raster tidak cocok dengan proyek");
             if(rasterOpacity<0||rasterOpacity>100)throw new IllegalArgumentException("Opasitas raster tidak valid");
             this.raster=raster;this.rasterOn=rasterOn;this.rasterOpacity=rasterOpacity;
+            if(tin!=null&&(tin.dem||design==null)||dem!=null&&(!dem.dem||sample)||surfaceMode<0||surfaceMode>2||surfaceMode==1&&tin==null||surfaceMode==2&&dem==null)
+                throw new IllegalArgumentException("Permukaan tidak cocok dengan proyek");
+            this.tin=tin;this.dem=dem;this.surfaceMode=surfaceMode;this.texture=texture;
             this.routes=routes;this.routeName=routes==null?"":Objects.requireNonNull(routeName);
             Set<String> known=design==null?Collections.emptySet():design.layers();
             if(!known.containsAll(visible)||!known.containsAll(colors.keySet()))throw new IllegalArgumentException("Layer proyek tidak cocok");
@@ -65,6 +71,17 @@ final class ProjectCodec {
         }
         return new Design(ls,skipped,units);
     }
+    static void putMesh(DataOutputStream out,SurfaceMesh mesh)throws IOException{
+        out.writeBoolean(mesh!=null);if(mesh==null)return;putText(out,mesh.name);out.writeBoolean(mesh.dem);out.writeDouble(mesh.maxEdge);out.writeInt(mesh.skipped);
+        out.writeInt(mesh.points.length);for(Design.Vertex v:mesh.points){out.writeDouble(v.e);out.writeDouble(v.n);out.writeDouble(v.z);}
+        out.writeInt(mesh.faces.length);for(int f:mesh.faces)out.writeInt(f);
+    }
+    static SurfaceMesh readMesh(DataInputStream in)throws IOException{
+        if(!in.readBoolean())return null;String name=text(in);boolean dem=in.readBoolean();double edge=in.readDouble();int skipped=count(in.readInt(),1_000_000,"face dilewati");
+        Design.Vertex[] p=new Design.Vertex[count(in.readInt(),SurfaceMesh.MAX_VERTICES,"vertex mesh")];for(int i=0;i<p.length;i++)p[i]=new Design.Vertex(in.readDouble(),in.readDouble(),in.readDouble());
+        int[] faces=new int[count(in.readInt(),SurfaceMesh.MAX_FACES*3,"indeks mesh")];for(int i=0;i<faces.length;i++)faces[i]=in.readInt();
+        return new SurfaceMesh(name,dem,p,faces,edge,skipped);
+    }
     static byte[] encode(Snapshot s)throws IOException{
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
         OutputStream bounded=new OutputStream(){
@@ -85,6 +102,7 @@ final class ProjectCodec {
                 for(double v:new double[]{g.e0,g.n0,g.a,g.b,g.c,g.d})out.writeDouble(v);
                 for(int pixel:g.pixels)out.writeInt(pixel);out.writeBoolean(s.rasterOn);out.writeInt(s.rasterOpacity);
             }
+            putMesh(out,s.tin);putMesh(out,s.dem);out.writeInt(s.surfaceMode);out.writeBoolean(s.texture);
         }
         byte[] payload=buf.toByteArray();if(payload.length>MAX_BYTES)throw new IOException("Proyek terlalu besar untuk disimpan");
         CRC32 crc=new CRC32();crc.update(payload);ByteArrayOutputStream result=new ByteArrayOutputStream(payload.length+20);
@@ -93,7 +111,7 @@ final class ProjectCodec {
     }
     static Snapshot decode(InputStream input)throws IOException{
         DataInputStream stream=new DataInputStream(input);
-        if(stream.readInt()!=MAGIC)throw new IOException("Format proyek tidak didukung");int version=stream.readInt();if(version!=1&&version!=VERSION)throw new IOException("Versi proyek tidak didukung");
+        if(stream.readInt()!=MAGIC)throw new IOException("Format proyek tidak didukung");int version=stream.readInt();if(version<1||version>VERSION)throw new IOException("Versi proyek tidak didukung");
         int size=count(stream.readInt(),MAX_BYTES,"ukuran proyek");long expected=stream.readLong();byte[] bytes=new byte[size];stream.readFully(bytes);
         if(stream.read()!=-1)throw new IOException("Data tambahan tidak dikenal");
         CRC32 crc=new CRC32();crc.update(bytes);if(crc.getValue()!=expected)throw new IOException("Checksum proyek tidak cocok");
@@ -118,8 +136,10 @@ final class ProjectCodec {
                 int[] pixels=new int[w*h];for(int i=0;i<pixels.length;i++)pixels[i]=in.readInt();
                 raster=new GeoRaster(rasterName,epsg,sw,sh,w,h,e0,n0,a,b,c,d,pixels);rasterOn=in.readBoolean();opacity=in.readInt();
             }
+            SurfaceMesh tin=null,dem=null;int mode=0;boolean texture=true;
+            if(version>=3){tin=readMesh(in);dem=readMesh(in);mode=in.readInt();texture=in.readBoolean();}
             if(in.read()!=-1)throw new IOException("Data proyek tidak valid");
-            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity);
+            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity,tin,dem,mode,texture);
         }catch(IllegalArgumentException|NullPointerException e){throw new IOException("Isi proyek tidak valid",e);}
     }
 }

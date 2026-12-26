@@ -37,6 +37,11 @@ shot("02-pit")
 tap("Lapisan");assert find("CREST") is not None and find("TOE") is not None
 tap("CREST");tap("Terapkan");shot("03-layer-filter")
 tap("3D");assert find("2D") is not None;shot("04-model-3d")
+tap("Mesh");tap("Buat TIN dari layer aktif")
+assert find("Buat TIN desain") is not None
+tap("Layer aktif berasal dari satu permukaan. TIN ini interpolasi, bukan triangulasi breakline terikat.")
+tap("Buat");time.sleep(1.5);assert find("TIN interpolasi",False) is not None
+shot("04b-tin-preview")
 tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
 tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
 tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
@@ -44,8 +49,8 @@ tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not N
 assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
-assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("2D") is not None
+assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("2D") is not None;assert find("TIN interpolasi",False) is not None
 assert find("CONTOH SINTETIS",False) is not None;assert find("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
 shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;shot("08-tablet-landscape")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, RL filter, compatibility dialog, CRS dialog, project save/restore, persistence of layer and mode, tablet layout and resize. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, persistence of layer and mode, tablet layout and resize. No live AR claimed.")

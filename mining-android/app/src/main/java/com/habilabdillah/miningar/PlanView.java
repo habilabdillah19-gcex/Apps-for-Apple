@@ -13,6 +13,7 @@ final class PlanView extends View {
     double centerE,centerN,centerZ;float zoom=1,panX,panY,lastX,lastY;boolean panning,orbit,panMode;
     double yaw=35,pitch=52;
     float[] pixels=new float[0];Map<String,Integer> colors=Collections.emptyMap();boolean labels=true;RlLabels annotations;
+    SurfaceMesh surface;boolean textureSurface=true;final SurfacePaint surfacePaint=new SurfacePaint();
     GeoRaster raster;Bitmap rasterBitmap;boolean rasterOn=true,fitTargetRaster=false;int rasterOpacity=75;
     final Paint rasterPaint=new Paint(Paint.FILTER_BITMAP_FLAG);final Matrix rasterMatrix=new Matrix();
     final float[] rasterSrc=new float[6],rasterDst=new float[6];
@@ -30,12 +31,18 @@ final class PlanView extends View {
     }
     void fitRaster(){if(raster==null)return;orbit=false;fitTargetRaster=true;centerE=(raster.minE+raster.maxE)/2;centerN=(raster.minN+raster.maxN)/2;centerZ=0;zoom=1;panX=panY=0;invalidate();}
     boolean rasterVisible(){return rasterBitmap!=null&&rasterOn&&!orbit&&rasterOpacity>0;}
+    void setSurface(SurfaceMesh mesh,boolean texture){
+        boolean changed=surface!=mesh;surface=mesh;textureSurface=texture;
+        if(android.os.Build.VERSION.SDK_INT<29)setLayerType(mesh==null?View.LAYER_TYPE_NONE:View.LAYER_TYPE_SOFTWARE,null);
+        if(changed&&orbit)fit();else invalidate();
+    }
     void setStyles(Map<String,Integer> selected,boolean showLabels){colors=new HashMap<>(selected);labels=showLabels;invalidate();}
     void setWindow(Geometry.Window f){window=f;geometry=Geometry.build(design,f);invalidate();}
     void setOrbit(boolean on){orbit=on;panMode=false;fit();}
     void fit(){
-        fitTargetRaster=false;Design d=design!=null?design:routes;if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;centerZ=(d.minZ+d.maxZ)/2;}
+        fitTargetRaster=false;Design d=design!=null?design:routes;if(orbit&&surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}else if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;centerZ=(d.minZ+d.maxZ)/2;}
         else if(raster!=null){fitRaster();return;}
+        else if(surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}
         zoom=1;panX=panY=0;invalidate();
     }
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
@@ -48,9 +55,9 @@ final class PlanView extends View {
             for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
         }
         Design d=design!=null?design:routes;
-        if(d==null&&raster==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
-        boolean rasterFit=raster!=null&&(fitTargetRaster||d==null);
-        double spanE=Math.max(20,rasterFit?raster.maxE-raster.minE:d.maxE-d.minE),spanN=Math.max(20,rasterFit?raster.maxN-raster.minN:d.maxN-d.minN),spanZ=rasterFit?0:d.maxZ-d.minZ;
+        if(d==null&&raster==null&&surface==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
+        boolean meshFit=surface!=null&&(orbit||d==null&&raster==null),rasterFit=!meshFit&&raster!=null&&(fitTargetRaster||d==null);
+        double spanE=Math.max(20,meshFit?surface.maxE-surface.minE:rasterFit?raster.maxE-raster.minE:d.maxE-d.minE),spanN=Math.max(20,meshFit?surface.maxN-surface.minN:rasterFit?raster.maxN-raster.minN:d.maxN-d.minN),spanZ=meshFit?surface.maxZ-surface.minZ:rasterFit?0:d.maxZ-d.minZ;
         double side=Math.max(20,Math.sqrt(spanE*spanE+spanN*spanN+spanZ*spanZ));
         double scale=orbit?Math.min(Math.max(1,w-dp(54)),Math.max(1,h-dp(80)))/side*zoom:
             Math.min(Math.max(1,w-dp(54))/spanE,Math.max(1,h-dp(64))/spanN)*zoom;
@@ -61,6 +68,7 @@ final class PlanView extends View {
         c.save();c.clipRect(0,0,w,h);
         if(orbit&&d!=null)drawGrid(c,d,scale,cx,cy,co,si,ct,st);
         if(rasterVisible())drawRaster(c,scale,cx,cy);
+        if(surface!=null&&(orbit||d==null&&raster==null))surfacePaint.draw(c,this,surface,scale,cx,cy,co,si,ct,st);
         draw(c,geometry,scale,cx,cy,co,si,ct,st,false);
         if(!orbit)draw(c,routeGeometry,scale,cx,cy,co,si,ct,st,true);
         if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1));
@@ -79,7 +87,7 @@ final class PlanView extends View {
             double metres=Math.pow(10,Math.floor(Math.log10(dp(80)/scale)));float length=(float)(metres*scale);
             c.drawLine(dp(14),h-dp(20),dp(14)+length,h-dp(20),p);c.drawText(String.format(Locale.US,"%g m",metres),dp(14),h-dp(26),p);
         }
-        p.setColor(WHITE);p.setTextAlign(Paint.Align.RIGHT);c.drawText(orbit?"MODEL STRING 3D":rasterVisible()?"GEOTIFF · GRID N":"DENAH UTM · GRID N",w-dp(12),dp(20),p);
+        p.setColor(WHITE);p.setTextAlign(Paint.Align.RIGHT);c.drawText(orbit?(surface==null?"MODEL STRING 3D":surface.dem?"DEM SAMPEL":"TIN PERKIRAAN"):rasterVisible()?"GEOTIFF · GRID N":"DENAH UTM · GRID N",w-dp(12),dp(20),p);
         if(geometry.visibleCount(visible)==0&&design!=null){p.setColor(0xffffce74);p.setTextAlign(Paint.Align.CENTER);c.drawText("Tidak ada segmen desain dalam filter",w/2,h/2,p);}
     }
     void drawRaster(Canvas c,double scale,float cx,float cy){
