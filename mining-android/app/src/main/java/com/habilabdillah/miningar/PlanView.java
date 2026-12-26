@@ -8,14 +8,21 @@ final class PlanView extends View {
     static final int MINT=0xff52ffc0,WHITE=0xffeaf4f2,NAVY=0xff10151d;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final ScaleGestureDetector pinch; Design design,routes; Set<String> visible=new HashSet<>();
-    double centerE,centerN;float zoom=1,panX,panY,lastX,lastY;boolean panning;
-    Utm.Point location;
-    PlanView(Context c){super(c);setContentDescription("Pratinjau denah desain UTM, bukan citra satelit");
-        pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){zoom=Math.max(.25f,Math.min(40f,zoom*d.getScaleFactor()));invalidate();return true;}});
+    Geometry.Window window=Geometry.Window.ALL;
+    Geometry geometry=Geometry.build(null,window),routeGeometry=geometry;
+    double centerE,centerN,centerZ;float zoom=1,panX,panY,lastX,lastY;boolean panning,orbit,panMode;
+    double yaw=35,pitch=52;
+    float[] pixels=new float[0];
+    PlanView(Context c){super(c);setContentDescription("Denah UTM 2D / model string 3D");
+        pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){zoom=Math.max(.2f,Math.min(50f,zoom*d.getScaleFactor()));invalidate();return true;}});
     }
-    void setData(Design d,Design r,Set<String> v){design=d;routes=r;visible=v;fit();}
+    void setData(Design d,Design r,Set<String> v,Geometry.Window f){
+        design=d;routes=r;visible=v;window=f;geometry=Geometry.build(d,window);routeGeometry=Geometry.build(r,Geometry.Window.ALL);fit();
+    }
+    void setWindow(Geometry.Window f){window=f;geometry=Geometry.build(design,f);invalidate();}
+    void setOrbit(boolean on){orbit=on;panMode=false;fit();}
     void fit(){
-        Design d=design!=null?design:routes;if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;}
+        Design d=design!=null?design:routes;if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;centerZ=(d.minZ+d.maxZ)/2;}
         zoom=1;panX=panY=0;invalidate();
     }
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
@@ -24,33 +31,72 @@ final class PlanView extends View {
         return cs[Math.floorMod(layer.hashCode(),cs.length)];
     }
     @Override protected void onDraw(Canvas c){
-        c.drawColor(NAVY);float w=getWidth(),h=getHeight();
+        super.onDraw(c);c.drawColor(NAVY);float w=getWidth(),h=getHeight();
         p.setColor(0xff25333f);p.setStrokeWidth(1);
-        for(float x=w/2%dp(32);x<w;x+=dp(32))c.drawLine(x,0,x,h,p);
-        for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
+        if(!orbit){
+            for(float x=w/2%dp(32);x<w;x+=dp(32))c.drawLine(x,0,x,h,p);
+            for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
+        }
         Design d=design!=null?design:routes;
         if(d==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
-        double scale=Math.min(Math.max(1,w-dp(54))/Math.max(20,d.maxE-d.minE),Math.max(1,h-dp(64))/Math.max(20,d.maxN-d.minN))*zoom;
-        float cx=w/2+panX,cy=h/2+panY;c.save();c.clipRect(0,0,w,h);
-        draw(c,design,scale,cx,cy,false);draw(c,routes,scale,cx,cy,true);
-        if(location!=null){
-            float x=(float)(cx+(location.e-centerE)*scale),y=(float)(cy-(location.n-centerN)*scale);
-            p.setColor(0xff6cbdfd);p.setStrokeWidth(dp(2));c.drawCircle(x,y,dp(5),p);
-        }c.restore();
-        p.setColor(WHITE);p.setTextSize(dp(12));p.setTextAlign(Paint.Align.LEFT);c.drawText("N",dp(16),dp(22),p);p.setStrokeWidth(dp(1));c.drawLine(dp(20),dp(28),dp(20),dp(47),p);
-        double metres=Math.pow(10,Math.floor(Math.log10(dp(80)/scale)));float length=(float)(metres*scale);
-        c.drawLine(dp(14),h-dp(20),dp(14)+length,h-dp(20),p);c.drawText(String.format(Locale.US,"%g m",metres),dp(14),h-dp(26),p);
-        p.setTextAlign(Paint.Align.RIGHT);c.drawText("DENAH UTM · GRID N",w-dp(12),dp(22),p);
+        double spanE=Math.max(20,d.maxE-d.minE),spanN=Math.max(20,d.maxN-d.minN),spanZ=d.maxZ-d.minZ;
+        double side=Math.max(20,Math.sqrt(spanE*spanE+spanN*spanN+spanZ*spanZ));
+        double scale=orbit?Math.min(Math.max(1,w-dp(54)),Math.max(1,h-dp(80)))/side*zoom:
+            Math.min(Math.max(1,w-dp(54))/spanE,Math.max(1,h-dp(64))/spanN)*zoom;
+        double y=Math.toRadians(orbit?yaw:0),t=Math.toRadians(orbit?pitch:90);
+        double co=Math.cos(y),si=Math.sin(y),ct=Math.cos(t),st=Math.sin(t);
+        float cx=w/2+panX,cy=h/2+panY;
+        c.save();c.clipRect(0,0,w,h);
+        if(orbit)drawGrid(c,d,scale,cx,cy,co,si,ct,st);
+        draw(c,geometry,scale,cx,cy,co,si,ct,st,false);
+        if(!orbit)draw(c,routeGeometry,scale,cx,cy,co,si,ct,st,true);
+        c.restore();
+        p.setColor(WHITE);p.setTextSize(dp(11));p.setTextAlign(Paint.Align.LEFT);
+        if(orbit){
+            c.drawText("3D • SKALA Z 1:1",dp(12),dp(20),p);
+            p.setColor(0xff94a5b5);c.drawText(String.format(Locale.US,"Az %.0f°  /  Elev %.0f°",yaw,pitch),dp(12),dp(36),p);
+            // Axis triad indicates grid orientation, not a magnetic compass.
+            float ax=dp(36),ay=h-dp(38),len=dp(22);
+            axis(c,"E",ax,ay,len*co,len*si*st,0xffffce74);
+            axis(c,"N",ax,ay,-len*si,len*co*st,0xff52ffc0);
+            axis(c,"Z",ax,ay,0,len*ct,0xff6cbdfd);
+        }else{
+            c.drawText("N",dp(16),dp(22),p);p.setStrokeWidth(dp(1));c.drawLine(dp(20),dp(28),dp(20),dp(47),p);
+            double metres=Math.pow(10,Math.floor(Math.log10(dp(80)/scale)));float length=(float)(metres*scale);
+            c.drawLine(dp(14),h-dp(20),dp(14)+length,h-dp(20),p);c.drawText(String.format(Locale.US,"%g m",metres),dp(14),h-dp(26),p);
+        }
+        p.setColor(WHITE);p.setTextAlign(Paint.Align.RIGHT);c.drawText(orbit?"MODEL STRING 3D":"DENAH UTM · GRID N",w-dp(12),dp(20),p);
+        if(geometry.visibleCount(visible)==0&&design!=null){p.setColor(0xffffce74);p.setTextAlign(Paint.Align.CENTER);c.drawText("Tidak ada segmen desain dalam filter",w/2,h/2,p);}
     }
-    void draw(Canvas c,Design d,double s,float cx,float cy,boolean route){
-        if(d==null)return;
-        for(Design.StringLine l:d.lines){
-            if(!route&&!visible.contains(l.layer))continue;
-            p.setColor(route?0xffffce74:color(l.layer));p.setStrokeWidth(dp(route?2.3f:1.6f));
-            for(int i=0;i<l.segments();i++){
-                Design.Vertex a=l.points.get(i),b=l.points.get((i+1)%l.points.size());
-                c.drawLine((float)(cx+(a.e-centerE)*s),(float)(cy-(a.n-centerN)*s),(float)(cx+(b.e-centerE)*s),(float)(cy-(b.n-centerN)*s),p);
+    void axis(Canvas c,String s,float x,float y,double dx,double dy,int color){
+        p.setColor(color);p.setStrokeWidth(dp(1.5f));p.setTextAlign(Paint.Align.CENTER);
+        c.drawLine(x,y,x+(float)dx,y-(float)dy,p);c.drawText(s,x+(float)dx*1.3f,y-(float)dy*1.3f,p);
+    }
+    float screenX(double e,double n,double s,float cx,double co,double si){return (float)(cx+((e-centerE)*co-(n-centerN)*si)*s);}
+    float screenY(double e,double n,double z,double s,float cy,double co,double si,double ct,double st){
+        return (float)(cy-(((e-centerE)*si+(n-centerN)*co)*st+(z-centerZ)*ct)*s);
+    }
+    void drawGrid(Canvas c,Design d,double s,float cx,float cy,double co,double si,double ct,double st){
+        p.setColor(0xff263746);p.setStrokeWidth(dp(.75f));
+        double z=d.minZ,spanE=Math.max(10,d.maxE-d.minE),spanN=Math.max(10,d.maxN-d.minN);
+        for(int i=0;i<=8;i++){
+            double e=d.minE+spanE*i/8,n=d.minN+spanN*i/8;
+            gridLine(c,e,d.minN,e,d.minN+spanN,z,s,cx,cy,co,si,ct,st);
+            gridLine(c,d.minE,n,d.minE+spanE,n,z,s,cx,cy,co,si,ct,st);
+        }
+    }
+    void gridLine(Canvas c,double a,double b,double e,double n,double z,double s,float cx,float cy,double co,double si,double ct,double st){
+        c.drawLine(screenX(a,b,s,cx,co,si),screenY(a,b,z,s,cy,co,si,ct,st),screenX(e,n,s,cx,co,si),screenY(e,n,z,s,cy,co,si,ct,st),p);
+    }
+    void draw(Canvas c,Geometry g,double s,float cx,float cy,double co,double si,double ct,double st,boolean route){
+        for(Geometry.Batch batch:g.batches){
+            if(!route&&!visible.contains(batch.layer))continue;
+            p.setColor(route?0xffffce74:color(batch.layer));p.setStrokeWidth(dp(route?2.2f:1.25f));
+            double[] a=batch.xyz;int size=a.length/3*2;if(pixels.length<size)pixels=new float[size];
+            for(int i=0,j=0;i<a.length;i+=3){
+                pixels[j++]=screenX(a[i],a[i+1],s,cx,co,si);pixels[j++]=screenY(a[i],a[i+1],a[i+2],s,cy,co,si,ct,st);
             }
+            c.drawLines(pixels,0,size,p);
         }
     }
     @Override public boolean onTouchEvent(android.view.MotionEvent e){
@@ -58,7 +104,11 @@ final class PlanView extends View {
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:lastX=e.getX();lastY=e.getY();panning=true;return true;
             case MotionEvent.ACTION_POINTER_DOWN:panning=false;return true;
-            case MotionEvent.ACTION_MOVE:if(panning&&e.getPointerCount()==1){panX+=e.getX()-lastX;panY+=e.getY()-lastY;lastX=e.getX();lastY=e.getY();invalidate();}return true;
+            case MotionEvent.ACTION_MOVE:if(panning&&e.getPointerCount()==1){
+                float dx=e.getX()-lastX,dy=e.getY()-lastY;
+                if(orbit&&!panMode){yaw=((yaw+dx*.4)%360+360)%360;pitch=Math.max(10,Math.min(89,pitch+dy*.25));}
+                else{panX+=dx;panY+=dy;}
+                lastX=e.getX();lastY=e.getY();invalidate();}return true;
             case MotionEvent.ACTION_UP:performClick();panning=false;return true;
             case MotionEvent.ACTION_CANCEL:panning=false;return true;
             default:return true;

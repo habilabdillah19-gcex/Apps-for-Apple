@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.2)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.3)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -20,3 +20,10 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 ## Alpha.2
 - Multiple DXF/STR files per project, grouped by source filename and source layer/string. 100,000 total vertices, explicit clear action, duplicate filenames rejected.
 - Binary STR variant: zero origin header, five-byte zero prefix, big-endian string ID/N/E/RL records with terminated descriptions, explicit separators and END. Rejects unsupported variants rather than inventing geometry. No style-file interpretation; source IDs and descriptions preserved as layer labels. Inputs stay on the device. No actual mine files included in source or build.
+
+## Alpha.3
+- Offline orthographic 3D string viewer (scale Z 1:1, orbit/pan/fit/pinch), batched Canvas rendering. No invented TIN, terrain or classified crest/toe. GeoJSON has no design RL, so is shown only in 2D.
+- Shared RL window clips segments through both elevation boundaries; all filters apply to 2D, 3D and both camera previews. Original datasets unchanged.
+- File-grouped searchable layer manager, per-file checkboxes, select/hide all. Colors identify layer IDs only, not inferred rock classification.
+- Capability report on device; compatible Android 7/API 24+ application, no mandatory camera/GNSS/rotation sensors, no Google Play Services or ARCore dependency. 2D/3D require none. Camera-only manual pose simulation uses user's E/N/RL/grid azimuth/tilt, does not request location or track motion. Explicit warning always shown; not real-world anchored AR. Sensor preview still requires real GNSS + rotation vector + camera. No automatic switch that could masquerade as tracking.
+- Tablet layout responds to landscape without discarding loaded design; CPU batch rendering avoids per-line view objects and camera segment allocation. Actual tablet compatibility/performance must be validated on hardware. No claims of survey-grade accuracy.

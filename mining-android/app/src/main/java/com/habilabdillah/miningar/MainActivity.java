@@ -5,6 +5,9 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.content.res.Configuration;
+import android.text.TextWatcher;
+import android.text.Editable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -25,7 +28,8 @@ public final class MainActivity extends Activity {
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     final Map<String,Design> datasets=new LinkedHashMap<>();
     Design design,routes;Utm.Crs crs;Set<String> visible=new HashSet<>();String name="",routeName="";boolean sample=false,busy=false;
-    LinearLayout root;PlanView plan;TextView meta,crsLabel,message;Button layers,ar,route;ArPreview preview;double pendingRl;
+    LinearLayout root,controls;PlanView plan;TextView meta,crsLabel,message;Button layers,ar,route,filterBtn,modeBtn,panBtn;ArPreview preview;double pendingRl;ManualPose pendingManual;
+    Geometry.Window window=Geometry.Window.ALL;boolean orbit=false,panMode=false;
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);showPlan();}
     TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -37,24 +41,65 @@ public final class MainActivity extends Activity {
     void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,p);}
     void showPlan(){
         if(preview!=null){preview.stop();preview=null;}
-        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(NAVY);root.setPadding(dp(12),dp(10),dp(12),dp(10));setContentView(root);
-        root.addView(txt("Mining.AR",30,MINT,true));root.addView(txt("DESIGN VIEWER  /  2.0.0 ALPHA",11,WHITE,true));
-        crsLabel=txt("",14,WHITE,true);crsLabel.setPadding(dp(4),dp(9),dp(4),dp(2));root.addView(crsLabel);
-        LinearLayout a=row();addButton(a,button("Pilih zona UTM",this::chooseCrs));addButton(a,button("Impor DXF / STR",()->pick(DXF)));root.addView(a);
-        LinearLayout b=row();route=button("Impor GeoJSON",()->pick(ROUTE));addButton(b,route);addButton(b,button("Contoh sintetis",this::loadExample));root.addView(b);
-        LinearLayout clear=row();addButton(clear,button("Hapus desain",this::clearDesign));root.addView(clear);
-        meta=txt("",13,WHITE,false);meta.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(meta);
-        plan=new PlanView(this);root.addView(plan,new LinearLayout.LayoutParams(-1,0,1));plan.setData(design,routes,visible);
-        LinearLayout actions=row();layers=button("Lapisan",this::chooseLayers);addButton(actions,layers);addButton(actions,button("Fit",()->plan.fit()));ar=button("AR pratinjau",this::requestAr);addButton(actions,ar);root.addView(actions);
-        message=txt("",12,AMBER,false);message.setPadding(dp(4),dp(4),dp(4),dp(4));root.addView(message);
+        root=new LinearLayout(this);root.setBackgroundColor(NAVY);root.setPadding(dp(10),dp(8),dp(10),dp(8));
+        Configuration config=getResources().getConfiguration();
+        boolean wide=config.orientation==Configuration.ORIENTATION_LANDSCAPE&&config.screenWidthDp>=600;
+        root.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);setContentView(root);
+        controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
+        if(wide){
+            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(controls);
+            root.addView(scroll,new LinearLayout.LayoutParams(dp(Math.min(320,config.screenWidthDp/2-30)),-1));
+        }else root.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand=txt("Mining.AR",26,MINT,true);heading.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        Button check=button("Perangkat",this::showDevice);heading.addView(check,new LinearLayout.LayoutParams(dp(110),dp(44)));
+        controls.addView(heading);controls.addView(txt("DESIGN VIEWER  /  2.0.0 ALPHA.3",11,WHITE,true));
+        crsLabel=txt("",13,WHITE,true);crsLabel.setPadding(dp(4),dp(6),dp(4),dp(2));controls.addView(crsLabel);
+        LinearLayout a=row();addButton(a,button("Pilih zona UTM",this::chooseCrs));addButton(a,button("Impor DXF / STR",()->pick(DXF)));controls.addView(a);
+        LinearLayout b=row();route=button("Impor GeoJSON",()->pick(ROUTE));addButton(b,route);addButton(b,button("Contoh sintetis",this::loadExample));controls.addView(b);
+        meta=txt("",12,WHITE,false);meta.setPadding(dp(4),dp(4),dp(4),dp(4));controls.addView(meta);
+        LinearLayout viewRow=row();
+        modeBtn=button("3D",()->{orbit=!orbit;panMode=false;plan.setOrbit(orbit);refresh();});addButton(viewRow,modeBtn);
+        filterBtn=button("Filter RL",this::chooseElevation);addButton(viewRow,filterBtn);
+        layers=button("Lapisan",this::chooseLayers);addButton(viewRow,layers);controls.addView(viewRow);
+        LinearLayout viewport=new LinearLayout(this);viewport.setOrientation(LinearLayout.VERTICAL);
+        root.addView(viewport,wide?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
+        plan=new PlanView(this);viewport.addView(plan,new LinearLayout.LayoutParams(-1,0,1));plan.setData(design,routes,visible,window);plan.setOrbit(orbit);plan.panMode=panMode;
+        LinearLayout actions=row();panBtn=button("Geser",()->{panMode=!panMode;plan.panMode=panMode;refresh();});addButton(actions,panBtn);
+        addButton(actions,button("Fit",()->plan.fit()));ar=button("AR pratinjau",this::requestAr);addButton(actions,ar);viewport.addView(actions);
+        LinearLayout footer=row();footer.setGravity(Gravity.CENTER_VERTICAL);
+        message=txt("",11,AMBER,false);message.setPadding(dp(4),dp(2),dp(4),dp(2));footer.addView(message,new LinearLayout.LayoutParams(0,-2,1));
+        Button clear=button("Hapus desain",this::clearDesign);footer.addView(clear,new LinearLayout.LayoutParams(dp(108),dp(44)));viewport.addView(footer);
         refresh();
     }
+    void showDevice(){report("Kompatibilitas perangkat",new DeviceProfile(this).report());}
     void refresh(){
         crsLabel.setText(crs==null?"Zona UTM belum dipilih":crs.title());
-        String m=design==null?"Belum ada desain":(sample?"CONTOH SINTETIS":name)+"\n"+design.lines.size()+" string · "+design.vertices+" vertex · "+design.layers().size()+" layer\n"+String.format(Locale.US,"RL %.2f – %.2f m",design.minZ,design.maxZ)+(design.skipped>0?" · "+design.skipped+" entitas dilewati":"");
-        if(routes!=null)m+="\nRute: "+routeName+" · "+routes.lines.size()+" garis (2D)"+(routes.skipped>0?" · "+routes.skipped+" dilewati":"");
-        meta.setText(m);ar.setEnabled(!busy&&design!=null&&!sample&&crs!=null&&design.utmBounds()&&design.skipped==0&&!visible.isEmpty());layers.setEnabled(design!=null);route.setEnabled(!busy&&crs!=null&&!sample);
-        message.setText(busy?"Membaca file…":sample?"Data sintetis. AR lapangan dinonaktifkan.":design==null?"Pilih EPSG sesuai desain. DXF ASCII / STR biner meter; DWG belum didukung.":design.skipped>0?"Impor sebagian. AR dinonaktifkan: periksa entitas yang dilewati.":!design.utmBounds()?"Koordinat di luar rentang UTM. Periksa desain.":"Denah lokal · geser/pinch. Pratinjau AR bukan pengukuran survei.");
+        String m=design==null?"Belum ada desain":(sample?"CONTOH SINTETIS":name)+" · "+design.lines.size()+" string · "+design.vertices+" vertex\n"+
+            String.format(Locale.US,"RL %.2f – %.2f m · %d/%d layer",design.minZ,design.maxZ,visible.size(),design.layers().size())+(design.skipped>0?" · "+design.skipped+" entitas dilewati":"");
+        if(design!=null&&!window.all())m+=String.format(Locale.US,"\nFilter %.2f–%.2f m · %d segmen",window.min,window.max,plan.geometry.visibleCount(visible));
+        if(routes!=null)m+="\nRute: "+routes.lines.size()+" garis (2D)"+(routes.skipped>0?" · "+routes.skipped+" dilewati":"");
+        meta.setText(m);ar.setEnabled(!busy&&design!=null&&!sample&&crs!=null&&design.utmBounds()&&design.skipped==0&&plan.geometry.visibleCount(visible)>0);
+        filterBtn.setEnabled(!busy&&design!=null);layers.setEnabled(!busy&&design!=null);route.setEnabled(!busy&&crs!=null&&!sample);
+        modeBtn.setText(orbit?"2D":"3D");panBtn.setEnabled(orbit);panBtn.setText(panMode?"Orbit":"Geser");
+        message.setText(busy?"Membaca file…":sample?"Data sintetis · AR lapangan mati.":design==null?"DXF ASCII / STR biner. DWG belum didukung.":design.skipped>0?"Impor sebagian · AR mati.":!design.utmBounds()?"Koordinat di luar rentang UTM.":orbit?"Model string 3D · tanpa permukaan TIN.": "Denah lokal · AR bukan survei.");
+    }
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);showPlan();}
+    EditText number(String hint,Double initial){
+        EditText e=new EditText(this);e.setTextSize(14);e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);e.setSingleLine(true);e.setHint(hint);
+        if(initial!=null)e.setText(Double.toString(initial));return e;
+    }
+    double value(EditText e){return Double.parseDouble(e.getText().toString().trim());}
+    void chooseElevation(){
+        if(design==null||busy)return;
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),0,dp(20),0);
+        EditText low=number("RL minimum (m)",window.all()?design.minZ:window.min),high=number("RL maksimum (m)",window.all()?design.maxZ:window.max);
+        content.addView(low);content.addView(high);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Filter elevasi RL").setMessage("Segmen yang melintasi batas dipotong pada nilai RL; file asli tidak berubah. GeoJSON 2D tidak difilter.").setView(content)
+            .setNegativeButton("Batal",null).setNeutralButton("Semua RL",(x,y)->{window=Geometry.Window.ALL;plan.setWindow(window);refresh();}).setPositiveButton("Terapkan",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{window=Geometry.Window.finite(value(low),value(high));plan.setWindow(window);refresh();d.dismiss();}catch(IllegalArgumentException err){high.setError("RL minimum ≤ maksimum, angka valid");}
+        }));d.show();
     }
     void chooseCrs(){
         if(busy)return;
@@ -67,8 +112,8 @@ public final class MainActivity extends Activity {
             try{
                 if(!ack.isChecked()||rg.getCheckedRadioButtonId()==-1)throw new IllegalArgumentException("Konfirmasi datum dan hemisfer");
                 Utm.Crs next=new Utm.Crs(Integer.parseInt(z.getText().toString().trim()),rg.getCheckedRadioButtonId()==s.getId());
-                if(sample||crs==null||next.epsg()!=crs.epsg()){datasets.clear();design=null;routes=null;visible.clear();name=routeName="";sample=false;}
-                crs=next;plan.setData(design,routes,visible);refresh();dialog.dismiss();
+                if(sample||crs==null||next.epsg()!=crs.epsg()){datasets.clear();design=null;routes=null;visible.clear();name=routeName="";sample=false;window=Geometry.Window.ALL;}
+                crs=next;plan.setData(design,routes,visible,window);refresh();dialog.dismiss();
             }catch(IllegalArgumentException e){z.setError("Masukkan zona 1–60, hemisfer dan konfirmasi datum");}
         }));dialog.show();
     }
@@ -89,7 +134,7 @@ public final class MainActivity extends Activity {
     void clearDesign(){
         if(busy||design==null)return;
         new AlertDialog.Builder(this).setTitle("Hapus semua desain?").setMessage("File asli tidak dihapus.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(d,w)->{
-            datasets.clear();design=null;visible.clear();name="";if(sample)crs=null;sample=false;plan.setData(null,routes,visible);refresh();
+            datasets.clear();design=null;visible.clear();name="";window=Geometry.Window.ALL;if(sample)crs=null;sample=false;plan.setData(null,routes,visible,window);refresh();
         }).show();
     }
     @Override public void onActivityResult(int request,int result,Intent data){
@@ -106,7 +151,7 @@ public final class MainActivity extends Activity {
         busy=true;refresh();executor.execute(()->{
             if(request==ROUTE){
                 try{Uri u=uris.get(0);String file=filename(u);Design loaded=GeoRoutes.read(new String(readBytes(u),StandardCharsets.UTF_8),selected);
-                    runOnUiThread(()->{if(isDestroyed())return;busy=false;routes=loaded;routeName=file;plan.setData(design,routes,visible);refresh();});
+                    runOnUiThread(()->{if(isDestroyed())return;busy=false;routes=loaded;routeName=file;plan.setData(design,routes,visible,window);refresh();});
                 }catch(Exception ex){runOnUiThread(()->{if(isDestroyed())return;busy=false;refresh();report("Impor gagal",ex.getMessage());});}
                 return;
             }
@@ -128,7 +173,7 @@ public final class MainActivity extends Activity {
                 if(isDestroyed())return;busy=false;
                 if(ok>0){datasets.clear();datasets.putAll(previous);design=combined;sample=false;name=datasets.size()+" file desain";
                     visible.retainAll(design.layers());for(String layer:design.layers())if(!oldLayers.contains(layer))visible.add(layer);
-                    plan.setData(design,routes,visible);
+                    plan.setData(design,routes,visible,window);
                 }
                 refresh();if(!errors.isEmpty())report(ok+" file ditambahkan · "+errors.size()+" gagal",android.text.TextUtils.join("\n",errors));
             });
@@ -136,19 +181,75 @@ public final class MainActivity extends Activity {
     }
     void report(String title,String text){new AlertDialog.Builder(this).setTitle(title).setMessage(text==null?"Format file tidak didukung":text).setPositiveButton("Tutup",null).show();}
     void loadExample(){
-        if(busy)return;datasets.clear();crs=new Utm.Crs(50,true);sample=true;routes=null;name="Pit sintetis";List<Design.StringLine> d=new ArrayList<>();
+        if(busy)return;datasets.clear();crs=new Utm.Crs(50,true);sample=true;routes=null;window=Geometry.Window.ALL;name="Pit sintetis";List<Design.StringLine> d=new ArrayList<>();
         for(int j=0;j<5;j++){
             List<Design.Vertex> p=new ArrayList<>();double r=110-j*16;
             for(int i=0;i<18;i++){double a=2*Math.PI*i/18;double f=1+.12*Math.sin(a*3);p.add(new Design.Vertex(500000+r*f*Math.cos(a),9100000+.72*r*f*Math.sin(a),130-j*10));}
             d.add(new Design.StringLine(j%2==0?"CREST":"TOE",p,true));
-        }design=new Design(d,0,6);visible=new HashSet<>(design.layers());plan.setData(design,null,visible);refresh();
+        }design=new Design(d,0,6);visible=new HashSet<>(design.layers());plan.setData(design,null,visible,window);refresh();
     }
     void chooseLayers(){
-        if(design==null)return;String[] a=design.layers().toArray(new String[0]);boolean[] checked=new boolean[a.length];for(int i=0;i<a.length;i++)checked[i]=visible.contains(a[i]);
-        new AlertDialog.Builder(this).setTitle("Layer desain").setMultiChoiceItems(a,checked,(d,i,on)->{if(on)visible.add(a[i]);else visible.remove(a[i]);plan.invalidate();refresh();}).setPositiveButton("Tutup",null).show();
+        if(design==null)return;
+        Set<String> all=design.layers();Set<String> draft=new HashSet<>(visible);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(4),dp(16),0);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Cari file / layer");search.setTextSize(14);body.addView(search);
+        LinearLayout buttons=row();body.addView(buttons);
+        ScrollView scroll=new ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);body.addView(scroll,new LinearLayout.LayoutParams(-1,dp(270)));
+        Runnable build=()->{
+            list.removeAllViews();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+            Map<String,List<String>> groups=new LinkedHashMap<>();
+            for(String l:all)if(l.toLowerCase(Locale.ROOT).contains(q)){
+                int slash=l.indexOf(" / ");String file=slash>=0?l.substring(0,slash):"Desain";
+                groups.computeIfAbsent(file,k->new ArrayList<>()).add(l);
+            }
+            for(Map.Entry<String,List<String>> g:groups.entrySet()){
+                CheckBox head=new CheckBox(this);head.setText(g.getKey());head.setTextColor(MINT);head.setTextSize(13);head.setChecked(draft.containsAll(g.getValue()));list.addView(head);
+                List<CheckBox> checks=new ArrayList<>();
+                for(String l:g.getValue()){
+                    CheckBox box=new CheckBox(this);int slash=l.indexOf(" / ");box.setText(slash<0?l:l.substring(slash+3));box.setPadding(dp(16),0,0,0);box.setTextSize(13);box.setChecked(draft.contains(l));
+                    box.setOnCheckedChangeListener((v,on)->{if(on)draft.add(l);else draft.remove(l);head.setChecked(draft.containsAll(g.getValue()));});
+                    checks.add(box);list.addView(box);
+                }
+                head.setOnClickListener(w->{boolean enable=head.isChecked();for(CheckBox box:checks)box.setChecked(enable);});
+            }
+            if(groups.isEmpty())list.addView(txt("Tidak ada layer yang cocok",13,WHITE,false));
+        };
+        addButton(buttons,button("Pilih semua",()->{draft.addAll(all);build.run();}));addButton(buttons,button("Sembunyikan",()->{draft.clear();build.run();}));
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){build.run();}public void afterTextChanged(Editable e){}});
+        build.run();
+        new AlertDialog.Builder(this).setTitle("Layer desain").setView(body).setNegativeButton("Batal",null).setPositiveButton("Terapkan",(d,w)->{
+            visible.clear();visible.addAll(draft);plan.invalidate();refresh();
+        }).show();
     }
     void requestAr(){
         if(!ar.isEnabled())return;
+        DeviceProfile profile=new DeviceProfile(this);
+        if(!profile.rear){report("Kamera tidak tersedia","Gunakan 2D/3D tanpa kamera.");return;}
+        new AlertDialog.Builder(this).setTitle("Mode tampilan kamera")
+            .setItems(new String[]{"GNSS + orientasi · pratinjau sensor","Simulasi manual · tanpa GPS / kompas"},(d,w)->{if(w==0)sensorDialog();else manualDialog();})
+            .setNegativeButton("Batal",null).show();
+    }
+    void manualDialog(){
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),0,dp(20),0);scroll.addView(content);
+        EditText e=number("Easting kamera (m)",null),n=number("Northing kamera (m)",null),z=number("RL kamera (m)",null),
+            h=number("Azimut grid, utara=0°",null),p=number("Tilt: 0° datar, + ke atas",0d);
+        for(EditText field:new EditText[]{e,n,z,h,p})content.addView(field);
+        CheckBox check=new CheckBox(this);check.setText("Ini simulasi pose input, bukan posisi terukur. Saya tidak akan menggunakannya sebagai panduan kerja.");content.addView(check);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Simulasi kamera manual").setMessage("Untuk perangkat tanpa GPS / kompas / ARCore. Masukkan koordinat, RL, dan orientasi kamera secara manual. Overlay tidak akan mengikuti posisi aktual.").setView(scroll)
+            .setNegativeButton("Batal",null).setPositiveButton("Buka",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                ManualPose pose=new ManualPose(value(e),value(n),value(z),value(h),value(p));
+                if(!pose.near(design))throw new IllegalArgumentException("Pose di luar area desain ±120 m");
+                if(!check.isChecked())throw new IllegalArgumentException("Konfirmasi simulasi diperlukan");
+                pendingManual=pose;pendingRl=pose.rl;d.dismiss();askPermission();
+            }catch(IllegalArgumentException err){p.setError(err.getMessage()==null?"Input tidak valid":err.getMessage());}
+        }));d.show();
+    }
+    void sensorDialog(){
+        if(!new DeviceProfile(this).sensorMode()){report("Sensor terbatas","Pratinjau GNSS memerlukan kamera belakang, GNSS dan rotation vector. Gunakan simulasi manual atau model 3D.");return;}
+        pendingManual=null;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),0,dp(20),0);
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);e.setSingleLine(true);e.setHint("RL kamera (meter)");content.addView(e);
         CheckBox check=new CheckBox(this);check.setText("Saya berada di titik aman; RL kamera sesuai datum Z desain. Ini bukan panduan kerja/survei.");content.addView(check);
@@ -158,14 +259,14 @@ public final class MainActivity extends Activity {
         }));d.show();
     }
     void askPermission(){
-        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.CAMERA,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSIONS);
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED||(pendingManual==null&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)){
+            requestPermissions(pendingManual!=null?new String[]{Manifest.permission.CAMERA}:new String[]{Manifest.permission.CAMERA,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},PERMISSIONS);
         }else openAr();
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){
-        super.onRequestPermissionsResult(r,p,g);if(r==PERMISSIONS){if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)openAr();else toast("Kamera dan lokasi presisi diperlukan");}
+        super.onRequestPermissionsResult(r,p,g);if(r==PERMISSIONS){if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED&&(pendingManual!=null||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED))openAr();else toast("Izin kamera / lokasi yang diperlukan belum diberikan");}
     }
-    void openAr(){if(design==null||sample||crs==null||preview!=null)return;preview=new ArPreview(this,design,visible,crs,pendingRl,this::showPlan);setContentView(preview);preview.start();}
+    void openAr(){if(design==null||sample||crs==null||preview!=null)return;preview=new ArPreview(this,design,visible,crs,pendingRl,window,pendingManual,this::showPlan);setContentView(preview);preview.start();}
     void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
     @Override public void onBackPressed(){if(preview!=null)showPlan();else super.onBackPressed();}
     @Override protected void onPause(){if(preview!=null)preview.stop();super.onPause();}

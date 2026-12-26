@@ -46,6 +46,20 @@ public final class MiningChecks {
         try{StrReader.read(Arrays.copyOf(binary,binary.length-1));throw new AssertionError("truncated STR accepted");}catch(IOException expected){}
         Map<String,Design> files=new LinkedHashMap<>();files.put("test.dxf",d);files.put("test.str",st);
         Design combined=ProjectDesign.merge(files);check(combined.vertices==9&&combined.lines.size()==4&&combined.layers().size()==3,"project merge");
-        System.out.println("UTM, DXF, Z, layer and camera clipping checks passed");
+        Geometry.Window band=Geometry.Window.finite(42,43);
+        Geometry sliced=Geometry.build(d,band);check(sliced.segments==1&&sliced.batches.size()==1,"RL cut selects correct segment");
+        double[] xyz=sliced.batches.get(0).xyz;
+        near(xyz[0],500012,1e-8,"RL clip east minimum");near(xyz[2],42,1e-9,"RL minimum");near(xyz[3],500018,1e-8,"RL clip east maximum");near(xyz[5],43,1e-9,"RL maximum");
+        check(Geometry.build(d,Geometry.Window.ALL).segments==4,"closed polygon segments preserved");
+        check(Geometry.build(d,Geometry.Window.finite(30,30)).segments==3,"level slice keeps true horizontal string");
+        check(Geometry.build(d,Geometry.Window.finite(1000,1001)).segments==0,"empty slice");
+        check(Geometry.build(st,Geometry.Window.ALL).segments==2,"batch preserves STR breaks");
+        try{Geometry.Window.finite(20,10);throw new AssertionError("inverted filter accepted");}catch(IllegalArgumentException expected){}
+        double[] view=new double[3];ManualPose manual=new ManualPose(500000,9100000,100,0,0);
+        manual.camera(500001,9100010,102,view);near(view[0],1,1e-9,"manual right");near(view[1],2,1e-9,"manual up");near(view[2],10,1e-9,"manual forward");
+        manual=new ManualPose(500000,9100000,100,90,0);manual.camera(500010,9100000,100,view);near(view[0],0,1e-9,"manual east center");near(view[2],10,1e-9,"manual east forward");
+        manual=new ManualPose(500000,9100000,100,0,45);manual.camera(500000,9100010,110,view);near(view[1],0,1e-8,"tilt center");near(view[2],Math.sqrt(200),1e-8,"tilt forward");
+        try{new ManualPose(500000,9100000,100,360,0);throw new AssertionError("invalid heading accepted");}catch(IllegalArgumentException expected){}
+        System.out.println("UTM, DXF, STR, project merge, layer batches, RL clipping, manual pose and camera clipping checks passed");
     }
 }

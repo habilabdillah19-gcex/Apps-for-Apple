@@ -31,10 +31,14 @@ assert find("EPSG:32750",False) is not None
 assert find("AR pratinjau").get("enabled")=="false"
 shot("02-pit")
 tap("Lapisan");assert find("CREST") is not None and find("TOE") is not None
-tap("CREST");tap("Tutup");shot("03-layer-filter")
+tap("CREST");tap("Terapkan");shot("03-layer-filter")
+tap("3D");assert find("2D") is not None;shot("04-model-3d")
+tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
+tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
 tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2);tap("Contoh sintetis")
-assert find("CONTOH SINTETIS",False) is not None;shot("04-tablet")
+assert find("CONTOH SINTETIS",False) is not None;shot("06-tablet")
+shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;shot("07-tablet-landscape")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, CRS dialog, tablet layout. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, RL filter, compatibility dialog, CRS dialog, tablet layout and resize. No live AR claimed.")
