@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.*;
 import android.hardware.*;
+import android.hardware.Camera;
 import android.location.*;
 import android.os.*;
 import android.view.*;
