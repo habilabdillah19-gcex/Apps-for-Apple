@@ -95,7 +95,7 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
         if(SensorManager.remapCoordinateSystem(raw,x,y,rotation)){rotationAt=SystemClock.elapsedRealtime();orientationGood=e.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;}
     }
     @Override public void onAccuracyChanged(Sensor s,int a){orientationGood=a>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM;}
-    void open(){
+    @SuppressLint("MissingPermission") void open(){
         if(!running||camera!=null)return;cameraError="";
         try{
             Camera.CameraInfo info=new Camera.CameraInfo();int id=-1;
@@ -117,7 +117,7 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
             camera.setPreviewTexture(cameraView.getSurfaceTexture());camera.startPreview();
         }catch(Exception e){release();cameraError="Kamera tidak dapat dibuka: "+e.getClass().getSimpleName();}
     }
-    void release(){ready=false;if(camera!=null){try{camera.stopPreview();}catch(RuntimeException ignored){}camera.release();camera=null;}}
+    void release(){ready=false;if(camera!=null){try{camera.stopPreview();}catch(RuntimeException ignored){}try{camera.release();}catch(RuntimeException ignored){}camera=null;}}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){open();}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture s,int w,int h){if(running){release();open();}}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s){release();return true;}

@@ -42,3 +42,32 @@ jobs:
           name: Mining.AR-Android-v2.0.0-alpha.1
           path: mining-android/dist/
           if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mining.AR-Android-v2.0.0-alpha.1
+          path: smoke-input
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify UI on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 3072 -no-snapshot -noaudio -no-boot-anim
+          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.1.apk smoke-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Mining.AR-UI-Smoke
+          path: smoke-output/

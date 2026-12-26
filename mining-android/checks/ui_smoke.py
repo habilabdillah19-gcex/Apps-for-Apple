@@ -1,0 +1,40 @@
+"""UI-only smoke checks, not live GNSS or field AR validation."""
+import subprocess,sys,time,re,xml.etree.ElementTree as ET
+from pathlib import Path
+apk=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
+pkg="com.habilabdillah.miningar"
+def adb(*a,check=True,timeout=30):
+    p=subprocess.run(["adb",*a],capture_output=True,timeout=timeout)
+    if check and p.returncode:raise RuntimeError(p.stderr.decode(errors="replace"))
+    return p.stdout
+def shell(*a):return adb("shell",*a)
+def nodes():
+    shell("uiautomator","dump","/sdcard/mining-ui.xml")
+    return list(ET.fromstring(adb("exec-out","cat","/sdcard/mining-ui.xml")).iter("node"))
+def find(label,exact=True):
+    for n in nodes():
+        t=n.get("text","")
+        if (t==label if exact else label in t):return n
+    return None
+def tap(label):
+    n=find(label);assert n is not None,label
+    a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
+    shell("input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.7)
+def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+adb("install","-g","-r",str(apk),timeout=90)
+shell("wm","size","540x1170");shell("wm","density","234")
+shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+assert find("Mining.AR") is not None;assert find("Zona UTM belum dipilih") is not None
+shot("01-home")
+tap("Contoh sintetis");assert find("CONTOH SINTETIS",False) is not None
+assert find("EPSG:32750",False) is not None
+assert find("AR pratinjau").get("enabled")=="false"
+shot("02-pit")
+tap("Lapisan");assert find("CREST") is not None and find("TOE") is not None
+tap("CREST");tap("Tutup");shot("03-layer-filter")
+tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
+shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
+shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2);tap("Contoh sintetis")
+assert find("CONTOH SINTETIS",False) is not None;shot("04-tablet")
+shell("wm","size","reset");shell("wm","density","reset")
+(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, CRS dialog, tablet layout. No live AR claimed.")

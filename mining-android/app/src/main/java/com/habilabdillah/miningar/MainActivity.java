@@ -130,6 +130,6 @@ public final class MainActivity extends Activity {
     void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
     @Override public void onBackPressed(){if(preview!=null)showPlan();else super.onBackPressed();}
     @Override protected void onPause(){if(preview!=null)preview.stop();super.onPause();}
-    @Override protected void onResume(){super.onResume();if(preview!=null)showPlan();}
+    @Override protected void onResume(){super.onResume();if(preview!=null&&!preview.running)showPlan();}
     @Override protected void onDestroy(){if(preview!=null)preview.stop();executor.shutdownNow();super.onDestroy();}
 }
