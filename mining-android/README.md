@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.1)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.2)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -16,3 +16,7 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 1. Validate actual DXF sample against trusted CAD and survey control.
 2. Add ARCore world tracking, alignment control points, elevation datum configuration, pose quality metrics and uncertainty visualization.
 3. Add terrain and bench strings, surfaces, cross sections, project persistence, internal GeoJSON route validation; evaluate supported DWG conversion workflows and external GNSS/RTK as optional.
+
+## Alpha.2
+- Multiple DXF/STR files per project, grouped by source filename and source layer/string. 100,000 total vertices, explicit clear action, duplicate filenames rejected.
+- Binary STR variant: zero origin header, five-byte zero prefix, big-endian string ID/N/E/RL records with terminated descriptions, explicit separators and END. Rejects unsupported variants rather than inventing geometry. No style-file interpretation; source IDs and descriptions preserved as layer labels. Inputs stay on the device. No actual mine files included in source or build.

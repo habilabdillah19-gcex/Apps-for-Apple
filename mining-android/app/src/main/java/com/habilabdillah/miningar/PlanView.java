@@ -29,7 +29,7 @@ final class PlanView extends View {
         for(float x=w/2%dp(32);x<w;x+=dp(32))c.drawLine(x,0,x,h,p);
         for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
         Design d=design!=null?design:routes;
-        if(d==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor desain DXF untuk mulai",w/2,h/2,p);return;}
+        if(d==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
         double scale=Math.min(Math.max(1,w-dp(54))/Math.max(20,d.maxE-d.minE),Math.max(1,h-dp(64))/Math.max(20,d.maxN-d.minN))*zoom;
         float cx=w/2+panX,cy=h/2+panY;c.save();c.clipRect(0,0,w,h);
         draw(c,design,scale,cx,cy,false);draw(c,routes,scale,cx,cy,true);

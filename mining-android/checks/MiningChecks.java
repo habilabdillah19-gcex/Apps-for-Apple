@@ -6,6 +6,17 @@ public final class MiningChecks {
     static void near(double a,double b,double t,String s){check(Math.abs(a-b)<=t,s+": "+a+" vs "+b);}
     static String dxf(String body){return "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"+body+"0\nENDSEC\n0\nEOF\n";}
     static String line="0\nLINE\n8\nCREST\n10\n500000\n20\n9100000\n30\n40\n11\n500030\n21\n9100010\n31\n45\n";
+    static void record(DataOutputStream out,int id,double n,double e,double z,String label)throws IOException{
+        out.writeInt(id);out.writeDouble(n);out.writeDouble(e);out.writeDouble(z);
+        out.writeBytes(label);out.writeByte(0);
+    }
+    static byte[] str()throws IOException{
+        ByteArrayOutputStream buffer=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(buffer);
+        out.writeBytes("synthetic,01-Jan-26,,test.ssi\r\n0,0,0,0,0,0,0\r\n");out.write(new byte[5]);
+        record(out,1,9100000,500000,100,",CREST");record(out,1,9100002,500003,105,",CREST");record(out,0,0,0,0,"");
+        record(out,1,9100010,500010,90,",CREST");record(out,1,9100012,500011,91,",CREST");record(out,0,0,0,0,"");record(out,0,0,0,0,"END");
+        return buffer.toByteArray();
+    }
     public static void main(String[] args)throws Exception{
         Utm.Crs north=new Utm.Crs(31,false),south=new Utm.Crs(31,true);
         near(north.forward(0,3).e,500000,.001,"central meridian easting");near(north.forward(0,3).n,0,.001,"equator north");
@@ -29,6 +40,12 @@ public final class MiningChecks {
         check(seg!=null,"near plane clip");near(seg[0],50,0,"center projection");
         check(Projection.segment(new double[]{0,0,-20},new double[]{0,0,-1},100,100,50,50)==null,"behind camera");
         check(Projection.segment(new double[]{200,0,20},new double[]{250,0,25},100,100,50,50)==null,"range gate");
+        byte[] binary=str();Design st=StrReader.read(binary);
+        check(st.lines.size()==2&&st.vertices==4&&st.lines.get(0).segments()==1&&st.lines.get(1).segments()==1,"STR separators never bridge");
+        near(st.lines.get(0).points.get(0).e,500000,0,"STR easting");near(st.lines.get(0).points.get(0).n,9100000,0,"STR northing");near(st.maxZ,105,0,"STR RL");
+        try{StrReader.read(Arrays.copyOf(binary,binary.length-1));throw new AssertionError("truncated STR accepted");}catch(IOException expected){}
+        Map<String,Design> files=new LinkedHashMap<>();files.put("test.dxf",d);files.put("test.str",st);
+        Design combined=ProjectDesign.merge(files);check(combined.vertices==9&&combined.lines.size()==4&&combined.layers().size()==3,"project merge");
         System.out.println("UTM, DXF, Z, layer and camera clipping checks passed");
     }
 }
