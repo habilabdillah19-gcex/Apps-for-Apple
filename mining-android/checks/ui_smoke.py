@@ -14,7 +14,7 @@ def nodes():
 def find(label,exact=True):
     for n in nodes():
         t=n.get("text","")
-        if (t==label if exact else label in t):return n
+        if (t.casefold()==label.casefold() if exact else label.casefold() in t.casefold()):return n
     return None
 def tap(label):
     n=find(label);assert n is not None,label
