@@ -64,7 +64,7 @@ tap("Layer aktif berasal dari satu permukaan. TIN ini interpolasi, bukan triangu
 tap("Buat");time.sleep(1.5);assert find("TIN interpolasi",False) is not None
 shot("04b-tin-preview")
 tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
-tap_desc("Pengaturan");tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
+tap_desc("Pengaturan");shot("05b-settings");tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
 tap("Data");tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
 tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not None;edit("Smoke_Project");tap("Simpan");time.sleep(1.5)
 assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")
@@ -86,14 +86,14 @@ shell("run-as",pkg,"mkdir","-p","files/projects")
 p=subprocess.run(["adb","shell","-T",f"run-as {pkg} sh -c 'cat > files/projects/Pit_Orthophoto_Contoh.marp'"],input=fixture.read_bytes(),capture_output=True,timeout=30)
 assert p.returncode==0,p.stderr.decode(errors="replace")
 shell("wm","size","540x1170");shell("wm","density","234");time.sleep(1.5)
-tap("Proyek");tap("Buka proyek");tap("Pit_Orthophoto_Contoh");time.sleep(1.5)
+tap("Proyek");shot("08b-projects");tap("Buka proyek");assert find_desc("Cari proyek") is not None;shot("08c-project-search");tap("Pit_Orthophoto_Contoh");time.sleep(1.5)
 assert find("Pit_Orthophoto_Contoh · tersimpan",False) is not None
 assert find("Peta").get("selected")=="true"
 shot("09-orthophoto-map")
 def digitize(points):
     a,b,c,d=bounds(find_desc("Denah UTM 2D / model string 3D"))
     for x,y in points:
-        shell("input","tap",str(round(a+(c-a)*x)),str(round(b+(d-b)*y)));time.sleep(.25)
+        shell("input","tap",str(round(a+(c-a)*x)),str(round((b+d)/2+(c-a)*(y-.5))));time.sleep(.25)
 def replace_edit(text):
     n=next((z for z in nodes() if z.get("class")=="android.widget.EditText"),None);assert n is not None
     hit(n);shell("input","keyevent","KEYCODE_MOVE_END")
@@ -103,7 +103,7 @@ def replace_edit(text):
 tap_desc("Ukur");tap("Garis · jarak horizontal")
 assert find("Simpan hasil").get("enabled")=="false"
 digitize([(0.16,0.30),(0.38,0.19),(0.68,0.24),(0.82,0.36)])
-assert find("Garis · 4 titik",False) is not None
+assert find("Garis · 4 titik",False) is not None;assert find("Lapisan") is None and find("Peta") is None
 tap("Urung");assert find("Garis · 3 titik",False) is not None
 digitize([(0.82,0.36)])
 shot("10-digitasi-garis")
@@ -120,11 +120,11 @@ tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("A
 # Verify reload, visibility and delete persist, and dark mode does not remove the objects.
 shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
 tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("Area pit") is not None
-tap_desc("Kelola Area pit");tap("Detail pengukuran");assert find("Jarak/luas horizontal",False) is not None;tap("Tutup")
+tap_desc("Kelola Area pit");shot("13b-result-menu");tap("Detail pengukuran");assert find("Jarak/luas horizontal",False) is not None;tap("Tutup")
 tap_desc("Hasil digitasi");tap_desc("Kelola Jalur inspeksi");tap("Sembunyikan");time.sleep(1.7)
 tap_desc("Hasil digitasi");assert find("tersembunyi",False) is not None;tap_desc("Kelola Jalur inspeksi");tap("Tampilkan");time.sleep(1.7)
 tap_desc("Pengaturan");tap("Tema · gunakan gelap");shot("14-dark-measurement")
 tap_desc("Pengaturan");tap("Tema · gunakan terang")
 shell("wm","size","1440x960");shell("wm","density","240");time.sleep(1.5);shot("15-tablet-measurement")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement digitization, undo, naming, saving, reload, visibility, details, orthophoto and light/dark screenshot. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement focus mode (navigation hidden), undo, naming, saving, reload, visibility, details, native task panels, project search, orthophoto and light/dark screenshot. No live AR claimed.")

@@ -36,17 +36,17 @@ jobs:
       - name: Verify APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.9.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.9.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.9.apk | tee /tmp/mining-badging.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.10.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.10.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.10.apk | tee /tmp/mining-badging.txt
           if grep -E "^ *uses-feature: name='android.hardware.(camera|location|sensor.compass)" /tmp/mining-badging.txt; then
             echo "Unexpected mandatory camera/location/compass feature"; exit 1
           fi
           grep -q "sdkVersion:'24'" /tmp/mining-badging.txt
-          (cd dist && sha256sum Mining.AR-v2.0.0-alpha.9.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum Mining.AR-v2.0.0-alpha.10.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.9
+          name: Mining.AR-Android-v2.0.0-alpha.10
           path: mining-android/dist/
           if-no-files-found: error
   smoke:
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.9
+          name: Mining.AR-Android-v2.0.0-alpha.10
           path: smoke-input
       - uses: actions/setup-java@v4
         with:
@@ -82,7 +82,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -memory 3072 -no-snapshot -noaudio -no-boot-anim
-          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.9.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
+          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.10.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
       - uses: actions/upload-artifact@v4
         if: always()
         with:

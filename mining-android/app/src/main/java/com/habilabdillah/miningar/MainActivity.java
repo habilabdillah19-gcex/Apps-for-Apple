@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     MiningUi ui=new MiningUi(false);boolean light,reduceMotion,wide;String workLabel="";
     final List<DigitizedShape> measurements=new ArrayList<>();final List<DigitizedShape.Point> draft=new ArrayList<>();
     boolean drawing=false,polygon=false;LinearLayout measureBar;TextView measureMetric,measureHint;Button measureBtn,resultsBtn,undoMeasure,saveMeasure,cancelMeasure;
-    LinearLayout layerPanel,contextBar;ScrollView layerScroll;ProgressBar progress;TextView selectionText;Button inspectBtn,swatchBtn,hideBtn;Button mapBtn,dataBtn,settingsBtn,analysisBtn,fitBtn;TextView projectTitle;boolean layerPanelDirty=true;String panelKey="";
+    LinearLayout layerPanel,contextBar,navRail,toolsRail,actionRail;ScrollView layerScroll;ProgressBar progress;TextView selectionText;Button inspectBtn,swatchBtn,hideBtn;Button mapBtn,dataBtn,settingsBtn,analysisBtn,fitBtn;TextView projectTitle;boolean layerPanelDirty=true;String panelKey="";
     static final int DXF=21,ROUTE=22,PERMISSIONS=23,RASTER=24,DEM=25,MAX_BYTES=20*1024*1024;
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     final Map<String,Design> datasets=new LinkedHashMap<>();
@@ -50,16 +50,57 @@ public final class MainActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=26&&light)flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(flags);
     }
-    TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(Math.max(10,size-1));t.setTextColor(color);t.setTypeface(Typeface.create(bold?"sans-serif-condensed-medium":"sans-serif-condensed",Typeface.NORMAL));return t;}
+    TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(Math.max(11,size-1));t.setTextColor(color);t.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));return t;}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     Button button(String label,Runnable r){
-        Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);ui.button(b,false,false,false);
+        Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);ui.button(b,false,false,true);
         b.setOnClickListener(v->r.run());return b;
     }
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(2),0,dp(2),0);row.addView(b,p);}
     void divider(LinearLayout parent){View line=new View(this);line.setBackgroundColor(ui.divider);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
     void labelLine(LinearLayout parent,String label){TextView t=txt(label,12,ui.secondary,true);t.setPadding(dp(4),dp(12),dp(4),dp(4));parent.addView(t);}
+    void icon(Button b,String kind,boolean above,int size){
+        MiningIcon d=ui.icon(this,kind,size,ui.text);
+        if(above)b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);
+        else b.setCompoundDrawablesRelativeWithIntrinsicBounds(d,null,null,null);
+        b.setCompoundDrawablePadding(dp(above?2:4));
+        if(above){b.setTextSize(10.5f);b.setGravity(Gravity.CENTER);}
+        ui.button(b,false,false,true);
+    }
+    void navItem(LinearLayout rail,Button b,String kind){
+        icon(b,kind,!wide,20);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(wide?48:56),1);lp.setMargins(dp(2),0,dp(2),0);rail.addView(b,lp);
+    }
+    /** A compact native task panel, with no per-row card chrome or proprietary interface assets. */
+    final class TaskPanel {
+        final Dialog dialog;final LinearLayout body;final LinearLayout outer;final ScrollView scroll;
+        TaskPanel(String title,String subtitle){
+            dialog=new Dialog(MainActivity.this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            outer=column();outer.setPadding(dp(16),dp(11),dp(16),dp(12));outer.setBackground(ui.shape(MainActivity.this,ui.panel,24));
+            View handle=new View(MainActivity.this);handle.setBackground(ui.shape(MainActivity.this,ui.divider,4));
+            LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(30),dp(4));hp.gravity=Gravity.CENTER_HORIZONTAL;hp.bottomMargin=dp(7);outer.addView(handle,hp);
+            LinearLayout head=row();LinearLayout titles=column();TextView h=txt(title,21,ui.text,true);titles.addView(h);
+            if(subtitle!=null&&!subtitle.isEmpty())titles.addView(txt(subtitle,12,ui.secondary,false));
+            head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));Button close=button("Tutup",dialog::dismiss);close.setTextSize(12);close.setTextColor(ui.secondary);head.addView(close,new LinearLayout.LayoutParams(dp(60),dp(48)));outer.addView(head);
+            scroll=new ScrollView(MainActivity.this){
+                @Override protected void onMeasure(int w,int h){int max=Math.min(dp(560),Math.round(getResources().getDisplayMetrics().heightPixels*.66f));if(MeasureSpec.getMode(h)!=MeasureSpec.UNSPECIFIED)max=Math.min(max,MeasureSpec.getSize(h));super.onMeasure(w,MeasureSpec.makeMeasureSpec(max,MeasureSpec.AT_MOST));}
+            };scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);
+            body=column();body.setPadding(0,dp(5),0,dp(5));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));outer.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+            dialog.setContentView(outer);
+        }
+        void section(String title){TextView t=txt(title,12,ui.secondary,true);t.setPadding(dp(2),dp(14),0,dp(5));body.addView(t);}
+        void hint(String value){TextView t=txt(value,13,ui.secondary,false);t.setPadding(dp(2),dp(12),dp(2),dp(12));body.addView(t);}
+        void item(String kind,String name,String sub,int color,Runnable action){panelRow(body,kind,name,sub,color,()->{dialog.dismiss();action.run();});}
+        void show(){dialog.show();Window w=dialog.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));w.setDimAmount(.24f);w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);w.setLayout(wide?Math.min(dp(480),getResources().getDisplayMetrics().widthPixels-dp(28)):getResources().getDisplayMetrics().widthPixels-dp(16),-2);}}
+    }
+    void panelRow(LinearLayout body,String kind,String name,String sub,int color,Runnable action){
+        LinearLayout line=row();line.setMinimumHeight(dp(sub==null?48:58));line.setPadding(dp(5),dp(6),dp(5),dp(6));line.setBackground(ui.touch(this,Color.TRANSPARENT,12));line.setClickable(true);line.setFocusable(true);
+        ImageView iv=new ImageView(this);iv.setImageDrawable(ui.icon(this,kind,21,color));line.addView(iv,new LinearLayout.LayoutParams(dp(30),dp(24)));
+        LinearLayout detail=column();detail.setPadding(dp(10),0,dp(10),0);TextView nameView=txt(name,15,ui.text,false);nameView.setMaxLines(2);nameView.setEllipsize(TextUtils.TruncateAt.END);detail.addView(nameView);
+        if(sub!=null){TextView ss=txt(sub,12,ui.secondary,false);ss.setMaxLines(2);detail.addView(ss);}
+        line.addView(detail,new LinearLayout.LayoutParams(0,-2,1));ImageView chev=new ImageView(this);chev.setImageDrawable(ui.icon(this,"chevron",16,ui.secondary));line.addView(chev,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        line.setOnClickListener(v->action.run());body.addView(line,new LinearLayout.LayoutParams(-1,-2));
+    }
     void showPlan(){
         if(preview!=null){preview.stop();preview=null;}
         if(corePreview!=null){corePreview.stop();corePreview=null;}
@@ -75,18 +116,19 @@ public final class MainActivity extends Activity {
         plan.setPalette(ui);plan.onDigitize=this::addMeasurePoint;plan.setMeasurements(measurements,draft,drawing,polygon);
         root=column();root.setBackgroundColor(ui.background);
         LinearLayout header=row();header.setPadding(dp(12),dp(4),dp(8),dp(4));header.setBackgroundColor(ui.panel);
-        TextView brand=txt("Mining.AR",wide?22:19,ui.accent,true);header.addView(brand,new LinearLayout.LayoutParams(-2,-2));
-        LinearLayout title=column();title.setPadding(dp(12),0,dp(4),0);
-        projectTitle=txt("",13,ui.text,true);projectTitle.setSingleLine();projectTitle.setEllipsize(TextUtils.TruncateAt.END);title.addView(projectTitle);
-        crsLabel=txt("",11,ui.secondary,false);crsLabel.setSingleLine();crsLabel.setEllipsize(TextUtils.TruncateAt.END);crsLabel.setOnClickListener(v->{if(!busy&&!drawing)chooseCrs();});title.addView(crsLabel);
+        ImageView mark=new ImageView(this);mark.setImageDrawable(ui.icon(this,"pit",29,ui.accent));header.addView(mark,new LinearLayout.LayoutParams(dp(30),dp(32)));
+        LinearLayout title=column();title.setPadding(dp(8),0,dp(5),0);
+        TextView brand=txt("Mining.AR",wide?20:18,ui.text,true);title.addView(brand);
+        projectTitle=txt("",13,ui.secondary,false);projectTitle.setSingleLine();projectTitle.setEllipsize(TextUtils.TruncateAt.END);title.addView(projectTitle);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        settingsBtn=button(wide?"Pengaturan":"⚙",this::settingsMenu);settingsBtn.setContentDescription("Pengaturan");header.addView(settingsBtn,new LinearLayout.LayoutParams(dp(wide?112:48),dp(48)));
-        root.addView(header,new LinearLayout.LayoutParams(-1,dp(60)));divider(root);
-        LinearLayout nav=row();nav.setPadding(dp(4),dp(4),dp(4),dp(4));nav.setBackgroundColor(ui.panel);
+        crsLabel=txt("",11,ui.secondary,false);crsLabel.setTypeface(Typeface.MONOSPACE);crsLabel.setMaxLines(2);crsLabel.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);crsLabel.setOnClickListener(v->{if(!busy&&!drawing)chooseCrs();});
+        header.addView(crsLabel,new LinearLayout.LayoutParams(dp(wide?160:105),-2));
+        settingsBtn=button("",this::settingsMenu);icon(settingsBtn,"settings",false,22);settingsBtn.setContentDescription("Pengaturan");header.addView(settingsBtn,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        root.addView(header,new LinearLayout.LayoutParams(-1,dp(58)));divider(root);
+        LinearLayout nav=navRail=row();nav.setPadding(dp(8),dp(4),dp(8),dp(4));nav.setBackgroundColor(ui.panel);
         projectBtn=button("Proyek",this::projectMenu);dataBtn=button("Data",this::dataMenu);mapBtn=button("Peta",()->switchView(false));modeBtn=button("3D",()->switchView(true));ar=button("AR",this::requestAr);ar.setContentDescription("AR pratinjau");analysisBtn=button("Analisis",this::volumeDialog);
-        for(Button b:new Button[]{projectBtn,dataBtn,mapBtn,modeBtn,ar})addButton(nav,b);
-        if(wide)addButton(nav,analysisBtn);
-        if(wide){root.addView(nav);divider(root);}
+        navItem(nav,projectBtn,"folder");navItem(nav,dataBtn,"data");navItem(nav,mapBtn,"map");navItem(nav,modeBtn,"cube");navItem(nav,ar,"ar");
+        if(wide){navItem(nav,analysisBtn,"mesh");root.addView(nav);divider(root);}
         LinearLayout main=row();main.setGravity(Gravity.TOP);
         root.addView(main,new LinearLayout.LayoutParams(-1,0,1));
         layerPanel=null;layerScroll=null;panelKey="";
@@ -98,32 +140,35 @@ public final class MainActivity extends Activity {
             main.addView(side,new LinearLayout.LayoutParams(dp(Math.min(270,config.screenWidthDp/3)),-1));View separator=new View(this);separator.setBackgroundColor(ui.divider);main.addView(separator,new LinearLayout.LayoutParams(dp(1),-1));
         }
         LinearLayout viewport=column();main.addView(viewport,new LinearLayout.LayoutParams(0,-1,1));
-        LinearLayout tools=row();tools.setPadding(dp(4),dp(4),dp(4),dp(4));tools.setBackgroundColor(ui.panel);
+        LinearLayout tools=toolsRail=row();tools.setPadding(dp(6),dp(1),dp(6),dp(1));tools.setBackgroundColor(ui.panel);
         layers=button(wide?"Kelola layer":"Lapisan",this::chooseLayers);rasterBtn=button("GeoTIFF",this::rasterMenu);filterBtn=button("Filter RL",this::chooseElevation);surfaceBtn=button("Mesh",this::surfaceMenu);
+        icon(layers,"layers",false,15);icon(rasterBtn,"raster",false,15);icon(filterBtn,"filter",false,15);icon(surfaceBtn,"mesh",false,15);
         for(Button b:new Button[]{layers,rasterBtn,filterBtn,surfaceBtn})addButton(tools,b);
         viewport.addView(tools);divider(viewport);
         FrameLayout planFrame=new FrameLayout(this);planFrame.addView(plan,new FrameLayout.LayoutParams(-1,-1));viewport.addView(planFrame,new LinearLayout.LayoutParams(-1,0,1));
-        contextBar=row();contextBar.setBackground(ui.shape(this,ui.elevated,12));contextBar.setPadding(dp(8),0,dp(4),0);
+        contextBar=row();contextBar.setBackground(ui.shape(this,ui.panel,16));contextBar.setElevation(dp(3));contextBar.setPadding(dp(8),0,dp(4),0);
         selectionText=txt("",12,ui.text,true);selectionText.setMaxLines(1);selectionText.setEllipsize(TextUtils.TruncateAt.END);contextBar.addView(selectionText,new LinearLayout.LayoutParams(0,-2,1));
         inspectBtn=button("Info",this::inspectSelection);swatchBtn=button("Warna",()->{if(!busy&&plan.selected!=null)chooseLayerColor(plan.selected.layer);});hideBtn=button("Hide",()->{if(!busy&&plan.selected!=null){visible.remove(plan.selected.layer);plan.select(null);layerChanged();}});hideBtn.setContentDescription("Sembunyikan layer terpilih");
         Button dismiss=button("×",()->plan.select(null));dismiss.setContentDescription("Batal pilih objek");
         for(Button b:new Button[]{inspectBtn,swatchBtn,hideBtn,dismiss})contextBar.addView(b,new LinearLayout.LayoutParams(dp(b==dismiss?48:60),dp(48)));
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);cp.setMargins(dp(8),0,dp(8),dp(40));planFrame.addView(contextBar,cp);
         plan.onSelection=v->updateSelectionUi();updateSelectionUi();
-        LinearLayout actions=row();actions.setBackgroundColor(ui.panel);actions.setPadding(dp(4),dp(4),dp(4),dp(4));
-        panBtn=button("Geser",()->{panMode=!panMode;plan.panMode=panMode;refresh();});fitBtn=button("Fit",()->plan.fit());Button plus=button("＋",()->plan.zoomBy(1.25f));plus.setContentDescription("Perbesar");Button minus=button("−",()->plan.zoomBy(.8f));minus.setContentDescription("Perkecil");
-        measureBtn=button("Ukur",this::measureMenu);resultsBtn=button("Hasil",this::showMeasurements);
+        LinearLayout actions=actionRail=row();actions.setBackgroundColor(ui.panel);actions.setPadding(dp(7),dp(1),dp(7),dp(1));
+        panBtn=button("Geser",()->{panMode=!panMode;plan.panMode=panMode;refresh();});fitBtn=button("Fit",()->plan.fit());Button plus=button("",()->plan.zoomBy(1.25f));plus.setContentDescription("Perbesar");Button minus=button("",()->plan.zoomBy(.8f));minus.setContentDescription("Perkecil");
+        icon(minus,"minus",false,20);icon(plus,"plus",false,20);icon(fitBtn,"fit",false,15);
+        measureBtn=button("Ukur",this::measureMenu);resultsBtn=button("Hasil",this::showMeasurements);icon(measureBtn,"ruler",false,18);icon(resultsBtn,"list",false,18);
         measureBtn.setContentDescription("Ukur");resultsBtn.setContentDescription("Hasil digitasi");
-        for(Button b:new Button[]{minus,plus,fitBtn,panBtn,measureBtn,resultsBtn})addButton(actions,b);
-        measureBar=column();measureBar.setPadding(dp(10),dp(5),dp(10),dp(5));measureBar.setBackgroundColor(ui.panel);
-        measureMetric=txt("",17,ui.text,true);measureMetric.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);measureBar.addView(measureMetric);
-        measureHint=txt("",11,ui.secondary,false);measureBar.addView(measureHint);
-        LinearLayout digitActions=row();undoMeasure=button("Urung",()->{if(!draft.isEmpty()){draft.remove(draft.size()-1);updateMeasureUi();}});saveMeasure=button("Simpan hasil",this::saveMeasureDialog);cancelMeasure=button("Batal",this::cancelMeasureDialog);
-        for(Button b:new Button[]{undoMeasure,saveMeasure,cancelMeasure})addButton(digitActions,b);measureBar.addView(digitActions);
+        for(Button b:new Button[]{minus,plus,fitBtn})actions.addView(b,new LinearLayout.LayoutParams(dp(b==fitBtn?62:48),dp(48)));
+        for(Button b:new Button[]{panBtn,measureBtn,resultsBtn})addButton(actions,b);
+        measureBar=column();measureBar.setPadding(dp(12),dp(8),dp(12),dp(5));measureBar.setBackgroundColor(ui.panel);
+        measureMetric=txt("",18,ui.text,true);measureMetric.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);measureBar.addView(measureMetric);
+        measureHint=txt("",12,ui.secondary,false);measureBar.addView(measureHint);
+        LinearLayout digitActions=row();digitActions.setPadding(0,dp(4),0,0);undoMeasure=button("Urung",()->{if(!draft.isEmpty()){draft.remove(draft.size()-1);updateMeasureUi();}});saveMeasure=button("Simpan hasil",this::saveMeasureDialog);cancelMeasure=button("Batal",this::cancelMeasureDialog);
+        digitActions.addView(cancelMeasure,new LinearLayout.LayoutParams(dp(60),dp(48)));digitActions.addView(undoMeasure,new LinearLayout.LayoutParams(dp(66),dp(48)));addButton(digitActions,saveMeasure);measureBar.addView(digitActions);
         viewport.addView(measureBar);divider(viewport);
         viewport.addView(actions);divider(viewport);
         LinearLayout info=column();info.setBackgroundColor(ui.panel);info.setPadding(dp(12),dp(5),dp(12),dp(5));
-        meta=txt("",11,ui.secondary,false);meta.setMaxLines(wide?2:2);meta.setEllipsize(TextUtils.TruncateAt.END);meta.setOnClickListener(v->report("Informasi proyek",meta.getText().toString()));info.addView(meta);
+        meta=txt("",11,ui.secondary,false);meta.setMaxLines(2);meta.setEllipsize(TextUtils.TruncateAt.END);meta.setOnClickListener(v->report("Informasi proyek",meta.getText().toString()));info.addView(meta);
         message=txt("",11,ui.warning,false);message.setPadding(0,dp(3),0,0);info.addView(message);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(ColorStateList.valueOf(ui.accent));progress.setVisibility(View.GONE);info.addView(progress,new LinearLayout.LayoutParams(-1,dp(4)));
         viewport.addView(info);
@@ -146,22 +191,29 @@ public final class MainActivity extends Activity {
     }
     void settingsMenu(){
         if(busy||drawing)return;
-        String[] entries={"Perangkat",light?"Tema · gunakan gelap":"Tema · gunakan terang",reduceMotion?"Gerak UI · normal":"Gerak UI · hemat", "Pilih zona UTM", "Tentang Mining.AR"};
-        new AlertDialog.Builder(this).setTitle("Pengaturan").setItems(entries,(d,i)->{
-            if(i==0)showDevice();
-            else if(i==1){light=!light;getPreferences(MODE_PRIVATE).edit().putBoolean("light_theme",light).apply();showPlan();if(!reduceMotion&&(android.os.Build.VERSION.SDK_INT<26||android.animation.ValueAnimator.areAnimatorsEnabled())){root.setAlpha(.90f);root.animate().alpha(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}}
-            else if(i==2){reduceMotion=!reduceMotion;getPreferences(MODE_PRIVATE).edit().putBoolean("reduce_motion",reduceMotion).apply();toast(reduceMotion?"Gerak UI hemat":"Gerak UI normal");}
-            else if(i==3)chooseCrs();
-            else report("Mining.AR · alpha.9","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan.");
-        }).setNegativeButton("Tutup",null).show();
+        TaskPanel panel=new TaskPanel("Pengaturan","Workspace dan preferensi perangkat");
+        panel.section("Tampilan");
+        panel.item("sun",light?"Tema · gunakan gelap":"Tema · gunakan terang",light?"Mode terang":"Mode gelap",ui.accent,()->{light=!light;getPreferences(MODE_PRIVATE).edit().putBoolean("light_theme",light).apply();showPlan();if(!reduceMotion&&(android.os.Build.VERSION.SDK_INT<26||android.animation.ValueAnimator.areAnimatorsEnabled())){root.setAlpha(.91f);root.animate().alpha(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();}});
+        panel.item("motion",reduceMotion?"Gerak UI · normal":"Gerak UI · hemat",reduceMotion?"Animasi dikurangi":"Animasi ringan",ui.secondary,()->{reduceMotion=!reduceMotion;getPreferences(MODE_PRIVATE).edit().putBoolean("reduce_motion",reduceMotion).apply();toast(reduceMotion?"Gerak UI hemat":"Gerak UI normal");});
+        panel.section("Perangkat dan koordinat");
+        panel.item("device","Perangkat","Periksa kamera, sensor dan dukungan ARCore",ui.secondary,this::showDevice);
+        panel.item("globe","Pilih zona UTM",crs==null?"Belum dipilih":"EPSG:"+crs.epsg(),ui.secondary,this::chooseCrs);
+        panel.section("Aplikasi");
+        panel.item("info","Tentang Mining.AR","2.0.0-alpha.10",ui.secondary,()->report("Mining.AR · alpha.10","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan."));
+        panel.show();
     }
     void dataMenu(){
-        if(busy||drawing)return;
-        String[] entries={"Pilih zona UTM","Impor DXF / STR","Impor GeoTIFF","Impor DEM aktual","Impor GeoJSON","Contoh sintetis","Informasi proyek","Analisis cut & fill","Hapus desain"};
-        new AlertDialog.Builder(this).setTitle("Data proyek").setItems(entries,(d,i)->{
-            if(i==0)chooseCrs();else if(i==1)pick(DXF);else if(i==2)pick(RASTER);else if(i==3)demDialog();
-            else if(i==4)pick(ROUTE);else if(i==5)loadExample();else if(i==6)report("Informasi proyek",meta.getText().toString());else if(i==7)volumeDialog();else clearDesign();
-        }).setNegativeButton("Tutup",null).show();
+        if(busy||drawing)return;TaskPanel p=new TaskPanel("Data proyek",null);
+        p.section("Sistem koordinat");p.item("globe","Pilih zona UTM",crs==null?"Belum dipilih":"EPSG:"+crs.epsg(),ui.secondary,this::chooseCrs);
+        p.section("Impor data");
+        p.item("layers","Impor DXF / STR","String desain tambang",ui.accent,()->pick(DXF));
+        p.item("raster","Impor GeoTIFF","Orthophoto georeferensi",ui.secondary,()->pick(RASTER));
+        p.item("mesh","Impor DEM aktual","Elevasi permukaan",ui.secondary,this::demDialog);
+        p.item("measureline","Impor GeoJSON","Rute internal",ui.secondary,()->pick(ROUTE));
+        p.section("Workspace");p.item("pit","Contoh sintetis",null,ui.secondary,this::loadExample);
+        p.item("info","Informasi proyek",null,ui.secondary,()->report("Informasi proyek",meta.getText().toString()));
+        p.item("mesh","Analisis cut & fill",null,ui.secondary,this::volumeDialog);
+        p.item("trash","Hapus desain",null,ui.warning,this::clearDesign);p.show();
     }
     void beginWork(String label){busy=true;workLabel=label;refresh();}
     void workerStage(String label){runOnUiThread(()->{if(!isDestroyed()&&busy){workLabel=label;message.setText(label);}});}
@@ -209,10 +261,11 @@ public final class MainActivity extends Activity {
     void resetMeasurements(){measurements.clear();draft.clear();drawing=false;polygon=false;if(plan!=null)plan.setMeasurements(measurements,draft,false,false);}
     void measureMenu(){
         if(busy||drawing||!canMeasure())return;
-        new AlertDialog.Builder(this).setTitle("Digitasi manual 2D").setItems(new String[]{"Garis · jarak horizontal","Poligon · luas dan keliling"},(d,i)->{
-            polygon=i==1;drawing=true;draft.clear();plan.select(null);refresh();
-        }).setNegativeButton("Batal",null).show();
+        TaskPanel p=new TaskPanel("Ukur di peta","Digitasi manual · grid UTM");
+        p.item("measureline","Garis · jarak horizontal","Ketuk dua titik atau lebih",ui.accent,()->startMeasure(false));
+        p.item("polygon","Poligon · luas dan keliling","Ketuk sedikitnya tiga titik",ui.light?0xff48743b:0xffb8dd91,()->startMeasure(true));p.show();
     }
+    void startMeasure(boolean area){polygon=area;drawing=true;draft.clear();plan.select(null);refresh();}
     void addMeasurePoint(DigitizedShape.Point p){
         if(!drawing||busy)return;if(draft.size()>=DigitizedShape.MAX_POINTS){toast("Maksimum 512 titik per objek");return;}
         if(!draft.isEmpty()&&DigitizedShape.distance(draft.get(draft.size()-1),p)<DigitizedShape.EPS){toast("Titik sudah dipilih");return;}
@@ -224,6 +277,9 @@ public final class MainActivity extends Activity {
         if(measureBar==null||plan==null)return;
         plan.setMeasurements(measurements,draft,drawing,polygon);
         measureBar.setVisibility(drawing&&!orbit?View.VISIBLE:View.GONE);
+        if(navRail!=null)navRail.setVisibility(drawing?View.GONE:View.VISIBLE);
+        if(toolsRail!=null)toolsRail.setVisibility(drawing?View.GONE:View.VISIBLE);
+        if(actionRail!=null)actionRail.setVisibility(drawing?View.GONE:View.VISIBLE);
         if(!drawing)return;
         boolean ready=draft.size()>=(polygon?3:2);boolean simple=!polygon||draft.size()<3||DigitizedShape.simple(draft);
         double distance=DigitizedShape.length(draft,polygon),area=polygon?DigitizedShape.area(draft):0;
@@ -247,47 +303,46 @@ public final class MainActivity extends Activity {
     }
     void persistMeasures(){changed();refresh();if(activeProject.isEmpty())saveAs();else saveProject(activeProject);}
     void showMeasurements(){
-        if(busy||drawing)return;LinearLayout body=column();body.setPadding(dp(14),dp(4),dp(14),dp(8));
-        TextView summary=txt(measurements.size()+" hasil · "+(dirty?"perubahan belum disimpan":"proyek lokal"),12,ui.secondary,false);body.addView(summary);
-        if(measurements.isEmpty())body.addView(txt("Belum ada hasil. Pilih Ukur untuk digitasi garis atau poligon.",14,ui.text,false));
-        else for(int i=0;i<measurements.size();i++){final int index=i;DigitizedShape m=measurements.get(i);
-            LinearLayout line=row();line.setPadding(0,dp(5),0,dp(5));Button icon=button(m.polygon?"▱":"⌁",()->{});icon.setEnabled(false);icon.setTextColor(m.polygon?(ui.light?0xff315c16:0xffc5e89c):ui.accent);line.addView(icon,new LinearLayout.LayoutParams(dp(42),dp(48)));
-            LinearLayout detail=column();detail.setPadding(dp(10),0,dp(4),0);TextView title=txt(m.name,15,ui.text,true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);detail.addView(title);
-            TextView metric=txt(m.metric(),13,m.polygon?(ui.light?0xff315c16:0xffc5e89c):ui.accent,true);metric.setTypeface(Typeface.MONOSPACE,Typeface.NORMAL);detail.addView(metric);
-            TextView meta=txt((m.polygon?"Poligon · keliling "+String.format(Locale.US,"%.2f m",m.length):"Garis")+" · "+m.points.size()+" titik"+(m.visible?"":" · tersembunyi"),11,ui.secondary,false);detail.addView(meta);line.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
-            Button more=button("⋯",()->{});more.setContentDescription("Kelola "+m.name);line.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));body.addView(line);divider(body);
-            // Listeners installed after the dialog is constructed below.
-            more.setTag(index);detail.setTag(index);
+        if(busy||drawing)return;TaskPanel panel=new TaskPanel("Hasil digitasi",measurements.size()+" hasil · "+(dirty?"perubahan belum disimpan":"proyek lokal"));
+        if(measurements.isEmpty())panel.hint("Belum ada hasil. Pilih Ukur untuk digitasi garis atau poligon.");
+        else for(int i=0;i<measurements.size();i++){
+            final int index=i;DigitizedShape m=measurements.get(i);int col=m.polygon?(ui.light?0xff48743b:0xffb8dd91):ui.accent;
+            LinearLayout line=row();line.setPadding(dp(3),dp(8),0,dp(8));line.setMinimumHeight(dp(65));
+            ImageView iv=new ImageView(this);iv.setImageDrawable(ui.icon(this,m.polygon?"polygon":"measureline",22,col));line.addView(iv,new LinearLayout.LayoutParams(dp(32),dp(26)));
+            LinearLayout detail=column();detail.setPadding(dp(7),0,dp(3),0);TextView title=txt(m.name,15,ui.text,true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);detail.addView(title);
+            TextView metric=txt(m.metric(),13,col,false);metric.setTypeface(Typeface.MONOSPACE);detail.addView(metric);
+            TextView desc=txt((m.polygon?"Poligon · keliling "+String.format(Locale.US,"%.2f m",m.length):"Garis")+" · "+m.points.size()+" titik"+(m.visible?"":" · tersembunyi"),12,ui.secondary,false);detail.addView(desc);
+            detail.setBackground(ui.touch(this,Color.TRANSPARENT,12));detail.setOnClickListener(v->{panel.dialog.dismiss();focusResult(index);});line.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
+            Button more=button("",()->{panel.dialog.dismiss();measurementActions(index);});icon(more,"more",false,20);more.setContentDescription("Kelola "+m.name);line.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            panel.body.addView(line);if(i+1<measurements.size())divider(panel.body);
         }
-        ScrollView sc=new ScrollView(this);sc.addView(body);
-        AlertDialog sheet=new AlertDialog.Builder(this).setTitle("Hasil digitasi").setView(sc).setPositiveButton("Tutup",null).create();sheet.show();
-        for(int i=0;i<body.getChildCount();i++)if(body.getChildAt(i) instanceof LinearLayout){LinearLayout line=(LinearLayout)body.getChildAt(i);if(line.getChildCount()!=3)continue;View detail=line.getChildAt(1),more=line.getChildAt(2);if(!(more.getTag() instanceof Integer))continue;int idx=(Integer)more.getTag();more.setOnClickListener(v->{sheet.dismiss();measurementActions(idx);});detail.setOnClickListener(v->{sheet.dismiss();focusResult(idx);});}
-        if(!wide&&sheet.getWindow()!=null){sheet.getWindow().setGravity(Gravity.BOTTOM);sheet.getWindow().setLayout(-1,-2);}
+        panel.show();
     }
     void focusResult(int index){if(index<0||index>=measurements.size())return;DigitizedShape m=measurements.get(index);if(!m.visible){toast("Tampilkan objek terlebih dahulu");measurementActions(index);return;}if(orbit)switchView(false);plan.focusMeasurement(m);}
     void measurementActions(int index){
         if(busy||index<0||index>=measurements.size())return;DigitizedShape m=measurements.get(index);
-        String[] items={"Zoom ke objek","Detail pengukuran",m.visible?"Sembunyikan":"Tampilkan","Ubah nama","Hapus"};
-        new AlertDialog.Builder(this).setTitle(m.name).setItems(items,(d,i)->{
-            if(i==0)focusResult(index);else if(i==1)report(m.name,m.metric()+(m.polygon?String.format(Locale.US,"\nKeliling: %.2f m",m.length):"")+"\n"+m.points.size()+" titik · EPSG:"+crs.epsg()+"\nJarak/luas horizontal pada grid UTM. Bukan jarak lereng atau hasil survei.");
-            else if(i==2){measurements.set(index,m.show(!m.visible));persistMeasures();}
-            else if(i==3){EditText input=new EditText(this);input.setSingleLine(true);input.setText(m.name);AlertDialog rename=new AlertDialog.Builder(this).setTitle("Ubah nama").setView(input).setNegativeButton("Batal",null).setPositiveButton("Simpan",null).create();rename.setOnShowListener(a->rename.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{measurements.set(index,m.rename(input.getText().toString()));rename.dismiss();persistMeasures();}catch(IllegalArgumentException e){input.setError(e.getMessage());}}));rename.show();}
-            else new AlertDialog.Builder(this).setTitle("Hapus hasil digitasi?").setMessage(m.name+" akan dihapus dari proyek, bukan dari file desain asli.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(a,b)->{measurements.remove(index);persistMeasures();}).show();
-        }).setNegativeButton("Kembali",(d,i)->showMeasurements()).show();
+        TaskPanel p=new TaskPanel(m.name,m.metric());
+        p.item("fit","Zoom ke objek",null,ui.secondary,()->focusResult(index));p.item("info","Detail pengukuran",null,ui.secondary,()->report(m.name,m.metric()+(m.polygon?String.format(Locale.US,"\nKeliling: %.2f m",m.length):"")+"\n"+m.points.size()+" titik · EPSG:"+crs.epsg()+"\nJarak/luas horizontal pada grid UTM. Bukan jarak lereng atau hasil survei."));
+        p.item("layers",m.visible?"Sembunyikan":"Tampilkan",null,ui.secondary,()->{measurements.set(index,m.show(!m.visible));persistMeasures();});
+        p.item("data","Ubah nama",null,ui.secondary,()->{EditText input=new EditText(this);input.setSingleLine(true);input.setText(m.name);AlertDialog rename=new AlertDialog.Builder(this).setTitle("Ubah nama").setView(input).setNegativeButton("Batal",null).setPositiveButton("Simpan",null).create();rename.setOnShowListener(a->rename.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{measurements.set(index,m.rename(input.getText().toString()));rename.dismiss();persistMeasures();}catch(IllegalArgumentException e){input.setError(e.getMessage());}}));rename.show();});
+        p.item("trash","Hapus",null,ui.warning,()->new AlertDialog.Builder(this).setTitle("Hapus hasil digitasi?").setMessage(m.name+" akan dihapus dari proyek, bukan dari file desain asli.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(a,b)->{measurements.remove(index);persistMeasures();}).show());
+        p.item("list","Kembali",null,ui.secondary,this::showMeasurements);p.show();
     }
     void changed(){dirty=true;}
     void remember(String project){getPreferences(MODE_PRIVATE).edit().putString("last_project",project).apply();}
     void projectMenu(){
-        if(busy||drawing)return;
-        String[] options={"Simpan proyek","Simpan sebagai…","Buka proyek","Proyek baru","Kelola proyek tersimpan",rlLabels?"Sembunyikan label RL":"Tampilkan label RL"};
-        new AlertDialog.Builder(this).setTitle("Proyek Mining.AR").setItems(options,(d,i)->{
-            if(i==0){if(activeProject.isEmpty())saveAs();else saveProject(activeProject);}
-            else if(i==1)saveAs();
-            else if(i==2)pickProject(false);
-            else if(i==3)discardThen(this::newProject);
-            else if(i==4)pickProject(true);
-            else{rlLabels=!rlLabels;plan.setStyles(colors,rlLabels);changed();refresh();}
-        }).setNegativeButton("Tutup",null).show();
+        if(busy||drawing)return;TaskPanel p=new TaskPanel("Proyek",activeProject.isEmpty()?"Workspace lokal":activeProject);
+        p.section("Workspace aktif");
+        p.item("save","Simpan proyek",dirty?"Perubahan belum disimpan":"Snapshot lokal",ui.accent,()->{if(activeProject.isEmpty())saveAs();else saveProject(activeProject);});
+        p.item("data","Simpan sebagai…",null,ui.secondary,this::saveAs);
+        p.item("plus","Proyek baru",null,ui.accent,()->discardThen(this::newProject));
+        p.section("Proyek tersimpan");
+        List<String> names=projects.names();p.item("search","Buka proyek",names.size()+" proyek lokal",ui.secondary,()->pickProject(false));
+        // Direct access to actual recent snapshots, not a fabricated history.
+        names.sort((a,b)->Long.compare(projects.path(b).lastModified(),projects.path(a).lastModified()));
+        for(int i=0;i<Math.min(3,names.size());i++){String n=names.get(i);p.item("folder",n,n.equals(activeProject)?"Aktif":null,ui.secondary,()->discardThen(()->openProject(n)));}
+        p.item("trash","Kelola proyek tersimpan",null,ui.secondary,()->pickProject(true));
+        p.section("Tampilan");p.item("layers",rlLabels?"Sembunyikan label RL":"Tampilkan label RL",null,ui.secondary,()->{rlLabels=!rlLabels;plan.setStyles(colors,rlLabels);changed();refresh();});p.show();
     }
     void discardThen(Runnable action){
         if(!dirty||!hasProjectData()&&activeProject.isEmpty()){action.run();return;}
@@ -319,15 +374,17 @@ public final class MainActivity extends Activity {
         });
     }
     void pickProject(boolean deleting){
-        String[] names=projects.names().toArray(new String[0]);
-        if(names.length==0){report("Proyek tersimpan","Belum ada proyek offline.");return;}
-        new AlertDialog.Builder(this).setTitle(deleting?"Hapus snapshot proyek":"Buka proyek offline").setItems(names,(d,i)->{
-            String n=names[i];
-            if(deleting)new AlertDialog.Builder(this).setTitle("Hapus "+n+"?").setMessage("Hanya snapshot di Mining.AR yang dihapus. File sumber tidak berubah.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(x,y)->{
-                projects.delete(n);if(n.equals(activeProject)){activeProject="";dirty=hasProjectData();remember("");refresh();}toast("Snapshot dihapus");
-            }).show();
-            else discardThen(()->openProject(n));
-        }).setNegativeButton("Batal",null).show();
+        List<String> names=projects.names();if(names.isEmpty()){report("Proyek tersimpan","Belum ada proyek offline.");return;}
+        TaskPanel p=new TaskPanel(deleting?"Hapus snapshot proyek":"Buka proyek offline",names.size()+" proyek · tersimpan di perangkat");
+        EditText search=new EditText(this);search.setTextSize(14);search.setSingleLine(true);search.setHint("Cari proyek");search.setContentDescription("Cari proyek");search.setTextColor(ui.text);search.setHintTextColor(ui.secondary);search.setPadding(dp(12),0,dp(12),0);search.setBackground(ui.shape(this,ui.elevated,16));
+        p.body.addView(search,new LinearLayout.LayoutParams(-1,dp(48)));LinearLayout list=column();p.body.addView(list);
+        Runnable filter=()->{list.removeAllViews();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);int count=0;
+            for(String n:names)if(n.toLowerCase(Locale.ROOT).contains(q)){count++;panelRow(list,deleting?"trash":"folder",n,n.equals(activeProject)?"Aktif":null,deleting?ui.warning:ui.secondary,()->{p.dialog.dismiss();
+                if(deleting)new AlertDialog.Builder(this).setTitle("Hapus "+n+"?").setMessage("Hanya snapshot di Mining.AR yang dihapus. File sumber tidak berubah.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(x,y)->{
+                    projects.delete(n);if(n.equals(activeProject)){activeProject="";dirty=hasProjectData();remember("");refresh();}toast("Snapshot dihapus");
+                }).show();else discardThen(()->openProject(n));});
+            }if(count==0){TextView t=txt("Tidak ada proyek cocok",13,ui.secondary,false);t.setPadding(dp(8),dp(16),dp(8),dp(16));list.addView(t);}
+        };watch(search,filter);filter.run();p.outer.setFocusableInTouchMode(true);p.outer.requestFocus();p.show();
     }
     void openProject(String title){
         if(busy)return;beginWork("Membaca snapshot proyek…");executor.execute(()->{
@@ -361,8 +418,8 @@ public final class MainActivity extends Activity {
         surfaceBtn.setEnabled(!busy&&!drawing);rasterBtn.setEnabled(!busy&&!drawing);filterBtn.setEnabled(!busy&&!drawing&&design!=null);layers.setEnabled(!busy&&!drawing&&design!=null);
         mapBtn.setEnabled(!busy&&!drawing);modeBtn.setEnabled(!busy&&!drawing&&(design!=null||activeSurface()!=null));panBtn.setEnabled(orbit&&!busy);panBtn.setText(panMode?"Orbit":"Geser");
         ui.nav(mapBtn,!orbit);ui.nav(modeBtn,orbit);ui.nav(projectBtn,false);ui.nav(dataBtn,false);ui.nav(ar,false);ui.nav(analysisBtn,false);
-        ui.button(filterBtn,!window.all(),false,false);ui.button(rasterBtn,raster!=null&&rasterOn,false,false);ui.button(surfaceBtn,activeSurface()!=null&&orbit,false,false);
-        measureBtn.setVisibility(orbit?View.GONE:View.VISIBLE);resultsBtn.setVisibility(orbit?View.GONE:View.VISIBLE);panBtn.setVisibility(orbit?View.VISIBLE:View.GONE);measureBtn.setEnabled(!busy&&!drawing&&canMeasure());resultsBtn.setEnabled(!busy&&!drawing);ui.button(measureBtn,drawing,!drawing,false);updateMeasureUi();progress.setVisibility(busy?View.VISIBLE:View.GONE);if(plan.selected!=null&&!visible.contains(plan.selected.layer))plan.select(null);updateSelectionUi();renderSidebar();
+        ui.button(layers,false,false,true);ui.button(filterBtn,!window.all(),false,true);ui.button(rasterBtn,raster!=null&&rasterOn,false,true);ui.button(surfaceBtn,activeSurface()!=null&&orbit,false,true);
+        measureBtn.setVisibility(orbit?View.GONE:View.VISIBLE);resultsBtn.setVisibility(orbit?View.GONE:View.VISIBLE);panBtn.setVisibility(orbit?View.VISIBLE:View.GONE);measureBtn.setEnabled(!busy&&!drawing&&canMeasure());resultsBtn.setEnabled(!busy&&!drawing);ui.button(measureBtn,drawing,!drawing,false);ui.button(resultsBtn,false,false,true);updateMeasureUi();progress.setVisibility(busy?View.VISIBLE:View.GONE);if(plan.selected!=null&&!visible.contains(plan.selected.layer))plan.select(null);updateSelectionUi();renderSidebar();
         message.setText(busy?workLabel:activeSurface()!=null&&orbit?(activeSurface().dem?"DEM sampel · bukan survei.":"TIN interpolasi · bukan breakline terikat.")+(sample?" · sintetis":""):sample?"Data sintetis · AR lapangan mati.":design==null?(raster==null?"DXF ASCII / STR biner. DWG belum didukung.":"Raster 2D · impor DXF / STR untuk overlay."):design.skipped>0?"Impor sebagian · AR mati.":!design.utmBounds()?"Koordinat di luar rentang UTM.":orbit?"Model string 3D · tanpa permukaan TIN.": raster!=null&&!raster.overlaps(design)?"Raster tidak beririsan dengan desain. Periksa CRS/cakupan.": "Denah lokal · AR bukan survei.");
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);showPlan();}

@@ -90,7 +90,7 @@ final class PlanView extends View {
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
     static int color(String layer){return LayerStyle.color(layer,Collections.emptyMap());}
     @Override protected void onDraw(Canvas c){
-        super.onDraw(c);c.drawColor(palette.background);float w=getWidth(),h=getHeight();
+        super.onDraw(c);c.drawColor(palette.canvas);float w=getWidth(),h=getHeight();
         p.setColor(palette.grid);p.setStrokeWidth(1);
         if(!orbit){
             for(float x=w/2%dp(32);x<w;x+=dp(32))c.drawLine(x,0,x,h,p);
@@ -130,7 +130,7 @@ final class PlanView extends View {
             p.setTextAlign(Paint.Align.LEFT);p.setStrokeWidth(dp(1.5f));
             double raw=dp(92)/scale,power=Math.pow(10,Math.floor(Math.log10(raw))),metres=(raw/power>=5?5:raw/power>=2?2:1)*power;float length=(float)(metres*scale),x=dp(14),ybar=h-dp(19);
             c.drawLine(x,ybar,x+length,ybar,p);c.drawLine(x,ybar-dp(5),x,ybar,p);c.drawLine(x+length,ybar-dp(5),x+length,ybar,p);
-            c.drawText(String.format(Locale.US,"%g m",metres),x,ybar-dp(8),p);p.clearShadowLayer();
+            c.drawText(String.format(Locale.US,metres>=1?"%.0f m":"%.2f m",metres),x,ybar-dp(8),p);p.clearShadowLayer();
         }
         p.setColor(rasterVisible()?WHITE:palette.text);p.setTextAlign(Paint.Align.RIGHT);
         if(rasterVisible())p.setShadowLayer(dp(2),0,dp(1),0xb5000000);
