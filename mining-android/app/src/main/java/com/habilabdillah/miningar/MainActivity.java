@@ -58,6 +58,10 @@ public final class MainActivity extends Activity {
     }
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     void addButton(LinearLayout row,Button b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(2),0,dp(2),0);row.addView(b,p);}
+    // Toolbars use bounded control widths, never weight-fill on tablets.
+    void compactButton(LinearLayout rail,Button b,int width,int height,int gap){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(width),dp(height));p.setMargins(dp(gap),0,dp(gap),0);rail.addView(b,p);
+    }
     void divider(LinearLayout parent){View line=new View(this);line.setBackgroundColor(ui.divider);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
     void labelLine(LinearLayout parent,String label){TextView t=txt(label,12,ui.secondary,true);t.setPadding(dp(4),dp(12),dp(4),dp(4));parent.addView(t);}
     void icon(Button b,String kind,boolean above,int size){
@@ -69,7 +73,7 @@ public final class MainActivity extends Activity {
         ui.button(b,false,false,true);
     }
     void navItem(LinearLayout rail,Button b,String kind){
-        icon(b,kind,!wide,20);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(wide?48:56),1);lp.setMargins(dp(2),0,dp(2),0);rail.addView(b,lp);
+        icon(b,kind,!wide,20);if(wide){compactButton(rail,b,Math.min(96,Math.max(76,(getResources().getConfiguration().screenWidthDp-40)/6)),48,2);}else{LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(2),0,dp(2),0);rail.addView(b,lp);}
     }
     /** A compact native task panel, with no per-row card chrome or proprietary interface assets. */
     final class TaskPanel {
@@ -140,10 +144,13 @@ public final class MainActivity extends Activity {
             main.addView(side,new LinearLayout.LayoutParams(dp(Math.min(270,config.screenWidthDp/3)),-1));View separator=new View(this);separator.setBackgroundColor(ui.divider);main.addView(separator,new LinearLayout.LayoutParams(dp(1),-1));
         }
         LinearLayout viewport=column();main.addView(viewport,new LinearLayout.LayoutParams(0,-1,1));
+        int viewportDp=config.screenWidthDp-(wide?Math.min(270,config.screenWidthDp/3)+1:0);
+        boolean compact=viewportDp<360;
+        int toolWidth=Math.min(112,Math.max(48,(viewportDp-28)/4));
         LinearLayout tools=toolsRail=row();tools.setPadding(dp(6),dp(1),dp(6),dp(1));tools.setBackgroundColor(ui.panel);
-        layers=button(wide?"Kelola layer":"Lapisan",this::chooseLayers);rasterBtn=button("GeoTIFF",this::rasterMenu);filterBtn=button("Filter RL",this::chooseElevation);surfaceBtn=button("Mesh",this::surfaceMenu);
+        layers=button("Lapisan",this::chooseLayers);rasterBtn=button("GeoTIFF",this::rasterMenu);filterBtn=button("Filter RL",this::chooseElevation);surfaceBtn=button("Mesh",this::surfaceMenu);
         icon(layers,"layers",false,15);icon(rasterBtn,"raster",false,15);icon(filterBtn,"filter",false,15);icon(surfaceBtn,"mesh",false,15);
-        for(Button b:new Button[]{layers,rasterBtn,filterBtn,surfaceBtn})addButton(tools,b);
+        for(Button b:new Button[]{layers,rasterBtn,filterBtn,surfaceBtn})compactButton(tools,b,toolWidth,48,2);
         viewport.addView(tools);divider(viewport);
         FrameLayout planFrame=new FrameLayout(this);planFrame.addView(plan,new FrameLayout.LayoutParams(-1,-1));viewport.addView(planFrame,new LinearLayout.LayoutParams(-1,0,1));
         contextBar=row();contextBar.setBackground(ui.shape(this,ui.panel,16));contextBar.setElevation(dp(3));contextBar.setPadding(dp(8),0,dp(4),0);
@@ -151,20 +158,22 @@ public final class MainActivity extends Activity {
         inspectBtn=button("Info",this::inspectSelection);swatchBtn=button("Warna",()->{if(!busy&&plan.selected!=null)chooseLayerColor(plan.selected.layer);});hideBtn=button("Hide",()->{if(!busy&&plan.selected!=null){visible.remove(plan.selected.layer);plan.select(null);layerChanged();}});hideBtn.setContentDescription("Sembunyikan layer terpilih");
         Button dismiss=button("×",()->plan.select(null));dismiss.setContentDescription("Batal pilih objek");
         for(Button b:new Button[]{inspectBtn,swatchBtn,hideBtn,dismiss})contextBar.addView(b,new LinearLayout.LayoutParams(dp(b==dismiss?48:60),dp(48)));
-        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);cp.setMargins(dp(8),0,dp(8),dp(40));planFrame.addView(contextBar,cp);
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(wide?dp(Math.min(480,viewportDp-16)):-1,-2,Gravity.BOTTOM|Gravity.START);cp.setMargins(dp(8),0,dp(8),dp(40));planFrame.addView(contextBar,cp);
         plan.onSelection=v->updateSelectionUi();updateSelectionUi();
         LinearLayout actions=actionRail=row();actions.setBackgroundColor(ui.panel);actions.setPadding(dp(7),dp(1),dp(7),dp(1));
         panBtn=button("Geser",()->{panMode=!panMode;plan.panMode=panMode;refresh();});fitBtn=button("Fit",()->plan.fit());Button plus=button("",()->plan.zoomBy(1.25f));plus.setContentDescription("Perbesar");Button minus=button("",()->plan.zoomBy(.8f));minus.setContentDescription("Perkecil");
         icon(minus,"minus",false,20);icon(plus,"plus",false,20);icon(fitBtn,"fit",false,15);
         measureBtn=button("Ukur",this::measureMenu);resultsBtn=button("Hasil",this::showMeasurements);icon(measureBtn,"ruler",false,18);icon(resultsBtn,"list",false,18);
         measureBtn.setContentDescription("Ukur");resultsBtn.setContentDescription("Hasil digitasi");
-        for(Button b:new Button[]{minus,plus,fitBtn})actions.addView(b,new LinearLayout.LayoutParams(dp(b==fitBtn?62:48),dp(48)));
-        for(Button b:new Button[]{panBtn,measureBtn,resultsBtn})addButton(actions,b);
+        for(Button b:new Button[]{minus,plus,fitBtn})compactButton(actions,b,b==fitBtn?(compact?56:64):48,48,0);
+        View actionSpace=new View(this);actions.addView(actionSpace,new LinearLayout.LayoutParams(0,dp(1),1));
+        int actionWidth=compact?Math.max(65,Math.min(76,(viewportDp-174)/2)):wide?96:88;
+        for(Button b:new Button[]{panBtn,measureBtn,resultsBtn})compactButton(actions,b,actionWidth,48,1);
         measureBar=column();measureBar.setPadding(dp(12),dp(8),dp(12),dp(5));measureBar.setBackgroundColor(ui.panel);
         measureMetric=txt("",18,ui.text,true);measureMetric.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);measureBar.addView(measureMetric);
         measureHint=txt("",12,ui.secondary,false);measureBar.addView(measureHint);
         LinearLayout digitActions=row();digitActions.setPadding(0,dp(4),0,0);undoMeasure=button("Urung",()->{if(!draft.isEmpty()){draft.remove(draft.size()-1);updateMeasureUi();}});saveMeasure=button("Simpan hasil",this::saveMeasureDialog);cancelMeasure=button("Batal",this::cancelMeasureDialog);
-        digitActions.addView(cancelMeasure,new LinearLayout.LayoutParams(dp(60),dp(48)));digitActions.addView(undoMeasure,new LinearLayout.LayoutParams(dp(66),dp(48)));addButton(digitActions,saveMeasure);measureBar.addView(digitActions);
+        digitActions.addView(cancelMeasure,new LinearLayout.LayoutParams(dp(60),dp(48)));digitActions.addView(undoMeasure,new LinearLayout.LayoutParams(dp(66),dp(48)));digitActions.addView(new View(this),new LinearLayout.LayoutParams(0,dp(1),1));compactButton(digitActions,saveMeasure,compact?112:132,48,2);measureBar.addView(digitActions);
         viewport.addView(measureBar);divider(viewport);
         viewport.addView(actions);divider(viewport);
         LinearLayout info=column();info.setBackgroundColor(ui.panel);info.setPadding(dp(12),dp(5),dp(12),dp(5));
@@ -199,7 +208,7 @@ public final class MainActivity extends Activity {
         panel.item("device","Perangkat","Periksa kamera, sensor dan dukungan ARCore",ui.secondary,this::showDevice);
         panel.item("globe","Pilih zona UTM",crs==null?"Belum dipilih":"EPSG:"+crs.epsg(),ui.secondary,this::chooseCrs);
         panel.section("Aplikasi");
-        panel.item("info","Tentang Mining.AR","2.0.0-alpha.10",ui.secondary,()->report("Mining.AR · alpha.10","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan."));
+        panel.item("info","Tentang Mining.AR","2.0.0-alpha.11",ui.secondary,()->report("Mining.AR · alpha.11","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan."));
         panel.show();
     }
     void dataMenu(){
@@ -323,6 +332,7 @@ public final class MainActivity extends Activity {
         if(busy||index<0||index>=measurements.size())return;DigitizedShape m=measurements.get(index);
         TaskPanel p=new TaskPanel(m.name,m.metric());
         p.item("fit","Zoom ke objek",null,ui.secondary,()->focusResult(index));p.item("info","Detail pengukuran",null,ui.secondary,()->report(m.name,m.metric()+(m.polygon?String.format(Locale.US,"\nKeliling: %.2f m",m.length):"")+"\n"+m.points.size()+" titik · EPSG:"+crs.epsg()+"\nJarak/luas horizontal pada grid UTM. Bukan jarak lereng atau hasil survei."));
+        if(!m.polygon&&(tin!=null||dem!=null))p.item("mesh","Profil elevasi","Penampang TIN / DEM sepanjang garis",ui.accent,()->sectionProfile(m));
         p.item("layers",m.visible?"Sembunyikan":"Tampilkan",null,ui.secondary,()->{measurements.set(index,m.show(!m.visible));persistMeasures();});
         p.item("data","Ubah nama",null,ui.secondary,()->{EditText input=new EditText(this);input.setSingleLine(true);input.setText(m.name);AlertDialog rename=new AlertDialog.Builder(this).setTitle("Ubah nama").setView(input).setNegativeButton("Batal",null).setPositiveButton("Simpan",null).create();rename.setOnShowListener(a->rename.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{measurements.set(index,m.rename(input.getText().toString()));rename.dismiss();persistMeasures();}catch(IllegalArgumentException e){input.setError(e.getMessage());}}));rename.show();});
         p.item("trash","Hapus",null,ui.warning,()->new AlertDialog.Builder(this).setTitle("Hapus hasil digitasi?").setMessage(m.name+" akan dihapus dari proyek, bukan dari file desain asli.").setNegativeButton("Batal",null).setPositiveButton("Hapus",(a,b)->{measurements.remove(index);persistMeasures();}).show());
@@ -636,6 +646,26 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy=false;refresh();report("Volume tidak tersedia",e.getMessage());});}});
             }).show();
     }
+    void sectionProfile(DigitizedShape line){
+        SurfaceMesh t=tin,d=dem;if(t==null&&d==null){toast("Buat TIN atau impor DEM dahulu");return;}
+        beginWork("Menghitung penampang sepanjang garis…");executor.execute(()->{
+            try{
+                SurfaceSection a=t==null?null:SurfaceSection.from(line,t),b=d==null?null:SurfaceSection.from(line,d);
+                runOnUiThread(()->{if(isDestroyed())return;busy=false;refresh();
+                    if((a==null||a.spans.isEmpty())&&(b==null||b.spans.isEmpty())){report("Profil elevasi","Garis tidak beririsan dengan permukaan.");return;}
+                    LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(12));
+                    SectionChart plot=new SectionChart(this,a,b,ui);content.addView(plot,new LinearLayout.LayoutParams(-1,dp(220)));
+                    if(a!=null)content.addView(txt(sectionInfo("TIN desain",a),13,ui.accent,false));
+                    if(b!=null)content.addView(txt(sectionInfo("DEM aktual",b),13,ui.light?0xff4c732e:0xffb7e18e,false));
+                    content.addView(txt("Sumbu X: jarak grid horizontal (m) · Y: RL (m). Celah = tanpa data. Permukaan sampel/interpolasi; bukan profil survei.",12,ui.secondary,false));
+                    new AlertDialog.Builder(this).setTitle("Profil elevasi · "+line.name).setView(content).setPositiveButton("Tutup",null).show();
+                });
+            }catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy=false;refresh();report("Profil gagal",e.getMessage());});}
+        });
+    }
+    String sectionInfo(String label,SurfaceSection s){
+        return s.spans.isEmpty()?label+" · tidak beririsan":String.format(Locale.US,"%s · RL %.2f – %.2f m · cakupan %.1f%%",label,s.min,s.max,Math.min(100,100*s.covered/s.length));
+    }
     void rasterMenu(){
         if(busy)return;
         if(raster==null){new AlertDialog.Builder(this).setTitle("Layer GeoTIFF").setMessage("Raster georeferensi tampil di bawah desain DXF / STR pada denah 2D. Pilih WGS84 UTM yang sama dengan desain. BigTIFF dan reproyeksi otomatis belum tersedia.")
@@ -672,7 +702,7 @@ public final class MainActivity extends Activity {
     }
     void importRaster(Uri uri){
         if(crs==null||sample||busy)return;
-        int epsg=crs.epsg();DeviceProfile profile=new DeviceProfile(this);int side=profile.lowRam||profile.memory<128?1024:GeoRaster.MAX_SIDE;
+        int epsg=crs.epsg();DeviceProfile profile=new DeviceProfile(this);int side=profile.importSide();
         beginWork("Menyalin file GeoTIFF…");executor.execute(()->{
             File temp=null;
             try{

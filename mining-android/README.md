@@ -1,4 +1,4 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.8)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.11)
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope
@@ -72,3 +72,10 @@ Use GitHub Actions Mining.AR Android workflow on feature/miningar-v2. Debug APK 
 - Muted mineral-neutral light/dark surfaces; khaki retained on the technical canvas, clay accent for primary actions/line measurement, leaf-green for spatial selection/polygons. Native regular sans for reading and monospace for CRS and values; original line symbols, compact 48 dp hit targets, no elevation on routine controls. The map, 3D and AR retain their own identity and actual engine state.
 - Reworked workspace toolbar and icon navigation, focused digitization with non-relevant navigation/tools hidden until save or cancel, no data or coordinate algorithm changes. Contextual result actions and list, project/data/settings use rounded native dialogs with grouped, flat rows, and recent on-device projects. Project picker supports name filtering; no remote or artificial project history.
 - Snapshot format and sensor capability gates unchanged. Device-specific performance/AR precision still requires field and hardware validation. Native complex validation/error forms remain explicit dialogs. 
+
+### Alpha.11: adaptive engine and compact UI
+- Fixed-width 48 dp touch targets, capped tablet actions and tabs, separate whitespace instead of width-filling measure/results buttons, compact digitization and AR actions.
+- Adaptive GeoTIFF preview 1024–4096 px based on heap and available memory (may reduce to 512 px under pressure). Same supported TIFF codecs; no full-resolution tile pyramid.
+- Snapshot v5: streamed bounded CRC payload up to 96 MiB; supports older v1–v4 snapshots. A high-resolution project may require a larger-heap device; earlier app versions cannot read v5.
+- XY bounding-volume hierarchy for 2D viewport culling and selection. Elevation profile for a saved digitized line uses intersections with available TIN/DEM, with no extrapolation outside coverage. Model estimates are not survey-grade.
+- APK download size is not a measure of engine capacity; no dummy assets added to inflate it.

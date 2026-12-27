@@ -23,6 +23,8 @@ final class DeviceProfile {
         ActivityManager am=(ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);
         lowRam=am!=null&&am.isLowRamDevice();memory=am==null?0:am.getMemoryClass();
     }
+    int rasterSide(){return EngineBudget.rasterSide(memory,lowRam);}
+    int importSide(){Runtime r=Runtime.getRuntime();long available=r.maxMemory()-(r.totalMemory()-r.freeMemory());return EngineBudget.importSide(memory,lowRam,available);}
     boolean sensorMode(){return rear&&gps&&rotation;}
     String report(){
         return "Android "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\n"+
@@ -30,6 +32,7 @@ final class DeviceProfile {
             "GNSS internal: "+yes(gps)+(gps?(gpsEnabled?" · aktif":" · nonaktif"):"")+"\n"+
             "Rotation vector: "+yes(rotation)+"\n"+
             "Heap aplikasi: "+memory+" MB"+(lowRam?" · perangkat low-RAM":"")+"\n\n"+
+            "Batas preview raster: "+rasterSide()+" px per sisi (adaptif)\n"+
             "2D/3D: tersedia tanpa sensor\n"+
             "Simulasi kamera manual: "+(rear?"tersedia":"kamera belakang diperlukan")+"\n"+
             "Pratinjau sensor: "+(sensorMode()?"hardware terdeteksi; fix aktual tetap diperlukan":"hardware belum memenuhi syarat");

@@ -78,7 +78,7 @@ assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 lay
 assert find("CONTOH SINTETIS",False) is not None;assert find_desc("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
 tap_desc("Pengaturan");assert find("Tema · gunakan terang") is not None;tap("Tema · gunakan terang")
 assert find("Smoke_Project · tersimpan",False) is not None
-shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;assert find("Kelola layer") is not None;assert find("CREST") is not None;shot("08-tablet-landscape")
+shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;assert find("Lapisan") is not None;assert find("CREST") is not None;shot("08-tablet-landscape")
 # Install the fictional, georeferenced screenshot fixture in private test-app storage only.
 # No customer design, no GNSS or live AR involved.
 fixture=Path(sys.argv[3])
@@ -126,5 +126,16 @@ tap_desc("Hasil digitasi");assert find("tersembunyi",False) is not None;tap_desc
 tap_desc("Pengaturan");tap("Tema · gunakan gelap");shot("14-dark-measurement")
 tap_desc("Pengaturan");tap("Tema · gunakan terang")
 shell("wm","size","1440x960");shell("wm","density","240");time.sleep(1.5);shot("15-tablet-measurement")
+# Tablet and phone widths: no action may absorb all remaining space.
+def check_toolbar(density):
+    snapshot=nodes()
+    for label,max_dp in [("Perkecil",48),("Perbesar",48),("Ukur",96),("Hasil digitasi",96)]:
+        node=next((n for n in snapshot if n.get("content-desc")==label),None)
+        x0,y0,x1,y1=bounds(node)
+        assert 48*density-2<=x1-x0<=max_dp*density+2,(label,"width",x1-x0)
+        assert 48*density-2<=y1-y0<=48*density+2,(label,"height",y1-y0)
+check_toolbar(240/160)
+shell("wm","size","480x960");shell("wm","density","240");time.sleep(1.5)
+check_toolbar(240/160);shot("16-compact-phone-measurement")
 shell("wm","size","reset");shell("wm","density","reset")
 (out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement focus mode (navigation hidden), undo, naming, saving, reload, visibility, details, native task panels, project search, orthophoto and light/dark screenshot. No live AR claimed.")

@@ -18,7 +18,7 @@ final class PlanView extends View {
     Geometry geometry=Geometry.build(null,window),routeGeometry=geometry;
     double centerE,centerN,centerZ;float zoom=1,panX,panY,lastX,lastY;boolean panning,orbit,panMode;
     double yaw=35,pitch=52;
-    float[] pixels=new float[0];Map<String,Integer> colors=Collections.emptyMap();boolean labels=true;RlLabels annotations;
+    float[] pixels=new float[0];int[] spatialOffsets=new int[0];Map<String,Integer> colors=Collections.emptyMap();boolean labels=true;RlLabels annotations;
     SurfaceMesh surface;boolean textureSurface=true;final SurfacePaint surfacePaint=new SurfacePaint();
     GeoRaster raster;Bitmap rasterBitmap;boolean rasterOn=true,fitTargetRaster=false;int rasterOpacity=75;
     final Paint rasterPaint=new Paint(Paint.FILTER_BITMAP_FLAG);final Matrix rasterMatrix=new Matrix();
@@ -178,17 +178,32 @@ final class PlanView extends View {
     void gridLine(Canvas c,double a,double b,double e,double n,double z,double s,float cx,float cy,double co,double si,double ct,double st){
         c.drawLine(screenX(a,b,s,cx,co,si),screenY(a,b,z,s,cy,co,si,ct,st),screenX(e,n,s,cx,co,si),screenY(e,n,z,s,cy,co,si,ct,st),p);
     }
+    int query(Geometry.Batch b,double e0,double n0,double e1,double n1){
+        if(spatialOffsets.length<b.size())spatialOffsets=new int[b.size()];
+        return b.spatial().query(e0,n0,e1,n1,spatialOffsets);
+    }
     void draw(Canvas c,Geometry g,double s,float cx,float cy,double co,double si,double ct,double st,boolean route){
         for(Geometry.Batch batch:g.batches){
             if(!route&&!visible.contains(batch.layer))continue;
             int color=route?0xffffce74:LayerStyle.color(batch.layer,colors);p.setColor(color);p.setStrokeWidth(dp(route?2.2f:1.25f));
-            double[] a=batch.xyz;int size=a.length/3*2;if(pixels.length<size)pixels=new float[size];
-            for(int i=0,j=0;i<a.length;i+=3){
+            double[] a=batch.xyz;
+            int count=batch.size();
+            if(!orbit){
+                double pad=dp(3),e0=centerE+(-cx-pad)/s,e1=centerE+(getWidth()-cx+pad)/s;
+                double n0=centerN+(cy-getHeight()-pad)/s,n1=centerN+(cy+pad)/s;
+                count=query(batch,e0,n0,e1,n1);
+            }
+            int size=count*4;if(size==0)continue;if(pixels.length<size)pixels=new float[size];
+            int j=0;
+            for(int k=0;k<count;k++){
+                int i=orbit?k*6:spatialOffsets[k];
                 pixels[j++]=screenX(a[i],a[i+1],s,cx,co,si);pixels[j++]=screenY(a[i],a[i+1],a[i+2],s,cy,co,si,ct,st);
+                pixels[j++]=screenX(a[i+3],a[i+4],s,cx,co,si);pixels[j++]=screenY(a[i+3],a[i+4],a[i+5],s,cy,co,si,ct,st);
             }
             if(rasterVisible()||palette.light){p.setColor(0x99202832);p.setStrokeWidth(dp(route?4f:3f));c.drawLines(pixels,0,size,p);p.setColor(color);p.setStrokeWidth(dp(route?2.2f:1.25f));}
             c.drawLines(pixels,0,size,p);
-            if(!route&&annotations!=null&&!annotations.full())for(int i=0,j=0;i<a.length&&!annotations.full();i+=6,j+=4){
+            if(!route&&annotations!=null&&!annotations.full())for(int k=0;k<count&&!annotations.full();k++){
+                int i=orbit?k*6:spatialOffsets[k];j=k*4;
                 if(!RlLabels.horizontal(a[i+2],a[i+5]))continue;
                 float x=(pixels[j]+pixels[j+2])/2,y=(pixels[j+1]+pixels[j+3])/2;
                 annotations.add(x,y,(a[i+2]+a[i+5])/2,color,Math.hypot(pixels[j]-pixels[j+2],pixels[j+1]-pixels[j+3]));
@@ -199,9 +214,12 @@ final class PlanView extends View {
         if(orbit||design==null){select(null);return;}
         double s=baseScale(false)*zoom;float cx=getWidth()/2f+panX,cy=getHeight()/2f+panY;
         double best=dp(14)*dp(14);Selection hit=null;
+        if(!Double.isFinite(s)||s<=0){select(null);return;}
+        double e=centerE+(x-cx)/s,n=centerN-(y-cy)/s,rad=dp(14)/s;
         for(Geometry.Batch b:geometry.batches){
             if(!visible.contains(b.layer))continue;double[] a=b.xyz;
-            for(int i=0;i+5<a.length;i+=6){
+            int count=query(b,e-rad,n-rad,e+rad,n+rad);
+            for(int k=0;k<count;k++){int i=spatialOffsets[k];
                 double ax=screenX(a[i],a[i+1],s,cx,1,0),ay=screenY(a[i],a[i+1],0,s,cy,1,0,0,1);
                 double bx=screenX(a[i+3],a[i+4],s,cx,1,0),by=screenY(a[i+3],a[i+4],0,s,cy,1,0,0,1);
                 double dx=bx-ax,dy=by-ay,den=dx*dx+dy*dy;if(den<1e-10)continue;

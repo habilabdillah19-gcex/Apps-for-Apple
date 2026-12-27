@@ -18,8 +18,10 @@ final class Geometry {
     static final class Batch {
         final String layer;
         final double[] xyz;
+        private SegmentIndex spatial;
         Batch(String l,double[] x){layer=l;xyz=x;}
         int size(){return xyz.length/6;}
+        synchronized SegmentIndex spatial(){if(spatial==null)spatial=new SegmentIndex(xyz);return spatial;}
     }
     static final class Builder {
         double[] a=new double[96];int size;

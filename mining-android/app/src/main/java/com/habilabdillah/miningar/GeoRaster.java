@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Immutable sampled raster. Affine maps original pixel CORNERS to projected metres. */
 final class GeoRaster {
-    static final int MAX_SIDE=1536,MAX_SOURCE_SIDE=100000;
+    static final int MAX_SIDE=4096,MAX_SOURCE_SIDE=100000;
     final String name;final int epsg,width,height,sourceWidth,sourceHeight;final int[] pixels;
     final double e0,n0,a,b,c,d,minE,maxE,minN,maxN;
     GeoRaster(String name,int epsg,int sourceWidth,int sourceHeight,int width,int height,

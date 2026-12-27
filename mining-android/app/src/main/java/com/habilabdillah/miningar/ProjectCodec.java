@@ -3,10 +3,12 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.CRC32;
+import java.util.zip.CheckedOutputStream;
+import java.nio.ByteBuffer;
 
 /** Bounded versioned snapshot of parsed geometry, view settings and CRS. No source URI dependency. */
 final class ProjectCodec {
-    static final int MAGIC=0x4d415250,VERSION=4,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
+    static final int MAGIC=0x4d415250,VERSION=5,MAX_BYTES=96*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
     static final class Snapshot {
         final String title,routeName;final Utm.Crs crs;final Map<String,Design> files;final Design sampleDesign,design,routes;
         final Set<String> visible;final Map<String,Integer> colors;final Geometry.Window window;
@@ -86,14 +88,8 @@ final class ProjectCodec {
         int[] faces=new int[count(in.readInt(),SurfaceMesh.MAX_FACES*3,"indeks mesh")];for(int i=0;i<faces.length;i++)faces[i]=in.readInt();
         return new SurfaceMesh(name,dem,p,faces,edge,skipped);
     }
-    static byte[] encode(Snapshot s)throws IOException{
-        ByteArrayOutputStream buf=new ByteArrayOutputStream();
-        OutputStream bounded=new OutputStream(){
-            void check(int n)throws IOException{if(n<0||buf.size()>MAX_BYTES-n)throw new IOException("Proyek terlalu besar");}
-            @Override public void write(int b)throws IOException{check(1);buf.write(b);}
-            @Override public void write(byte[] b,int o,int n)throws IOException{check(n);buf.write(b,o,n);}
-        };
-        try(DataOutputStream out=new DataOutputStream(bounded)){
+    /** Payload format remains compatible; version 5 raises limits and streams instead of duplicating buffers. */
+    static void writePayload(DataOutputStream out,Snapshot s)throws IOException{
             putText(out,s.title);out.writeInt(s.crs.zone);out.writeBoolean(s.crs.south);out.writeBoolean(s.sample);
             out.writeInt(s.files.size());for(Map.Entry<String,Design> f:s.files.entrySet()){putText(out,f.getKey());putDesign(out,f.getValue());}
             if(s.sample)putDesign(out,s.sampleDesign);
@@ -108,19 +104,52 @@ final class ProjectCodec {
             }
             putMesh(out,s.tin);putMesh(out,s.dem);out.writeInt(s.surfaceMode);out.writeBoolean(s.texture);
             out.writeInt(s.measurements.size());for(DigitizedShape m:s.measurements){putText(out,m.name);out.writeBoolean(m.polygon);out.writeBoolean(m.visible);out.writeInt(m.points.size());for(DigitizedShape.Point p:m.points){out.writeDouble(p.e);out.writeDouble(p.n);}}
-        }
-        byte[] payload=buf.toByteArray();if(payload.length>MAX_BYTES)throw new IOException("Proyek terlalu besar untuk disimpan");
-        CRC32 crc=new CRC32();crc.update(payload);ByteArrayOutputStream result=new ByteArrayOutputStream(payload.length+20);
-        try(DataOutputStream out=new DataOutputStream(result)){out.writeInt(MAGIC);out.writeInt(VERSION);out.writeInt(payload.length);out.writeLong(crc.getValue());out.write(payload);}
-        return result.toByteArray();
     }
-    static Snapshot decode(InputStream input)throws IOException{
-        DataInputStream stream=new DataInputStream(input);
+    static final class BoundedOutput extends OutputStream {
+        final OutputStream out;int count;
+        BoundedOutput(OutputStream out){this.out=out;}
+        void check(int n)throws IOException{if(n<0||count>MAX_BYTES-n)throw new IOException("Proyek terlalu besar");}
+        @Override public void write(int b)throws IOException{check(1);out.write(b);count++;}
+        @Override public void write(byte[] b,int o,int n)throws IOException{check(n);out.write(b,o,n);count+=n;}
+        @Override public void flush()throws IOException{out.flush();}
+    }
+    /** Legacy in-memory helper retained for small test fixtures. Production storage uses write(). */
+    static byte[] encode(Snapshot s)throws IOException{
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();BoundedOutput bounded=new BoundedOutput(buf);
+        DataOutputStream out=new DataOutputStream(bounded);writePayload(out,s);out.flush();
+        byte[] payload=buf.toByteArray();CRC32 crc=new CRC32();crc.update(payload);
+        ByteArrayOutputStream result=new ByteArrayOutputStream(payload.length+20);
+        DataOutputStream header=new DataOutputStream(result);header.writeInt(MAGIC);header.writeInt(VERSION);header.writeInt(payload.length);header.writeLong(crc.getValue());header.write(payload);return result.toByteArray();
+    }
+    /** Single streaming pass to AtomicFile, followed by fixing the length/CRC header. */
+    static void write(FileOutputStream file,Snapshot s)throws IOException{
+        DataOutputStream header=new DataOutputStream(file);header.writeInt(MAGIC);header.writeInt(VERSION);header.writeInt(0);header.writeLong(0);
+        CRC32 crc=new CRC32();BoundedOutput bounded=new BoundedOutput(new CheckedOutputStream(file,crc));
+        DataOutputStream data=new DataOutputStream(new BufferedOutputStream(bounded,65536));writePayload(data,s);data.flush();
+        ByteBuffer patch=ByteBuffer.allocate(12);patch.putInt(bounded.count).putLong(crc.getValue());((java.nio.Buffer)patch).flip();
+        file.getChannel().position(8);while(patch.hasRemaining())file.getChannel().write(patch);
+        file.getChannel().position(20L+bounded.count);
+    }
+    static final class PayloadInput extends InputStream {
+        final InputStream in;final CRC32 crc=new CRC32();int remaining;
+        PayloadInput(InputStream in,int n){this.in=in;remaining=n;}
+        @Override public int read()throws IOException{
+            if(remaining==0)return -1;
+            int x=in.read();if(x<0)throw new EOFException("Proyek terpotong");remaining--;crc.update(x);return x;
+        }
+        @Override public int read(byte[] b,int o,int n)throws IOException{
+            if(n==0)return 0;if(remaining==0)return -1;int k=in.read(b,o,Math.min(n,remaining));
+            if(k<0)throw new EOFException("Proyek terpotong");remaining-=k;crc.update(b,o,k);return k;
+        }
+    }
+    static Snapshot decode(InputStream input)throws IOException{return decode(input,GeoRaster.MAX_SIDE);}
+    static Snapshot decode(InputStream input,int maxRasterSide)throws IOException{
+        DataInputStream stream=new DataInputStream(new BufferedInputStream(input,65536));
         if(stream.readInt()!=MAGIC)throw new IOException("Format proyek tidak didukung");int version=stream.readInt();if(version<1||version>VERSION)throw new IOException("Versi proyek tidak didukung");
-        int size=count(stream.readInt(),MAX_BYTES,"ukuran proyek");long expected=stream.readLong();byte[] bytes=new byte[size];stream.readFully(bytes);
-        if(stream.read()!=-1)throw new IOException("Data tambahan tidak dikenal");
-        CRC32 crc=new CRC32();crc.update(bytes);if(crc.getValue()!=expected)throw new IOException("Checksum proyek tidak cocok");
-        try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes))){
+        int size=count(stream.readInt(),version<5?24*1024*1024:MAX_BYTES,"ukuran proyek");long expected=stream.readLong();
+        PayloadInput payload=new PayloadInput(stream,size);
+        try{
+            DataInputStream in=new DataInputStream(new BufferedInputStream(payload,65536));
             String title=text(in);Utm.Crs crs=new Utm.Crs(in.readInt(),in.readBoolean());boolean sample=in.readBoolean();
             Map<String,Design> files=new LinkedHashMap<>();int[] total={0};
             int n=count(in.readInt(),MAX_FILES,"file");for(int i=0;i<n;i++){
@@ -135,8 +164,9 @@ final class ProjectCodec {
             Geometry.Window window=in.readBoolean()?Geometry.Window.ALL:Geometry.Window.finite(in.readDouble(),in.readDouble());
             boolean orbit=in.readBoolean(),labels=in.readBoolean();GeoRaster raster=null;boolean rasterOn=true;int opacity=75;
             if(version>=2&&in.readBoolean()){
-                String rasterName=text(in);int epsg=in.readInt(),sw=in.readInt(),sh=in.readInt(),w=count(in.readInt(),GeoRaster.MAX_SIDE,"lebar raster"),h=count(in.readInt(),GeoRaster.MAX_SIDE,"tinggi raster");
-                if(w==0||h==0||w>sw||h>sh)throw new IOException("Dimensi raster tidak valid");
+                String rasterName=text(in);int epsg=in.readInt(),sw=in.readInt(),sh=in.readInt(),w=count(in.readInt(),version<5?1536:GeoRaster.MAX_SIDE,"lebar raster"),h=count(in.readInt(),version<5?1536:GeoRaster.MAX_SIDE,"tinggi raster");
+                if(w==0||h==0||w>sw||h>sh||(long)w*h*4L>size)throw new IOException("Dimensi raster tidak valid");
+                if(w>maxRasterSide||h>maxRasterSide)throw new IOException("Preview raster proyek melebihi kapasitas heap perangkat; buka di perangkat lebih mampu.");
                 double e0=in.readDouble(),n0=in.readDouble(),a=in.readDouble(),b=in.readDouble(),c=in.readDouble(),d=in.readDouble();
                 int[] pixels=new int[w*h];for(int i=0;i<pixels.length;i++)pixels[i]=in.readInt();
                 raster=new GeoRaster(rasterName,epsg,sw,sh,w,h,e0,n0,a,b,c,d,pixels);rasterOn=in.readBoolean();opacity=in.readInt();
@@ -145,7 +175,8 @@ final class ProjectCodec {
             if(version>=3){tin=readMesh(in);dem=readMesh(in);mode=in.readInt();texture=in.readBoolean();}
             List<DigitizedShape> measurements=new ArrayList<>();if(version>=4){int totalMeasures=0;int k=count(in.readInt(),DigitizedShape.MAX_SHAPES,"hasil digitasi");
                 for(int i=0;i<k;i++){String label=text(in);boolean polygon=in.readBoolean(),show=in.readBoolean();int pc=count(in.readInt(),Math.min(DigitizedShape.MAX_POINTS,DigitizedShape.MAX_TOTAL-totalMeasures),"titik digitasi");totalMeasures+=pc;List<DigitizedShape.Point> pts=new ArrayList<>();for(int j=0;j<pc;j++)pts.add(new DigitizedShape.Point(in.readDouble(),in.readDouble()));measurements.add(new DigitizedShape(label,polygon,show,pts));}}
-            if(in.read()!=-1)throw new IOException("Data proyek tidak valid");
+            if(in.read()!=-1||payload.remaining!=0||stream.read()!=-1)throw new IOException("Data proyek tidak valid");
+            if(payload.crc.getValue()!=expected)throw new IOException("Checksum proyek tidak cocok");
             return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity,tin,dem,mode,texture,measurements);
         }catch(IllegalArgumentException|NullPointerException e){throw new IOException("Isi proyek tidak valid",e);}
     }
