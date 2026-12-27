@@ -1,4 +1,10 @@
-# Mining.AR — Map.AR V2 (2.0.0-alpha.11)
+# Mining.AR — Map.AR V2 (2.0.0-alpha.12)
+
+## alpha.12 — koordinat sumber dan lokasi 2D
+- Grid internal WGS84/UTM tetap metrik; pilih zona/hemisfer berdasarkan data survei. Pengaturan CRS sumber desain mendukung UTM proyek, EPSG:4326 (X longitude, Y latitude), EPSG:3857, atau similarity lokal terkalibrasi dengan kontrol A/B dan titik cek C independen (residual maksimal 1 m, bukan sertifikasi akurasi). Z/RL tidak berubah. Layer sudah diproyeksikan tidak diubah ketika sumber impor berikutnya berganti. Tidak menebak CRS dari rentang angka.
+- GeoTIFF/DEM harus direproyeksi ke EPSG UTM proyek sebelum impor; GeoJSON geografis mengikuti konvensi lon/lat. Grid lokal tanpa kontrol tidak dapat dikaitkan ke GPS/AR. CRS selain tiga global yang disebutkan memerlukan konversi GIS. Snapshot v6 menyimpan konfigurasi sumber dan membaca snapshot v1–v5.
+- Posisi peta 2D: GPS/network/fused Android jika tersedia, lingkaran akurasi, titik biru, segitiga arah perangkat hanya jika rotation vector andal, tombol lokasi 48dp. Tidak ada tracking latar belakang atau posisi palsu. Lokasi perkiraan/tes ditandai, fix kedaluwarsa disembunyikan.
+- QA lokal dengan data berizin: jalankan RealDataChecks dengan direktori file DXF/STR pribadi. Jangan commit berkas tambang.
 Separate Android application ID `com.habilabdillah.miningar`. Map.AR V1 urban navigation remains unchanged.
 
 ## Initial scope

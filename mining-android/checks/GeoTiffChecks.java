@@ -57,10 +57,10 @@ public final class GeoTiffChecks {
         check(Arrays.equals(g.corners(),restored.raster.corners()),"exact affine after restore");
         near(restored.design.lines.get(0).points.get(1).z,101,0,"RL unaffected");
         ProjectCodec.Snapshot noRaster=new ProjectCodec.Snapshot("Legacy",crs,files,null,null,"",merged.layers(),Collections.emptyMap(),Geometry.Window.ALL,false,true);
-        byte[] old=ProjectCodec.encode(noRaster);byte[] payload=Arrays.copyOfRange(old,20,old.length-12);CRC32 crc=new CRC32();crc.update(payload);
+        byte[] old=ProjectCodec.encode(noRaster);byte[] payload=Arrays.copyOfRange(old,20,old.length-16);CRC32 crc=new CRC32();crc.update(payload);
         byte[] legacy=ByteBuffer.allocate(20+payload.length).putInt(ProjectCodec.MAGIC).putInt(1).putInt(payload.length).putLong(crc.getValue()).put(payload).array();
         check(ProjectCodec.decode(new ByteArrayInputStream(legacy)).raster==null,"alpha.5 snapshot migration");
-        byte[] v4=ProjectCodec.encode(snap),v2Payload=Arrays.copyOfRange(v4,20,v4.length-11);CRC32 v2crc=new CRC32();v2crc.update(v2Payload);
+        byte[] v4=ProjectCodec.encode(snap),v2Payload=Arrays.copyOfRange(v4,20,v4.length-15);CRC32 v2crc=new CRC32();v2crc.update(v2Payload);
         byte[] v2=ByteBuffer.allocate(20+v2Payload.length).putInt(ProjectCodec.MAGIC).putInt(2).putInt(v2Payload.length).putLong(v2crc.getValue()).put(v2Payload).array();
         check(ProjectCodec.decode(new ByteArrayInputStream(v2)).rasterOpacity==42,"alpha.6 raster snapshot migration");
         System.out.println("GeoTIFF: LZW tiled and separate bands, DEFLATE rotated, PackBits PixelIsPoint, JPEG YCbCr tiled, big-endian Int16, Float32, NoData, affine/downsample, EPSG/invalid gate, DXF overlay and v1/v2 snapshot passed");

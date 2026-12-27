@@ -137,5 +137,20 @@ def check_toolbar(density):
 check_toolbar(240/160)
 shell("wm","size","480x960");shell("wm","density","240");time.sleep(1.5)
 check_toolbar(240/160);shot("16-compact-phone-measurement")
+# Confirm 2D location is explicitly available on the georeferenced project.
+assert find_desc("Lokasi saya") is not None
+assert find("Lokasi belum diizinkan",False) is not None
+shell("pm","grant",pkg,"android.permission.ACCESS_COARSE_LOCATION")
+shell("pm","grant",pkg,"android.permission.ACCESS_FINE_LOCATION")
+shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+# Emulator coordinates are simulated, selected to coincide with the fictional fixture.
+for _ in range(3):
+    adb("emu","geo","fix","117.0","-8.1427");time.sleep(1.3)
+tap_desc("Lokasi saya");time.sleep(1)
+assert find("Lokasi",False) is not None
+shot("17-location-emulator")
+# Test new CRS options without changing the project.
+shell("wm","size","960x1440");time.sleep(1);tap_desc("Pengaturan");tap("CRS sumber desain");assert find("Global · WGS84 lat/lon (EPSG:4326)") is not None
+assert find("Lokal tambang · kalibrasi A/B/C") is not None;tap("Batal")
 shell("wm","size","reset");shell("wm","density","reset")
 (out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement focus mode (navigation hidden), undo, naming, saving, reload, visibility, details, native task panels, project search, orthophoto and light/dark screenshot. No live AR claimed.")

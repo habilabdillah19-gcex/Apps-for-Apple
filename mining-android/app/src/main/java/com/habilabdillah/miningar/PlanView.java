@@ -18,6 +18,19 @@ final class PlanView extends View {
     Geometry geometry=Geometry.build(null,window),routeGeometry=geometry;
     double centerE,centerN,centerZ;float zoom=1,panX,panY,lastX,lastY;boolean panning,orbit,panMode;
     double yaw=35,pitch=52;
+    MapFix.Plotted userLocation;final Paint userPaint=new Paint(Paint.ANTI_ALIAS_FLAG);final Path headingPath=new Path();
+    void setUserLocation(MapFix.Plotted position){if(userLocation==null&&position==null)return;userLocation=position;invalidate();}
+    void centerUser(MapFix.Plotted position){centerE=position.e;centerN=position.n;panX=panY=0;invalidate();}
+    boolean userOnScreen(MapFix.Plotted position){double s=baseScale(false)*zoom;float x=screenX(position.e,position.n,s,getWidth()/2f+panX,1,0),y=screenY(position.e,position.n,0,s,getHeight()/2f+panY,1,0,0,1);return x>=0&&x<=getWidth()&&y>=0&&y<=getHeight();}
+    void drawUser(Canvas c,double scale,float cx,float cy){
+        MapFix.Plotted f=userLocation;if(f==null)return;
+        float x=screenX(f.e,f.n,scale,cx,1,0),y=screenY(f.e,f.n,0,scale,cy,1,0,0,1),radius=(float)(f.accuracy*scale);
+        Paint q=userPaint;int blue=0xff2169e8;q.setStyle(Paint.Style.FILL);q.setColor(0x272169e8);if(Float.isFinite(radius)&&radius>1)c.drawCircle(x,y,radius,q);
+        if(radius>dp(10)&&Float.isFinite(radius)){q.setStyle(Paint.Style.STROKE);q.setColor(0x922169e8);q.setStrokeWidth(dp(1));c.drawCircle(x,y,radius,q);q.setStyle(Paint.Style.FILL);}
+        if(!userOnScreen(f))return;
+        if(Double.isFinite(f.heading)){c.save();c.translate(x,y);c.rotate((float)f.heading);headingPath.reset();headingPath.moveTo(0,-dp(19));headingPath.lineTo(-dp(6),-dp(6));headingPath.lineTo(dp(6),-dp(6));headingPath.close();q.setColor(0xffffffff);q.setStrokeWidth(dp(2));q.setStyle(Paint.Style.FILL_AND_STROKE);c.drawPath(headingPath,q);q.setStyle(Paint.Style.FILL);q.setColor(blue);c.drawPath(headingPath,q);c.restore();}
+        q.setColor(0xffffffff);c.drawCircle(x,y,dp(8.5f),q);q.setColor(blue);c.drawCircle(x,y,dp(6),q);
+    }
     float[] pixels=new float[0];int[] spatialOffsets=new int[0];Map<String,Integer> colors=Collections.emptyMap();boolean labels=true;RlLabels annotations;
     SurfaceMesh surface;boolean textureSurface=true;final SurfacePaint surfacePaint=new SurfacePaint();
     GeoRaster raster;Bitmap rasterBitmap;boolean rasterOn=true,fitTargetRaster=false;int rasterOpacity=75;
@@ -112,6 +125,7 @@ final class PlanView extends View {
         if(!orbit){for(DigitizedShape m:measurements)if(m.visible)drawMeasure(c,m.points,m.polygon,false,m.name,scale,cx,cy);if(digitizing)drawMeasure(c,draft,draftPolygon,true,"",scale,cx,cy);}
         if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1),palette.light&&!rasterVisible());
         if(!orbit&&selected!=null&&visible.contains(selected.layer)){float x=screenX(selected.e,selected.n,scale,cx,1,0),sy=screenY(selected.e,selected.n,selected.z,scale,cy,1,0,0,1);p.setColor(palette.light&&!rasterVisible()?palette.accent:WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawCircle(x,sy,dp(7),p);p.setStyle(Paint.Style.FILL);c.drawCircle(x,sy,dp(2),p);}
+        if(!orbit)drawUser(c,scale,cx,cy);
         c.restore();
         p.setColor(rasterVisible()?WHITE:palette.text);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.NORMAL));p.setTextSize(dp(10));p.setTextAlign(Paint.Align.LEFT);
         if(orbit){

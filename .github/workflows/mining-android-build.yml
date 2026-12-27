@@ -24,12 +24,13 @@ jobs:
       - name: Test geospatial foundation
         run: |
           mkdir -p /tmp/mining-checks
-          javac -d /tmp/mining-checks app/src/main/java/com/habilabdillah/miningar/{Utm,Design,DxfReader,StrReader,ProjectDesign,Projection,Geometry,ManualPose,ControlAlignment,LayerStyle,ProjectCodec,RlLabels,DesignLevels,GeoRaster,GeoTiffReader,SurfaceMesh,SurfaceVolume,DigitizedShape,SegmentIndex,EngineBudget,SurfaceSection}.java checks/MiningChecks.java checks/GeoTiffChecks.java checks/SurfaceChecks.java checks/MeasureChecks.java checks/EngineChecks.java
+          javac -d /tmp/mining-checks app/src/main/java/com/habilabdillah/miningar/{Utm,SourceCoordinates,MapFix,Design,DxfReader,StrReader,ProjectDesign,Projection,Geometry,ManualPose,ControlAlignment,LayerStyle,ProjectCodec,RlLabels,DesignLevels,GeoRaster,GeoTiffReader,SurfaceMesh,SurfaceVolume,DigitizedShape,SegmentIndex,EngineBudget,SurfaceSection}.java checks/MiningChecks.java checks/GeoTiffChecks.java checks/SurfaceChecks.java checks/MeasureChecks.java checks/EngineChecks.java checks/CoordinateChecks.java checks/RealDataChecks.java
           java -cp /tmp/mining-checks com.habilabdillah.miningar.MiningChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.GeoTiffChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.SurfaceChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.MeasureChecks
           java -Xmx128m -cp /tmp/mining-checks com.habilabdillah.miningar.EngineChecks
+          java -cp /tmp/mining-checks com.habilabdillah.miningar.CoordinateChecks
       - name: Install SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Assemble and lint
@@ -37,17 +38,17 @@ jobs:
       - name: Verify APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.11.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.11.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.11.apk | tee /tmp/mining-badging.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Mining.AR-v2.0.0-alpha.12.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Mining.AR-v2.0.0-alpha.12.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Mining.AR-v2.0.0-alpha.12.apk | tee /tmp/mining-badging.txt
           if grep -E "^ *uses-feature: name='android.hardware.(camera|location|sensor.compass)" /tmp/mining-badging.txt; then
             echo "Unexpected mandatory camera/location/compass feature"; exit 1
           fi
           grep -q "sdkVersion:'24'" /tmp/mining-badging.txt
-          (cd dist && sha256sum Mining.AR-v2.0.0-alpha.11.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum Mining.AR-v2.0.0-alpha.12.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.11
+          name: Mining.AR-Android-v2.0.0-alpha.12
           path: mining-android/dist/
           if-no-files-found: error
   smoke:
@@ -58,7 +59,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.11
+          name: Mining.AR-Android-v2.0.0-alpha.12
           path: smoke-input
       - uses: actions/setup-java@v4
         with:
@@ -68,7 +69,7 @@ jobs:
         working-directory: mining-android
         run: |
           mkdir -p /tmp/mining-fixture
-          javac -d /tmp/mining-fixture app/src/main/java/com/habilabdillah/miningar/{Utm,Design,DxfReader,ProjectDesign,Geometry,LayerStyle,ProjectCodec,GeoRaster,SurfaceMesh,DigitizedShape,SegmentIndex}.java checks/MeasureFixture.java
+          javac -d /tmp/mining-fixture app/src/main/java/com/habilabdillah/miningar/{Utm,SourceCoordinates,MapFix,Design,DxfReader,ProjectDesign,Geometry,LayerStyle,ProjectCodec,GeoRaster,SurfaceMesh,DigitizedShape,SegmentIndex}.java checks/MeasureFixture.java
           java -cp /tmp/mining-fixture com.habilabdillah.miningar.MeasureFixture checks/fixtures/illustrative_pit.jpg.b64 /tmp/Pit_Orthophoto_Contoh.marp
       - name: Enable emulator acceleration
         run: |
@@ -83,7 +84,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -memory 3072 -no-snapshot -noaudio -no-boot-anim
-          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.11.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
+          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.12.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
       - uses: actions/upload-artifact@v4
         if: always()
         with:

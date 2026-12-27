@@ -28,7 +28,7 @@ public class MeasureChecks {
   // v3 has no measurement count; old snapshots must decode to an empty result list.
   Design ds=new Design(Collections.singletonList(new Design.StringLine("test",Arrays.asList(new Design.Vertex(500000,9100000,100),new Design.Vertex(500010,9100010,101)),false)),0,6);
   ProjectCodec.Snapshot empty=new ProjectCodec.Snapshot("Legacy",new Utm.Crs(50,true),Collections.emptyMap(),ds,null,"",ds.layers(),Collections.emptyMap(),Geometry.Window.ALL,false,true);
-  byte[] v4=ProjectCodec.encode(empty);byte[] legacy=Arrays.copyOfRange(v4,20,v4.length-4);java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(legacy);
+  byte[] v4=ProjectCodec.encode(empty);byte[] legacy=Arrays.copyOfRange(v4,20,v4.length-8);java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(legacy);
   ByteArrayOutputStream bout=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(bout);out.writeInt(ProjectCodec.MAGIC);out.writeInt(3);out.writeInt(legacy.length);out.writeLong(crc.getValue());out.write(legacy);
   check(ProjectCodec.decode(new ByteArrayInputStream(bout.toByteArray())).measurements.isEmpty(),"v3 compatible");
   System.out.println("PASS measurement length, area, topology, bounds, limits, snapshot v4 and legacy");

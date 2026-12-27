@@ -32,6 +32,7 @@ final class MiningIcon extends Drawable {
             case "measureline":line(c,4,17,10,7,20,12);circle(c,4,17,2);circle(c,10,7,2);circle(c,20,12,2);break;
             case "polygon":line(c,6,5,18,4,21,15,11,21,3,14,6,5);break;
             case "list":line(c,8,6,21,6);line(c,8,12,21,12);line(c,8,18,21,18);p.setStyle(Paint.Style.FILL);circle(c,3,6,1.4f);circle(c,3,12,1.4f);circle(c,3,18,1.4f);break;
+            case "locate":circle(c,12,12,7);line(c,12,1,12,5);line(c,12,19,12,23);line(c,1,12,5,12);line(c,19,12,23,12);p.setStyle(Paint.Style.FILL);circle(c,12,12,2.4f);break;
             case "fit":line(c,3,9,3,3,9,3);line(c,15,3,21,3,21,9);line(c,21,15,21,21,15,21);line(c,9,21,3,21,3,15);circle(c,12,12,3);break;
             case "plus":line(c,12,5,12,19);line(c,5,12,19,12);break;
             case "minus":line(c,5,12,19,12);break;
