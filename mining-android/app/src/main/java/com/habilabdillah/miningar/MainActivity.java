@@ -149,8 +149,8 @@ public final class MainActivity extends Activity {
         int toolWidth=Math.min(112,Math.max(48,(viewportDp-28)/4));
         LinearLayout tools=toolsRail=row();tools.setPadding(dp(6),dp(1),dp(6),dp(1));tools.setBackgroundColor(ui.panel);
         layers=button("Lapisan",this::chooseLayers);rasterBtn=button("GeoTIFF",this::rasterMenu);filterBtn=button("Filter RL",this::chooseElevation);surfaceBtn=button("Mesh",this::surfaceMenu);
-        icon(layers,"layers",false,15);icon(rasterBtn,"raster",false,15);icon(filterBtn,"filter",false,15);icon(surfaceBtn,"mesh",false,15);
-        for(Button b:new Button[]{layers,rasterBtn,filterBtn,surfaceBtn})compactButton(tools,b,toolWidth,48,2);
+        icon(layers,"layers",compact,compact?18:15);icon(rasterBtn,"raster",compact,compact?18:15);icon(filterBtn,"filter",compact,compact?18:15);icon(surfaceBtn,"mesh",compact,compact?18:15);
+        for(Button b:new Button[]{layers,rasterBtn,filterBtn,surfaceBtn})compactButton(tools,b,toolWidth,compact?52:48,2);
         viewport.addView(tools);divider(viewport);
         FrameLayout planFrame=new FrameLayout(this);planFrame.addView(plan,new FrameLayout.LayoutParams(-1,-1));viewport.addView(planFrame,new LinearLayout.LayoutParams(-1,0,1));
         contextBar=row();contextBar.setBackground(ui.shape(this,ui.panel,16));contextBar.setElevation(dp(3));contextBar.setPadding(dp(8),0,dp(4),0);
