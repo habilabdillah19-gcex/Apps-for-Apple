@@ -23,7 +23,8 @@ final class MapLocationTracker implements LocationListener,SensorEventListener {
             if(provider.equals(LocationManager.GPS_PROVIDER)&&!precise())continue;
             try{if(!manager.getAllProviders().contains(provider))continue;
                 manager.requestLocationUpdates(provider,1000,0,this,Looper.getMainLooper());providers.add(provider);Location last=manager.getLastKnownLocation(provider);if(last!=null&&manager.isProviderEnabled(provider))onLocationChanged(last);
-            }catch(RuntimeException ignored){}
+            }catch(SecurityException denied){/* Permission may change after the initial check. */}
+            catch(IllegalArgumentException unavailable){/* Provider unavailable. */}
         }
         if(sensors!=null){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_UI);}
         handler.post(tick);
