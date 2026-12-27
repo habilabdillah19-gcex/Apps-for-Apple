@@ -118,6 +118,7 @@ func _gui_input(e):
         queue_redraw()
 
 func _draw():
+    sync_software.call_deferred()
     draw_rect(Rect2(Vector2.ZERO,size),Color("101d22"))
     var mid:=size*0.5+offset
     var scale_factor:=minf(size.x-34,size.y-265)/extent*zoom
@@ -154,3 +155,17 @@ func verify_frame():
             if absf(c.g-base.g)>0.26:
                 print("MINING_FRAME_VISIBLE")
                 return
+
+# Software Vulkan on emulators may fail to present the rendered surface.
+# Mirror only changed frames. Normal GPUs keep their direct rendering path.
+var mirror_pending := false
+func sync_software():
+    if mirror_pending or host == null or not RenderingServer.get_video_adapter_name().to_lower().contains("swiftshader"):
+        return
+    mirror_pending = true
+    await RenderingServer.frame_post_draw
+    var image := get_viewport().get_texture().get_image()
+    if image != null and not image.is_empty():
+        if image.save_png(str(host.frameFile())) == OK:
+            host.presentSoftwareFrame()
+    mirror_pending = false
