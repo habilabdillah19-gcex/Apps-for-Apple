@@ -21,7 +21,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
     
     volatile boolean running,closed,reset,depthEnabled=true;volatile float[] tap;volatile String state="Arahkan kamera perlahan ke permukaan titik A";
     long lastStatus,lastFrameAt,lastTimestamp,noticeUntil;String notice="";int width,height,texture,bgProgram,lineProgram,lastRotation=-1;boolean textureBound;
-    Anchor a,b;int total;boolean vboReady,depthShader;
+    Anchor a,b,c;final ControlAlignment.Stability stable=new ControlAlignment.Stability();int total;boolean vboReady,depthShader;
     static final class Batch {
         final FloatBuffer data;final int count,color;final boolean generated;final ClipBounds bounds;int vbo;
         Batch(float[] p,int size,int color,boolean generated){this.generated=generated;data=buffer(Arrays.copyOf(p,size));bounds=new ClipBounds(p,size);count=size/3;this.color=color;}
@@ -50,7 +50,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(13);status.setText(state);top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout foot=new LinearLayout(h);foot.setOrientation(LinearLayout.VERTICAL);foot.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));foot.setPadding(dp(12),dp(8),dp(12),dp(8));
         TextView warning=new TextView(h);warning.setText("Eksperimental • radius 8 m dari A • depth perkiraan bila tersedia. Bukan survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
-        LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang A/B");MiningUi.hudButton(again,false);again.setOnClickListener(v->{reset=true;});row.setGravity(Gravity.END);
+        LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang");MiningUi.hudButton(again,false);again.setOnClickListener(v->{reset=true;});row.setGravity(Gravity.END);
         if(depthSupported){Button toggle=new Button(h);toggle.setText("Depth aktif");MiningUi.hudButton(toggle,false);
             toggle.setOnClickListener(v->{depthEnabled=!depthEnabled;toggle.setText(depthEnabled?"Depth aktif":"X-ray");});
             row.addView(toggle,new LinearLayout.LayoutParams(dp(112),dp(48)));}
@@ -65,7 +65,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         try{session.pause();}catch(RuntimeException ignored){}
         try{session.close();}catch(RuntimeException ignored){}
     }
-    void clear(){hideLabels();if(a!=null)a.detach();if(b!=null)b.detach();a=b=null;tap=null;noticeUntil=0;}
+    void clear(){hideLabels();if(a!=null)a.detach();if(b!=null)b.detach();if(c!=null)c.detach();a=b=c=null;stable.reset();tap=null;noticeUntil=0;}
     void notice(String s){notice=s;noticeUntil=SystemClock.uptimeMillis()+2200;update(s);}
     void update(String s){
         long now=SystemClock.uptimeMillis();state=s;if(now-lastStatus<250)return;lastStatus=now;post(()->{if(!closed)status.setText(state);});
@@ -120,16 +120,23 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,0,quad);GLES20.glVertexAttribPointer(t,2,GLES20.GL_FLOAT,false,0,uv);GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(p);GLES20.glDisableVertexAttribArray(t);
     }
     void capture(Frame f,float[] touch){
-        if(touch==null||b!=null)return;
+        if(touch==null||(b!=null&&(controls.c==null||c!=null)))return;
         for(HitResult hit:f.hitTest(touch[0],touch[1])){
             if(!(hit.getTrackable() instanceof Plane))continue;
             Plane plane=(Plane)hit.getTrackable();
             if(plane.getTrackingState()!=TrackingState.TRACKING||plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||!plane.isPoseInPolygon(hit.getHitPose())||hit.getDistance()>8)continue;
             if(a==null){a=hit.createAnchor();update("A terkunci · tekan titik kontrol B yang diketahui");}
-            else{
+            else if(b==null){
                 Pose pa=a.getPose(),pb=hit.getHitPose();
                 if(a.getTrackingState()!=TrackingState.TRACKING||controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz())==null){notice("B ditolak: jarak/beda RL tidak sesuai. Tekan B yang benar.");return;}
-                b=hit.createAnchor();update("A/B tersimpan · memeriksa tracking");
+                b=hit.createAnchor();update(controls.c==null?"Memeriksa tracking":"Tekan titik C");
+            }else{
+                if(a.getTrackingState()!=TrackingState.TRACKING||b.getTrackingState()!=TrackingState.TRACKING)return;
+                Pose pa=a.getPose(),pb=b.getPose(),pt=hit.getHitPose();
+                ControlAlignment.Fit fit=controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz());
+                double error=controls.residual(fit,pt.tx()-pa.tx(),pt.ty()-pa.ty(),pt.tz()-pa.tz());
+                if(!(error<=ControlAlignment.MAX_C)){notice(String.format(Locale.US,"C ditolak · selisih %.2f m · periksa A/B/C",error));return;}
+                c=hit.createAnchor();
             }
             return;
         }
@@ -145,16 +152,28 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
             if(!textureBound){session.setCameraTextureName(texture);textureBound=true;}
             Frame frame=session.update();depth.ready=false;background(frame);com.google.ar.core.Camera camera=frame.getCamera();
             long now=SystemClock.uptimeMillis();if(frame.getTimestamp()!=0&&lastTimestamp!=frame.getTimestamp()){lastTimestamp=frame.getTimestamp();lastFrameAt=now;}
-            if(lastFrameAt==0||now-lastFrameAt>=1500){tap=null;update("Frame kamera belum aktual • overlay disembunyikan");hideLabels();return;}
-            if(camera.getTrackingState()!=TrackingState.TRACKING){tap=null;update("Tracking belum aktif • "+camera.getTrackingFailureReason());hideLabels();return;}
+            if(lastFrameAt==0||now-lastFrameAt>=1500){stable.reset();tap=null;update("Frame kamera belum aktual • overlay disembunyikan");hideLabels();return;}
+            if(camera.getTrackingState()!=TrackingState.TRACKING){stable.reset();tap=null;update("Tracking belum aktif • "+camera.getTrackingFailureReason());hideLabels();return;}
             vision.sample(frame,now);float[] touch=tap;tap=null;if(touch!=null)capture(frame,touch);
             if(a==null){if(touch==null)update(now<noticeUntil?notice:"Tekan titik kontrol A pada permukaan yang terdeteksi\n"+vision.status(now));return;}
-            if(a.getTrackingState()!=TrackingState.TRACKING){update("Tracking A hilang · overlay disembunyikan");hideLabels();return;}
+            if(a.getTrackingState()!=TrackingState.TRACKING){stable.reset();update("Tracking A hilang · overlay disembunyikan");hideLabels();return;}
             if(b==null){if(touch==null)update(now<noticeUntil?notice:"A terkunci · tekan titik B (2–8 m dari A)");return;}
-            if(b.getTrackingState()!=TrackingState.TRACKING){update("Tracking B hilang · overlay disembunyikan");hideLabels();return;}
+            if(b.getTrackingState()!=TrackingState.TRACKING){stable.reset();update("Tracking B hilang · overlay disembunyikan");hideLabels();return;}
             Pose pa=a.getPose(),pb=b.getPose(),pc=camera.getPose();
             ControlAlignment.Fit f=controls.fit(pb.tx()-pa.tx(),pb.ty()-pa.ty(),pb.tz()-pa.tz());
-            if(f==null){update("Kontrol A/B tidak konsisten · ulangi kalibrasi");hideLabels();return;}
+            if(f==null){stable.reset();update("Kontrol A/B tidak konsisten · ulangi kalibrasi");hideLabels();return;}
+            String check="A/B tanpa cek C";
+            if(controls.c!=null){
+                if(c==null){update(now<noticeUntil?notice:"Tekan titik C untuk verifikasi posisi A/B");return;}
+                if(c.getTrackingState()!=TrackingState.TRACKING){stable.reset();hideLabels();update("Tracking C hilang · overlay disembunyikan");return;}
+                Pose pt=c.getPose();
+                double error=controls.residual(f,pt.tx()-pa.tx(),pt.ty()-pa.ty(),pt.tz()-pa.tz());
+                check=String.format(Locale.US,"C Δ3D %.2f m",error);
+                if(!(error<=ControlAlignment.MAX_C)){stable.reset();hideLabels();update(check+" · periksa ulang A/B/C");return;}
+            }
+            if(!stable.accept(frame.getTimestamp(),pa.tx(),pa.ty(),pa.tz(),f)){
+                hideLabels();update("Menunggu kontrol stabil · "+check);return;
+            }
             if(Math.sqrt(Math.pow(pc.tx()-pa.tx(),2)+Math.pow(pc.ty()-pa.ty(),2)+Math.pow(pc.tz()-pa.tz(),2))>ControlAlignment.RADIUS){update("Di luar radius 8 m dari A · overlay disembunyikan");hideLabels();return;}
             camera.getViewMatrix(view,0);camera.getProjectionMatrix(projection,0,.1f,40);
             Arrays.fill(model,0);model[0]=(float)f.ex;model[2]=(float)f.ez;model[5]=1;model[8]=(float)f.ez;model[10]=-(float)f.ex;model[12]=pa.tx();model[13]=pa.ty();model[14]=pa.tz();model[15]=1;
@@ -179,7 +198,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);
             GLES20.glDisableVertexAttribArray(pos);
             annotate(now);
-            update(String.format(Locale.US,"Tracking lokal • %d/%d segmen kandidat\nSelisih A/B %.2f m | RL %.2f m\n%s · %s\n%s",drawn,total,f.baselineError,f.verticalError,
+            update(String.format(Locale.US,"%s • %d/%d segmen kandidat\nSelisih A/B %.2f m | RL %.2f m\n%s · %s\n%s",check,drawn,total,f.baselineError,f.verticalError,
                 mask?"Depth estimasi aktif":!depthShader?"Shader depth tidak didukung · X-ray":depthSupported?(depthEnabled?"Depth belum tersedia · X-ray":"X-ray dipilih"):"Depth tidak didukung · X-ray",
                 vboReady?"GPU VBO":"GPU client buffer",vision.status(now)));
         }catch(Exception|LinkageError e){running=false;hideLabels();update("Sesi ARCore terhenti · kembali ke viewer");}

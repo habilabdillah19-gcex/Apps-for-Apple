@@ -832,18 +832,25 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),0,dp(18),0);scroll.addView(panel);
         EditText ae=number("A — Easting",null),an=number("A — Northing",null),az=number("A — RL",null),be=number("B — Easting",null),bn=number("B — Northing",null),bz=number("B — RL",null);
         for(EditText e:new EditText[]{ae,an,az,be,bn,bz})panel.addView(e);
-        CheckBox ack=new CheckBox(this);ack.setText("A dan B adalah titik fisik yang diketahui pada CRS/RL desain. Saya berada di area aman. Pratinjau bukan survei.");panel.addView(ack);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Kalibrasi ARCore A/B")
-            .setMessage("Masukkan dua koordinat kontrol pada permukaan yang terlihat. Jarak horizontal 2–8 m. Setelah kamera terbuka tekan titik fisik A lalu B. Tidak perlu GPS atau kompas.").setView(scroll)
+        CheckBox checkC=new CheckBox(this);checkC.setText("Verifikasi dengan titik C independen");panel.addView(checkC);
+        LinearLayout extra=new LinearLayout(this);extra.setOrientation(LinearLayout.VERTICAL);
+        EditText ce=number("C — Easting",null),cn=number("C — Northing",null),cz=number("C — RL",null);
+        TextView hint=new TextView(this);hint.setText("C minimal 1 m dari garis AB, maksimal 8 m horizontal dari A. Selisih 3D maksimum 25 cm untuk pratinjau.");
+        extra.addView(hint);extra.addView(ce);extra.addView(cn);extra.addView(cz);panel.addView(extra);
+        extra.setVisibility(View.GONE);checkC.setOnCheckedChangeListener((button,on)->extra.setVisibility(on?View.VISIBLE:View.GONE));
+        CheckBox ack=new CheckBox(this);ack.setText("Semua kontrol adalah titik fisik yang diketahui pada CRS/RL desain. Saya berada di area aman. Pratinjau bukan survei.");panel.addView(ack);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Kalibrasi ARCore")
+            .setMessage("Masukkan dua koordinat kontrol pada permukaan yang terlihat. Jarak horizontal 2–8 m. Setelah kamera terbuka tekan titik fisik A, B, lalu C jika dipilih.").setView(scroll)
             .setNegativeButton("Batal",null).setPositiveButton("Buka",null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
                 Design.Vertex a=new Design.Vertex(value(ae),value(an),value(az)),b=new Design.Vertex(value(be),value(bn),value(bz));
                 if(a.e<100000||a.e>900000||b.e<100000||b.e>900000||a.n<0||a.n>10000000||b.n<0||b.n>10000000||Math.abs(a.z)>10000||Math.abs(b.z)>10000)throw new IllegalArgumentException("Periksa koordinat UTM dan RL");
-                ControlAlignment c=new ControlAlignment(a,b);if(!c.near(design))throw new IllegalArgumentException("Titik A harus dekat desain");
+                Design.Vertex third=checkC.isChecked()?new Design.Vertex(value(ce),value(cn),value(cz)):null;
+                ControlAlignment c=new ControlAlignment(a,b,third);if(!c.near(design))throw new IllegalArgumentException("Titik A harus dekat desain");
                 if(!ack.isChecked())throw new IllegalArgumentException("Konfirmasi kontrol diperlukan");
                 pendingControl=c;d.dismiss();askPermission();
-            }catch(IllegalArgumentException e){bz.setError(e.getMessage()==null?"Koordinat tidak valid":e.getMessage());}
+            }catch(IllegalArgumentException e){toast(e instanceof NumberFormatException?"Lengkapi koordinat setiap titik dengan angka":e.getMessage());}
         }));d.show();
     }
     void openCore(boolean userRequested){

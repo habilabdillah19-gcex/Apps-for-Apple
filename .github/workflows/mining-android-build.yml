@@ -24,7 +24,7 @@ jobs:
       - name: Test geospatial foundation
         run: |
           mkdir -p /tmp/mining-checks
-          javac -d /tmp/mining-checks app/src/main/java/com/habilabdillah/miningar/{Utm,SourceCoordinates,MapFix,Design,DxfReader,StrReader,ProjectDesign,Projection,Geometry,ManualPose,ControlAlignment,LayerStyle,ProjectCodec,RlLabels,DesignLevels,GeoRaster,GeoTiffReader,SurfaceMesh,SurfaceVolume,DigitizedShape,SegmentIndex,EngineBudget,SurfaceSection,DepthSamples,ClipBounds}.java checks/MiningChecks.java checks/GeoTiffChecks.java checks/SurfaceChecks.java checks/MeasureChecks.java checks/EngineChecks.java checks/CoordinateChecks.java checks/RealDataChecks.java checks/DepthChecks.java
+          javac -d /tmp/mining-checks app/src/main/java/com/habilabdillah/miningar/{Utm,SourceCoordinates,MapFix,Design,DxfReader,StrReader,ProjectDesign,Projection,Geometry,ManualPose,ControlAlignment,LayerStyle,ProjectCodec,RlLabels,DesignLevels,GeoRaster,GeoTiffReader,SurfaceMesh,SurfaceVolume,DigitizedShape,SegmentIndex,EngineBudget,SurfaceSection,DepthSamples,ClipBounds}.java checks/MiningChecks.java checks/GeoTiffChecks.java checks/SurfaceChecks.java checks/MeasureChecks.java checks/EngineChecks.java checks/CoordinateChecks.java checks/RealDataChecks.java checks/DepthChecks.java checks/ControlChecks.java
           java -cp /tmp/mining-checks com.habilabdillah.miningar.MiningChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.GeoTiffChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.SurfaceChecks
@@ -32,6 +32,7 @@ jobs:
           java -Xmx128m -cp /tmp/mining-checks com.habilabdillah.miningar.EngineChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.CoordinateChecks
           java -cp /tmp/mining-checks com.habilabdillah.miningar.DepthChecks
+          java -cp /tmp/mining-checks com.habilabdillah.miningar.ControlChecks
       - name: Install SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Assemble and lint
@@ -42,7 +43,7 @@ jobs:
           for abi in arm64-v8a x86_64 armeabi-v7a x86; do
             target=other
             if [[ "$abi" == "arm64-v8a" || "$abi" == "x86_64" ]]; then target=$abi; fi
-            apk="dist/$target/Mining.AR-v2.0.0-alpha.13-$abi.apk"
+            apk="dist/$target/Mining.AR-v2.0.0-alpha.14-$abi.apk"
             cp "app/build/outputs/apk/debug/app-$abi-debug.apk" "$apk"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/mining-badging.txt
@@ -53,21 +54,21 @@ jobs:
             unzip -Z1 "$apk" | grep -Fx "lib/$abi/libopencv_java4.so"
             stat -c '%n %s bytes' "$apk"
             if [[ "$abi" == "arm64-v8a" ]]; then test "$(stat -c %s "$apk")" -ge 10000000; fi
-            (cd "dist/$target" && sha256sum "Mining.AR-v2.0.0-alpha.13-$abi.apk" >> SHA256SUMS.txt)
+            (cd "dist/$target" && sha256sum "Mining.AR-v2.0.0-alpha.14-$abi.apk" >> SHA256SUMS.txt)
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.13-arm64-v8a
+          name: Mining.AR-Android-v2.0.0-alpha.14-arm64-v8a
           path: mining-android/dist/arm64-v8a/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.13-x86_64
+          name: Mining.AR-Android-v2.0.0-alpha.14-x86_64
           path: mining-android/dist/x86_64/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.13-legacy
+          name: Mining.AR-Android-v2.0.0-alpha.14-legacy
           path: mining-android/dist/other/
           if-no-files-found: error
   smoke:
@@ -78,7 +79,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Mining.AR-Android-v2.0.0-alpha.13-x86_64
+          name: Mining.AR-Android-v2.0.0-alpha.14-x86_64
           path: smoke-input
       - uses: actions/setup-java@v4
         with:
@@ -103,7 +104,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -memory 3072 -no-snapshot -noaudio -no-boot-anim
-          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.13-x86_64.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
+          script: python3 mining-android/checks/ui_smoke.py smoke-input/Mining.AR-v2.0.0-alpha.14-x86_64.apk smoke-output /tmp/Pit_Orthophoto_Contoh.marp
       - uses: actions/upload-artifact@v4
         if: always()
         with:
