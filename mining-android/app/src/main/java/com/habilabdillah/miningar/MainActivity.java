@@ -820,7 +820,7 @@ public final class MainActivity extends Activity {
         DeviceProfile profile=new DeviceProfile(this);
         if(!profile.rear){report("Kamera tidak tersedia","Gunakan 2D/3D tanpa kamera.");return;}
         new AlertDialog.Builder(this).setTitle("Mode tampilan kamera")
-            .setItems(new String[]{"ARCore · 2 titik kontrol lokal","GNSS + orientasi · pratinjau sensor","Simulasi manual · tanpa GPS / kompas"},(d,w)->{if(w==0)controlDialog();else if(w==1)sensorDialog();else manualDialog();})
+            .setItems(new String[]{"ARCore · A dan B, verifikasi C opsional","GNSS + orientasi · pratinjau sensor","Simulasi manual · tanpa GPS / kompas"},(d,w)->{if(w==0)controlDialog();else if(w==1)sensorDialog();else manualDialog();})
             .setNegativeButton("Batal",null).show();
     }
     void controlDialog(){

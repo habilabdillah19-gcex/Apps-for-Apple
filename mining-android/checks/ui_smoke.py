@@ -2,7 +2,7 @@
 import subprocess,sys,time,re,math,xml.etree.ElementTree as ET
 from pathlib import Path
 apk=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
-pkg="com.habilabdillah.miningar"
+pkg="com.habilabdillah.miningar.alpha14"
 def adb(*a,check=True,timeout=30):
     p=subprocess.run(["adb",*a],capture_output=True,timeout=timeout)
     if check and p.returncode:raise RuntimeError(p.stderr.decode(errors="replace"))
@@ -36,7 +36,7 @@ def edit(text):
 def shot(name): (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 adb("install","-r",str(apk),timeout=90)
 shell("wm","size","540x1170");shell("wm","density","234")
-shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+shell("am","start","-n",pkg+"/com.habilabdillah.miningar.MainActivity");time.sleep(2)
 assert find("Mining.AR") is not None;assert find("Zona UTM belum dipilih") is not None
 shot("01-home")
 tap("GeoTIFF");assert find("Layer GeoTIFF") is not None;assert find("Impor GeoTIFF") is not None;tap("Tutup")
@@ -79,7 +79,7 @@ tap_desc("Pengaturan");tap("Tema · gunakan gelap");time.sleep(.7)
 assert find("Smoke_Project · tersimpan",False) is not None and find("3D").get("selected")=="true"
 shot("06b-dark-mode")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
-shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+shell("am","start","-n",pkg+"/com.habilabdillah.miningar.MainActivity");time.sleep(2)
 assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("3D").get("selected")=="true";assert find("TIN interpolasi",False) is not None
 assert find("CONTOH SINTETIS",False) is not None;assert find_desc("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
 tap_desc("Pengaturan");assert find("Tema · gunakan terang") is not None;tap("Tema · gunakan terang")
@@ -124,7 +124,7 @@ assert find("Pit_Orthophoto_Contoh · tersimpan",False) is not None
 shot("12-hasil-peta")
 tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("Area pit") is not None;shot("13-daftar-hasil");tap("Tutup")
 # Verify reload, visibility and delete persist, and dark mode does not remove the objects.
-shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/com.habilabdillah.miningar.MainActivity");time.sleep(2)
 tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("Area pit") is not None
 tap_desc("Kelola Area pit");shot("13b-result-menu");tap("Detail pengukuran");assert find("Jarak/luas horizontal",False) is not None;tap("Tutup")
 tap_desc("Hasil digitasi");tap_desc("Kelola Jalur inspeksi");tap("Sembunyikan");time.sleep(1.7)
@@ -148,7 +148,7 @@ assert find_desc("Lokasi saya") is not None
 assert find("Lokasi belum diizinkan",False) is not None
 shell("pm","grant",pkg,"android.permission.ACCESS_COARSE_LOCATION")
 shell("pm","grant",pkg,"android.permission.ACCESS_FINE_LOCATION")
-shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/com.habilabdillah.miningar.MainActivity");time.sleep(2)
 # Emulator coordinates are simulated, selected to coincide with the fictional fixture.
 for _ in range(3):
     adb("emu","geo","fix","117.0","-8.1427");time.sleep(1.3)

@@ -9,6 +9,7 @@ android {
         versionCode 14
         versionName '2.0.0-alpha.14'
     }
+    buildTypes { debug { applicationIdSuffix '.alpha14' } }
     splits {
         abi {
             enable true
