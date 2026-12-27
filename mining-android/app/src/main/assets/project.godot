@@ -11,4 +11,8 @@ window/stretch/aspect="expand"
 window/handheld/orientation=1
 [rendering]
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.mobile="mobile"
+limits/opengl/max_lights_per_object=2
+limits/opengl/max_renderable_lights=4
+limits/global_shader_variables/buffer_size=16
+gl_compatibility/item_buffer_size=128

@@ -42,6 +42,8 @@ func _ready():
             bounds = bounds.expand(p)
     center = bounds.get_center()
     print("MINING_STUDIO_READY ",total)
+    if OS.has_feature("android"):
+        verify_frame.call_deferred()
     extent = maxf(1.0,bounds.size.length())
     var row := HBoxContainer.new()
     add_child(row)
@@ -137,3 +139,18 @@ func _draw():
     draw_string(font,Vector2(22,49),"Mining.AR   /   Studio",0,-1,27,Color("7fe8d2"))
     draw_string(font,Vector2(22,83),title,0,-1,19)
     draw_string(font,Vector2(22,111),str(total)+" segmen   •   "+("Geser untuk memutar" if tilt>0 else "Geser untuk melihat peta"),0,-1,17,Color("b2cace"))
+
+# A successful data load alone does not guarantee a working GPU canvas.
+func verify_frame():
+    await RenderingServer.frame_post_draw
+    var image := get_viewport().get_texture().get_image()
+    if image == null or image.is_empty():
+        return
+    image.resize(160,240,Image.INTERPOLATE_BILINEAR)
+    var base := image.get_pixel(1,1)
+    for y in range(4,236):
+        for x in range(1,159):
+            var c := image.get_pixel(x,y)
+            if absf(c.g-base.g)>0.26:
+                print("MINING_FRAME_VISIBLE")
+                return

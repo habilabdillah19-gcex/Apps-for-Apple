@@ -160,9 +160,10 @@ shell("wm","size","960x1440");time.sleep(1);tap_desc("Pengaturan");tap("CRS sumb
 assert find("Lokal tambang · kalibrasi A/B/C") is not None;tap("Batal")
 shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/com.habilabdillah.miningar.MainActivity");time.sleep(2)
 tap("Proyek");tap("Uji AdMob");time.sleep(1);assert find("Muat iklan uji melalui internet") is not None;shot("admob-test");tap("Kembali");time.sleep(1)
-tap("Proyek");tap("Studio Godot");time.sleep(7);shot("studio-godot")
+tap("Proyek");tap("Studio Godot");time.sleep(12);shot("studio-godot")
 logs=adb("logcat","-d","-t","1500").decode(errors="replace")
 (out/"studio-log.txt").write_text("\n".join(s for s in logs.splitlines() if "godot" in s.lower() or "MINING_STUDIO_READY" in s or "AndroidRuntime" in s))
 assert "MINING_STUDIO_READY " in logs,"Godot startup missing"
+assert "MINING_FRAME_VISIBLE" in logs and "CanvasShaderGLES3: Program linking failed" not in logs,"Studio canvas did not render"
 shell("wm","size","reset");shell("wm","density","reset")
 (out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement focus mode (navigation hidden), undo, naming, saving, reload, visibility, details, native task panels, project search, orthophoto and light/dark screenshot. No live AR claimed.")
