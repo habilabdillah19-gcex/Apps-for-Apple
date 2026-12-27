@@ -415,7 +415,12 @@ public final class MainActivity extends Activity {
         String core;
         try{com.google.ar.core.ArCoreApk.Availability a=com.google.ar.core.ArCoreApk.getInstance().checkAvailability(this);core=a.isSupported()?"didukung (instalasi/izin diperiksa saat dibuka)":a.isTransient()?"sedang diperiksa":"belum terkonfirmasi ("+a.name()+")";}
         catch(Exception|LinkageError e){core="tidak tersedia";}
-        report("Kompatibilitas perangkat",new DeviceProfile(this).report()+"\nARCore: "+core);
+        String coreStatus=core;
+        // Run the small native check outside the main thread. Keep compatibility dialog responsive.
+        executor.execute(()->{
+            String vision=VisionQuality.selfTest();
+            runOnUiThread(()->{if(!isDestroyed()&&foreground)report("Kompatibilitas perangkat",vision+"\n"+new DeviceProfile(this).report()+"\nARCore: "+coreStatus);});
+        });
     }
     void refresh(){
         crsLabel.setText(crs==null?"Zona UTM belum dipilih":("UTM "+crs.zone+(crs.south?"S":"N")+" · EPSG:"+crs.epsg()));
@@ -848,8 +853,11 @@ public final class MainActivity extends Activity {
             com.google.ar.core.ArCoreApk.InstallStatus status=com.google.ar.core.ArCoreApk.getInstance().requestInstall(this,userRequested);
             if(status==com.google.ar.core.ArCoreApk.InstallStatus.INSTALL_REQUESTED){installPending=true;return;}
             installPending=false;session=new com.google.ar.core.Session(this);
-            com.google.ar.core.Config cfg=session.getConfig();cfg.setPlaneFindingMode(com.google.ar.core.Config.PlaneFindingMode.HORIZONTAL);cfg.setFocusMode(com.google.ar.core.Config.FocusMode.AUTO);session.configure(cfg);
-            locationTracker.stop();locatePending=false;corePreview=new CorePreview(this,session,pendingControl,design,visible,window,colors,rlLabels,surfaceAr?activeSurface():null,this::showPlan);setContentView(corePreview);
+            com.google.ar.core.Config cfg=session.getConfig();cfg.setPlaneFindingMode(com.google.ar.core.Config.PlaneFindingMode.HORIZONTAL);cfg.setFocusMode(com.google.ar.core.Config.FocusMode.AUTO);
+            boolean depth=session.isDepthModeSupported(com.google.ar.core.Config.DepthMode.AUTOMATIC);
+            if(depth)cfg.setDepthMode(com.google.ar.core.Config.DepthMode.AUTOMATIC);
+            try{session.configure(cfg);}catch(RuntimeException failure){if(!depth)throw failure;depth=false;cfg.setDepthMode(com.google.ar.core.Config.DepthMode.DISABLED);session.configure(cfg);}
+            locationTracker.stop();locatePending=false;corePreview=new CorePreview(this,session,pendingControl,design,visible,window,colors,rlLabels,surfaceAr?activeSurface():null,depth,this::showPlan);setContentView(corePreview);
             if(!corePreview.start())throw new IllegalStateException("Kamera/sesi ARCore gagal");
         }catch(Exception|LinkageError e){
             installPending=false;

@@ -1,0 +1,6 @@
+Mining.AR includes the official OpenCV Android distribution (org.opencv:opencv:4.12.0).
+Open Source Computer Vision Library (OpenCV), copyright OpenCV contributors.
+OpenCV 4.12.0 is distributed under the Apache License, Version 2.0.
+Source and project license: https://github.com/opencv/opencv/tree/4.12.0
+License text: OpenCV-Apache-2.0.txt
+Original library and dependencies retain their respective upstream notices and licenses.

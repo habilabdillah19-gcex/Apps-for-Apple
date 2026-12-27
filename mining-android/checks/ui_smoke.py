@@ -64,7 +64,13 @@ tap("Layer aktif berasal dari satu permukaan. TIN ini interpolasi, bukan triangu
 tap("Buat");time.sleep(1.5);assert find("TIN interpolasi",False) is not None
 shot("04b-tin-preview")
 tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
-tap_desc("Pengaturan");shot("05b-settings");tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
+tap_desc("Pengaturan");shot("05b-settings");tap("Perangkat")
+for attempt in range(12):
+    if find("Kompatibilitas perangkat") is not None:break
+    time.sleep(1)
+assert find("Kompatibilitas perangkat") is not None
+assert find("OpenCV: uji native PASS",False) is not None,"OpenCV JNI or algorithm smoke check failed"
+shot("05c-vision-selftest");tap("Tutup")
 tap("Data");tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
 tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not None;edit("Smoke_Project");tap("Simpan");time.sleep(1.5)
 assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")

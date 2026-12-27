@@ -6,12 +6,23 @@ android {
         applicationId 'com.habilabdillah.miningar'
         minSdk 24
         targetSdk 34
-        versionCode 12
-        versionName '2.0.0-alpha.12'
+        versionCode 13
+        versionName '2.0.0-alpha.13'
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'
+            universalApk false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-dependencies { implementation 'com.google.ar:core:1.58.0' }
+dependencies {
+    implementation 'com.google.ar:core:1.58.0'
+    implementation 'org.opencv:opencv:4.12.0'
+}
