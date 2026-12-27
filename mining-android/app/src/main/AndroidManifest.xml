@@ -11,7 +11,7 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="Mining.AR α15" android:allowBackup="false" android:theme="@style/AppTheme">
+    <application android:label="Mining.AR α16" android:allowBackup="false" android:theme="@style/AppTheme">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>
         <activity android:name=".StudioActivity" android:process=":studio" android:exported="false" android:theme="@style/Theme.AppCompat.NoActionBar" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"/>
         <activity android:name=".AdTestActivity" android:exported="false"/>

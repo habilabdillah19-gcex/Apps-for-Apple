@@ -26,9 +26,9 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         final FloatBuffer data;final int count,color;final boolean generated;final ClipBounds bounds;int vbo;
         Batch(float[] p,int size,int color,boolean generated){this.generated=generated;data=buffer(Arrays.copyOf(p,size));bounds=new ClipBounds(p,size);count=size/3;this.color=color;}
     }
-    CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Map<String,Integer> colors,boolean labels,SurfaceMesh mesh,boolean depthSupported,Runnable back){
+    CorePreview(Activity h,Session s,ControlAlignment c,Design design,Set<String> layers,Geometry.Window window,Map<String,Integer> colors,boolean labels,SurfaceMesh mesh,boolean depthSupported,boolean joins,Runnable back){
         super(h);host=h;session=s;controls=c;showLabels=labels;this.depthSupported=depthSupported;setBackgroundColor(PlanView.NAVY);
-        Geometry geometry=SurfaceMesh.append(Geometry.build(design,window),mesh,window);
+        Geometry geometry=SurfaceMesh.append(CameraJoins.build(design,window,layers,joins),mesh,window);
         float[] segment=new float[6];
         for(Geometry.Batch group:geometry.batches)if(layers.contains(group.layer)||SurfaceMesh.PREVIEW_LAYER.equals(group.layer)){
             float[] clipped=new float[group.xyz.length];int k=0;
@@ -49,7 +49,7 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         TextView title=new TextView(h);title.setText(mesh==null?"MINING.AR  /  KONTROL LOKAL ARCORE":"MINING.AR  /  ARCORE · MESH PERKIRAAN");title.setTextColor(PlanView.MINT);title.setTextSize(14);top.addView(title);
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(13);status.setText(state);top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout foot=new LinearLayout(h);foot.setOrientation(LinearLayout.VERTICAL);foot.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));foot.setPadding(dp(12),dp(8),dp(12),dp(8));
-        TextView warning=new TextView(h);warning.setText("Eksperimental • radius 8 m dari A • depth perkiraan bila tersedia. Bukan survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
+        TextView warning=new TextView(h);warning.setText((joins?"Sambungan visual ≤5 cm • ":"")+"Eksperimental • radius 8 m dari A • depth perkiraan bila tersedia. Bukan survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
         LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang");MiningUi.hudButton(again,false);again.setOnClickListener(v->{reset=true;});row.setGravity(Gravity.END);
         if(depthSupported){Button toggle=new Button(h);toggle.setText("Depth aktif");MiningUi.hudButton(toggle,false);
             toggle.setOnClickListener(v->{depthEnabled=!depthEnabled;toggle.setText(depthEnabled?"Depth aktif":"X-ray");});
@@ -89,14 +89,14 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
             bgProgram=program("attribute vec2 p;attribute vec2 uv;varying vec2 t;void main(){t=uv;gl_Position=vec4(p,0.,1.);}",
               "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES cameraTex;varying vec2 t;void main(){gl_FragColor=texture2D(cameraTex,t);}");
-            try{lineProgram=program("attribute vec3 p;uniform mat4 transform;uniform mat4 viewModel;varying mediump float cameraDepth;void main(){vec4 pos=vec4(p,1.);gl_Position=transform*pos;cameraDepth=-(viewModel*pos).z;}",
+            try{lineProgram=program("attribute vec3 p;uniform mat4 transform;uniform mat4 viewModel;varying mediump float cameraDepth;void main(){vec4 pos=vec4(p,1.);gl_PointSize=2.0;gl_Position=transform*pos;cameraDepth=-(viewModel*pos).z;}",
               "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"+
               "uniform vec4 tint;uniform sampler2D depthTex;uniform int useDepth;uniform vec2 viewport;uniform vec2 uvOrigin;uniform vec2 uvRight;uniform vec2 uvUp;varying mediump float cameraDepth;"+
               "void main(){if(useDepth==1){vec2 s=gl_FragCoord.xy/viewport;vec2 u=uvOrigin+s.x*uvRight+s.y*uvUp;"+
               "if(u.x>=0.0&&u.y>=0.0&&u.x<=1.0&&u.y<=1.0){vec4 d=texture2D(depthTex,u);float hi=floor(255.0*d.a+0.5);"+
               "if(hi<=31.0){float realmm=floor(d.r*255.0+0.5)+hi*256.0;float virtualmm=min(cameraDepth,30.0)*1000.0;"+
               "if(realmm>=200.0&&realmm<=8000.0&&virtualmm>realmm+max(150.0,virtualmm*0.03))discard;}}}gl_FragColor=tint;}");depthShader=true;}
-            catch(RuntimeException shaderFailure){depthShader=false;lineProgram=program("attribute vec3 p;uniform mat4 transform;void main(){gl_Position=transform*vec4(p,1.);}",
+            catch(RuntimeException shaderFailure){depthShader=false;lineProgram=program("attribute vec3 p;uniform mat4 transform;void main(){gl_PointSize=2.0;gl_Position=transform*vec4(p,1.);}",
                 "precision mediump float;uniform vec4 tint;void main(){gl_FragColor=tint;}");}
             if(depthShader)depth.init();uploadBatches();
             textureBound=false;lastRotation=-1;
@@ -194,7 +194,8 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
                 GLES20.glUniform4f(tint,Color.red(batch.color)/255f,Color.green(batch.color)/255f,Color.blue(batch.color)/255f,1);
                 if(vboReady){GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,batch.vbo);GLES20.glVertexAttribPointer(pos,3,GLES20.GL_FLOAT,false,0,0);}
                 else{batch.data.position(0);GLES20.glVertexAttribPointer(pos,3,GLES20.GL_FLOAT,false,0,batch.data);}
-                GLES20.glDrawArrays(GLES20.GL_LINES,0,batch.count);}
+                GLES20.glDrawArrays(GLES20.GL_LINES,0,batch.count);
+                GLES20.glDrawArrays(GLES20.GL_POINTS,0,batch.count);}
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);
             GLES20.glDisableVertexAttribArray(pos);
             annotate(now);

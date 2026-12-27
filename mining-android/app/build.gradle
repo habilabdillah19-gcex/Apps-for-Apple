@@ -6,10 +6,10 @@ android {
         applicationId 'com.habilabdillah.miningar'
         minSdk 24
         targetSdk 34
-        versionCode 15
-        versionName '2.0.0-alpha.15'
+        versionCode 16
+        versionName '2.0.0-alpha.16'
     }
-    buildTypes { debug { applicationIdSuffix '.alpha15' } }
+    buildTypes { debug { applicationIdSuffix '.alpha16' } }
     lint { lintConfig = file("lint.xml") }
     packaging { jniLibs { pickFirsts += ["**/libc++_shared.so"] } }
     splits {

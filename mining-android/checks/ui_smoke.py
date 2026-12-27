@@ -2,7 +2,7 @@
 import subprocess,sys,time,re,math,xml.etree.ElementTree as ET
 from pathlib import Path
 apk=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
-pkg="com.habilabdillah.miningar.alpha15"
+pkg="com.habilabdillah.miningar.alpha16"
 def adb(*a,check=True,timeout=30):
     p=subprocess.run(["adb",*a],capture_output=True,timeout=timeout)
     if check and p.returncode:raise RuntimeError(p.stderr.decode(errors="replace"))

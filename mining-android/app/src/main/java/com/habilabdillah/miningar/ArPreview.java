@@ -19,8 +19,8 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
     final LocationManager lm;final SensorManager sm;final Sensor sensor;final Handler ui=new Handler(Looper.getMainLooper());
     Camera camera;Location fix,reference;long rotationAt,lastFrameAt;int projected;boolean running,ready,orientationGood,invalidated;String cameraError="";
     float[] rotation=new float[9];double hfov=55,vfov=70;int frameW,frameH;
-    ArPreview(Activity h,Design d,Set<String> visible,Utm.Crs c,double cameraRl,Geometry.Window filter,ManualPose manualPose,Map<String,Integer> colors,boolean labels,SurfaceMesh mesh,Runnable close){
-        super(h);final Map<String,Integer> styles=new HashMap<>(colors);host=h;design=d;layers=new HashSet<>(visible);crs=c;manual=manualPose;rl=cameraRl;geometry=SurfaceMesh.append(Geometry.build(d,filter),mesh,filter);
+    ArPreview(Activity h,Design d,Set<String> visible,Utm.Crs c,double cameraRl,Geometry.Window filter,ManualPose manualPose,Map<String,Integer> colors,boolean labels,SurfaceMesh mesh,boolean joins,Runnable close){
+        super(h);final Map<String,Integer> styles=new HashMap<>(colors);host=h;design=d;layers=new HashSet<>(visible);crs=c;manual=manualPose;rl=cameraRl;geometry=SurfaceMesh.append(CameraJoins.build(d,filter,visible,joins),mesh,filter);
         setBackgroundColor(0xff10151d);
         cameraView=new TextureView(h);cameraView.setSurfaceTextureListener(this);addView(cameraView,new LayoutParams(-1,-1));
         overlay=new View(h){
@@ -38,7 +38,7 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
                     canvas.save();canvas.clipRect(0,0,getWidth(),getHeight());
                     for(Geometry.Batch l:geometry.batches){
                         boolean generated=SurfaceMesh.PREVIEW_LAYER.equals(l.layer);if(!generated&&!layers.contains(l.layer))continue;
-                        int paintColor=generated?0xffdfaa65:LayerStyle.color(l.layer,styles);p.setColor(paintColor);p.setStrokeWidth(dp(2.2f));p.setStyle(Paint.Style.STROKE);
+                        int paintColor=generated?0xffdfaa65:LayerStyle.color(l.layer,styles);p.setColor(paintColor);p.setStrokeWidth(dp(2.2f));p.setStrokeCap(Paint.Cap.ROUND);p.setStyle(Paint.Style.STROKE);
                         double[] xyz=l.xyz;int size=xyz.length/6*4,k=0;if(pixels.length<size)pixels=new float[size];
                         for(int i=0;i<xyz.length;i+=6){
                             double oe=manual!=null?manual.e:origin.e,on=manual!=null?manual.n:origin.n;
@@ -67,7 +67,7 @@ final class ArPreview extends FrameLayout implements SensorEventListener,Locatio
         TextView title=new TextView(h);title.setText((manual!=null?"MINING.AR  /  SIMULASI MANUAL":"MINING.AR  /  PRATINJAU SENSOR")+(mesh!=null?" · MESH PERKIRAAN":""));title.setTextSize(15);title.setTextColor(PlanView.MINT);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);top.addView(title);
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(14);status.setText(manual!=null?"Menunggu kamera…":"Menunggu kamera dan GNSS…");top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout footer=new LinearLayout(h);footer.setOrientation(LinearLayout.VERTICAL);footer.setPadding(dp(16),dp(10),dp(16),dp(12));footer.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));
-        TextView caution=new TextView(h);caution.setText(manual!=null?"POSE INPUT MANUAL · TIDAK MELACAK GERAK/POSISI. Jangan digunakan untuk navigasi, penggalian, atau survei.":"Perkiraan, bukan survei/alat keselamatan. Berhenti di lokasi aman. RL kamera manual; tanpa ARCore anchor atau occlusion.");caution.setTextColor(0xffffce74);caution.setTextSize(12);footer.addView(caution);
+        TextView caution=new TextView(h);caution.setText((joins?"Sambungan visual ≤5 cm • ":"")+(manual!=null?"POSE INPUT MANUAL · TIDAK MELACAK GERAK/POSISI. Jangan digunakan untuk navigasi, penggalian, atau survei.":"Perkiraan, bukan survei/alat keselamatan. Berhenti di lokasi aman. RL kamera manual; tanpa ARCore anchor atau occlusion."));caution.setTextColor(0xffffce74);caution.setTextSize(12);footer.addView(caution);
         Button back=new Button(h);back.setText("Peta");MiningUi.hudButton(back,true);back.setOnClickListener(v->close.run());LinearLayout.LayoutParams backParams=new LinearLayout.LayoutParams(dp(96),dp(48));backParams.gravity=Gravity.END;footer.addView(back,backParams);addView(footer,new LayoutParams(-1,-2,Gravity.BOTTOM));
         lm=(LocationManager)h.getSystemService(Context.LOCATION_SERVICE);sm=(SensorManager)h.getSystemService(Context.SENSOR_SERVICE);sensor=sm==null?null:sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
     }
