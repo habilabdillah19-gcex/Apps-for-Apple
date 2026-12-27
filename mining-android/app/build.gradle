@@ -26,9 +26,10 @@ android {
     }
 }
 dependencies {
+    // OpenCV ships the newer C++ runtime required by both native engines.
+    implementation "org.opencv:opencv:4.12.0"
     implementation "org.godotengine:godot:4.4.1.stable"
     implementation "com.google.android.gms:play-services-ads:24.7.0"
     implementation "androidx.appcompat:appcompat:1.7.0"
     implementation 'com.google.ar:core:1.58.0'
-    implementation 'org.opencv:opencv:4.12.0'
 }
