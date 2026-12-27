@@ -212,7 +212,7 @@ public final class MainActivity extends Activity {
         panel.item("globe","Pilih zona UTM",crs==null?"Belum dipilih":"EPSG:"+crs.epsg(),ui.secondary,this::chooseCrs);
         panel.item("globe","CRS sumber desain",source.title(),ui.secondary,this::chooseSource);
         panel.section("Aplikasi");
-        panel.item("info","Tentang Mining.AR","2.0.0-alpha.12",ui.secondary,()->report("Mining.AR · alpha.12","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan."));
+        panel.item("info","Tentang Mining.AR","2.0.0-alpha.15",ui.secondary,()->report("Mining.AR · alpha.15","Workspace pertambangan lokal. 2D/3D tidak memerlukan sensor AR. Data desain tidak dikirim ke jaringan. Pratinjau AR bukan survei atau panduan keselamatan."));
         panel.show();
     }
     void dataMenu(){
@@ -344,6 +344,35 @@ public final class MainActivity extends Activity {
     }
     void changed(){dirty=true;}
     void remember(String project){getPreferences(MODE_PRIVATE).edit().putString("last_project",project).apply();}
+    void openStudio(){
+        if(busy)return;
+        final Design snapshot=design;
+        final Geometry.Window range=window;
+        final Set<String> enabled=new HashSet<>(visible);
+        final Map<String,Integer> styles=new HashMap<>(colors);
+        busy=true;
+        executor.execute(()->{
+            try{
+                java.io.File file=new java.io.File(getCacheDir(),"studio.json");
+                try(android.util.JsonWriter w=new android.util.JsonWriter(new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(file),java.nio.charset.StandardCharsets.UTF_8)))){
+                    w.beginArray();
+                    if(snapshot!=null){
+                        Geometry g=Geometry.build(snapshot,range);
+                        int count=g.visibleCount(enabled);
+                        if(count==0||count>60000)throw new IllegalArgumentException("Pilih 1–60.000 segmen melalui Lapisan dan Filter RL");
+                        double e=snapshot.minE,n=snapshot.minN,z=snapshot.minZ;
+                        for(Geometry.Batch group:g.batches)if(enabled.contains(group.layer)&&group.size()>0){
+                            w.beginArray().value(group.layer).value(String.format(Locale.US,"%06x",LayerStyle.color(group.layer,styles)&0xffffff)).beginArray();
+                            for(int i=0;i<group.xyz.length;i+=3)w.value(group.xyz[i]-e).value(group.xyz[i+1]-n).value(group.xyz[i+2]-z);
+                            w.endArray().endArray();
+                        }
+                    }
+                    w.endArray();
+                }
+                runOnUiThread(()->{busy=false;if(!isDestroyed())startActivity(new Intent(this,StudioActivity.class));});
+            }catch(Exception e){runOnUiThread(()->{busy=false;toast("Studio belum dibuka • "+e.getMessage());});}
+        });
+    }
     void projectMenu(){
         if(busy||drawing)return;TaskPanel p=new TaskPanel("Proyek",activeProject.isEmpty()?"Workspace lokal":activeProject);
         p.section("Workspace aktif");
@@ -352,6 +381,8 @@ public final class MainActivity extends Activity {
         p.item("plus","Proyek baru",null,ui.accent,()->discardThen(this::newProject));
         p.section("Proyek tersimpan");
         List<String> names=projects.names();p.item("search","Buka proyek",names.size()+" proyek lokal",ui.secondary,()->pickProject(false));
+        p.item("layers","Studio Godot",design==null?"Buka contoh sintetis":"Tampilkan desain aktif",ui.accent,this::openStudio);
+        p.item("info","Uji AdMob","Banner pengujian Google",ui.secondary,()->startActivity(new Intent(this,AdTestActivity.class)));
         // Direct access to actual recent snapshots, not a fabricated history.
         names.sort((a,b)->Long.compare(projects.path(b).lastModified(),projects.path(a).lastModified()));
         for(int i=0;i<Math.min(3,names.size());i++){String n=names.get(i);p.item("folder",n,n.equals(activeProject)?"Aktif":null,ui.secondary,()->discardThen(()->openProject(n)));}

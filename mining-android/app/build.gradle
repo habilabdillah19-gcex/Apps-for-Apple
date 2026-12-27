@@ -6,10 +6,11 @@ android {
         applicationId 'com.habilabdillah.miningar'
         minSdk 24
         targetSdk 34
-        versionCode 14
-        versionName '2.0.0-alpha.14'
+        versionCode 15
+        versionName '2.0.0-alpha.15'
     }
-    buildTypes { debug { applicationIdSuffix '.alpha14' } }
+    buildTypes { debug { applicationIdSuffix '.alpha15' } }
+    packaging { jniLibs { pickFirsts += ["**/libc++_shared.so"] } }
     splits {
         abi {
             enable true
@@ -24,6 +25,9 @@ android {
     }
 }
 dependencies {
+    implementation "org.godotengine:godot:4.4.1.stable"
+    implementation "com.google.android.gms:play-services-ads:24.7.0"
+    implementation "androidx.appcompat:appcompat:1.7.0"
     implementation 'com.google.ar:core:1.58.0'
     implementation 'org.opencv:opencv:4.12.0'
 }
