@@ -10,6 +10,7 @@ android {
         versionName '2.0.0-alpha.15'
     }
     buildTypes { debug { applicationIdSuffix '.alpha15' } }
+    lint { lintConfig = file("lint.xml") }
     packaging { jniLibs { pickFirsts += ["**/libc++_shared.so"] } }
     splits {
         abi {

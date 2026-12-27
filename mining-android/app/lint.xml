@@ -1,0 +1,7 @@
+<lint>
+    <!-- Godot bundles an APK expansion downloader. This build embeds every asset
+         and never invokes that downloader. Keep all other notification checks. -->
+    <issue id="NotificationPermission">
+        <ignore regexp="com[.]google[.]android[.]vending[.]expansion[.]downloader[.]SystemFacade"/>
+    </issue>
+</lint>
