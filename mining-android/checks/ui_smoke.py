@@ -1,5 +1,5 @@
 """UI-only smoke checks, not live GNSS or field AR validation."""
-import subprocess,sys,time,re,xml.etree.ElementTree as ET
+import subprocess,sys,time,re,math,xml.etree.ElementTree as ET
 from pathlib import Path
 apk=Path(sys.argv[1]);out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
 pkg="com.habilabdillah.miningar"
@@ -16,10 +16,20 @@ def find(label,exact=True):
         t=n.get("text","")
         if (t.casefold()==label.casefold() if exact else label.casefold() in t.casefold()):return n
     return None
+def find_desc(label):
+    return next((n for n in nodes() if n.get("content-desc")==label),None)
+def bounds(n):
+    assert n is not None
+    return list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+def hit(n):
+    a,b,c,d=bounds(n)
+    shell("input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.7)
 def tap(label):
     n=find(label);assert n is not None,label
-    a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
-    shell("input","tap",str((a+c)//2),str((b+d)//2));time.sleep(.7)
+    hit(n)
+def tap_desc(label):
+    n=find_desc(label);assert n is not None,label
+    hit(n)
 def edit(text):
     n=next((z for z in nodes() if z.get("class")=="android.widget.EditText"),None);assert n is not None,"EditText"
     a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")));shell("input","tap",str((a+c)//2),str((b+d)//2));shell("input","text",text);time.sleep(.5)
@@ -30,27 +40,44 @@ shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
 assert find("Mining.AR") is not None;assert find("Zona UTM belum dipilih") is not None
 shot("01-home")
 tap("GeoTIFF");assert find("Layer GeoTIFF") is not None;assert find("Impor GeoTIFF") is not None;tap("Tutup")
-tap("Contoh sintetis");assert find("CONTOH SINTETIS",False) is not None
+tap("Data");tap("Contoh sintetis");assert find("CONTOH SINTETIS",False) is not None
 assert find("EPSG:32750",False) is not None
-assert find("AR pratinjau").get("enabled")=="false"
+assert find_desc("AR pratinjau").get("enabled")=="false"
 shot("02-pit")
+# Select a known interpolated point on the synthetic outer ring, without importing site data.
+tap("Fit")
+n=find_desc("Denah UTM 2D / model string 3D");a,b,c,d=bounds(n)
+pts=[(r*(1+.12*math.sin(3*t))*math.cos(t),.72*r*(1+.12*math.sin(3*t))*math.sin(t)) for r in [110,94,78,62,46] for t in [2*math.pi*i/18 for i in range(18)]]
+xs,ys=zip(*pts);ce=(min(xs)+max(xs))/2;cn=(min(ys)+max(ys))/2;density=234/160
+scale=min((c-a-54*density)/(max(xs)-min(xs)),(d-b-64*density)/(max(ys)-min(ys)))
+shell("input","tap",str(round((a+c)/2+(110-ce)*scale)),str(round((b+d)/2+cn*scale)));time.sleep(.7)
+assert find("Info") is not None and find("Warna") is not None
+shot("02b-selection")
+tap("Info");assert find("Objek desain") is not None;assert find("Titik interpolasi",False) is not None;tap("Tutup")
+tap_desc("Batal pilih objek")
 tap("Lapisan");assert find("CREST") is not None and find("TOE") is not None
 tap("CREST");tap("Terapkan");shot("03-layer-filter")
-tap("3D");assert find("2D") is not None;shot("04-model-3d")
+tap("3D");assert find("3D").get("selected")=="true";shot("04-model-3d")
 tap("Mesh");tap("Buat TIN dari layer aktif")
 assert find("Buat TIN desain") is not None
 tap("Layer aktif berasal dari satu permukaan. TIN ini interpolasi, bukan triangulasi breakline terikat.")
 tap("Buat");time.sleep(1.5);assert find("TIN interpolasi",False) is not None
 shot("04b-tin-preview")
 tap("Filter RL");assert find("Filter elevasi RL") is not None;tap("Terapkan");assert find("Filter ",False) is not None;shot("05-elevation")
-tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
-tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
+tap_desc("Pengaturan");tap("Perangkat");assert find("Kompatibilitas perangkat") is not None;tap("Tutup")
+tap("Data");tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not None;tap("Batal")
 tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not None;edit("Smoke_Project");tap("Simpan");time.sleep(1.5)
 assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")
+# Theme changes must preserve the loaded project and selected mode.
+tap_desc("Pengaturan");tap("Tema · gunakan terang");time.sleep(.7)
+assert find("Smoke_Project · tersimpan",False) is not None and find("3D").get("selected")=="true"
+shot("06b-light-mode")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
-assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("2D") is not None;assert find("TIN interpolasi",False) is not None
-assert find("CONTOH SINTETIS",False) is not None;assert find("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
-shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;shot("08-tablet-landscape")
+assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("3D").get("selected")=="true";assert find("TIN interpolasi",False) is not None
+assert find("CONTOH SINTETIS",False) is not None;assert find_desc("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
+tap_desc("Pengaturan");assert find("Tema · gunakan gelap") is not None;tap("Tema · gunakan gelap")
+assert find("Smoke_Project · tersimpan",False) is not None
+shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;assert find("Kelola layer") is not None;assert find("CREST") is not None;shot("08-tablet-landscape")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, synthetic plan, layer filter, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, persistence of layer and mode, tablet layout and resize. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. No live AR claimed.")

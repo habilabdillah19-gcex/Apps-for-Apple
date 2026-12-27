@@ -5,7 +5,10 @@ import android.view.*;
 import java.util.*;
 
 final class PlanView extends View {
-    static final int MINT=0xff52ffc0,WHITE=0xffeaf4f2,NAVY=0xff10151d;
+    static final int MINT=0xff00d9ff,WHITE=0xffe6edf3,NAVY=0xff0d1117;
+    MiningUi palette=new MiningUi(false);
+    static final class Selection {final String layer;final double e,n,z,length;Selection(String l,double e,double n,double z,double length){layer=l;this.e=e;this.n=n;this.z=z;this.length=length;}}
+    Selection selected;java.util.function.Consumer<Selection> onSelection;float downX,downY;boolean moved;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final ScaleGestureDetector pinch; Design design,routes; Set<String> visible=new HashSet<>();
     Geometry.Window window=Geometry.Window.ALL;
@@ -20,8 +23,11 @@ final class PlanView extends View {
     PlanView(Context c){super(c);setContentDescription("Denah UTM 2D / model string 3D");
         pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){zoom=Math.max(.2f,Math.min(50f,zoom*d.getScaleFactor()));invalidate();return true;}});
     }
+    void setPalette(MiningUi ui){palette=ui;invalidate();}
+    void zoomBy(float factor){zoom=Math.max(.2f,Math.min(50f,zoom*factor));invalidate();}
+    void select(Selection s){selected=s;invalidate();if(onSelection!=null)onSelection.accept(s);}
     void setData(Design d,Design r,Set<String> v,Geometry.Window f){
-        design=d;routes=r;visible=v;window=f;geometry=Geometry.build(d,window);routeGeometry=Geometry.build(r,Geometry.Window.ALL);fit();
+        design=d;routes=r;visible=v;window=f;geometry=Geometry.build(d,window);routeGeometry=Geometry.build(r,Geometry.Window.ALL);select(null);fit();
     }
     void setRaster(GeoRaster next,boolean show,int opacity){
         boolean changed=raster!=next;raster=next;rasterOn=show;rasterOpacity=opacity;
@@ -29,7 +35,7 @@ final class PlanView extends View {
             if(design==null&&routes==null||fitTargetRaster)fit();}
         invalidate();
     }
-    void fitRaster(){if(raster==null)return;orbit=false;fitTargetRaster=true;centerE=(raster.minE+raster.maxE)/2;centerN=(raster.minN+raster.maxN)/2;centerZ=0;zoom=1;panX=panY=0;invalidate();}
+    void fitRaster(){if(raster==null)return;orbit=false;select(null);fitTargetRaster=true;centerE=(raster.minE+raster.maxE)/2;centerN=(raster.minN+raster.maxN)/2;centerZ=0;zoom=1;panX=panY=0;invalidate();}
     boolean rasterVisible(){return rasterBitmap!=null&&rasterOn&&!orbit&&rasterOpacity>0;}
     void setSurface(SurfaceMesh mesh,boolean texture){
         boolean changed=surface!=mesh;surface=mesh;textureSurface=texture;
@@ -37,8 +43,33 @@ final class PlanView extends View {
         if(changed&&orbit)fit();else invalidate();
     }
     void setStyles(Map<String,Integer> selected,boolean showLabels){colors=new HashMap<>(selected);labels=showLabels;invalidate();}
-    void setWindow(Geometry.Window f){window=f;geometry=Geometry.build(design,f);invalidate();}
-    void setOrbit(boolean on){orbit=on;panMode=false;fit();}
+    void setWindow(Geometry.Window f){window=f;geometry=Geometry.build(design,f);select(null);invalidate();}
+    void setOrbit(boolean on){orbit=on;panMode=false;select(null);fit();}
+    // Preserve the focal XY point and approximate metres/pixel when changing projection.
+    void switchOrbit(boolean on){
+        if(orbit==on)return;
+        double scale=baseScale(orbit)*zoom;
+        if(Double.isFinite(scale)&&scale>0){
+            double a=Math.toRadians(orbit?yaw:0),t=Math.toRadians(orbit?pitch:90);
+            double x=-panX/scale,y=panY/(scale*Math.max(.15,Math.sin(t)));
+            centerE+=x*Math.cos(a)+y*Math.sin(a);centerN+=-x*Math.sin(a)+y*Math.cos(a);
+        }
+        panX=panY=0;orbit=on;panMode=false;
+        if(on){fitTargetRaster=false;if(surface!=null)centerZ=(surface.minZ+surface.maxZ)/2;else if(design!=null)centerZ=(design.minZ+design.maxZ)/2;}
+        double next=baseScale(on);if(Double.isFinite(next)&&next>0&&Double.isFinite(scale))zoom=(float)Math.max(.2,Math.min(50,scale/next));
+        select(null);invalidate();
+    }
+    double baseScale(boolean isOrbit){
+        Design d=design!=null?design:routes;
+        if(d==null&&raster==null&&surface==null)return 1;
+        boolean meshFit=surface!=null&&(isOrbit||d==null&&raster==null),rasterFit=!meshFit&&raster!=null&&(fitTargetRaster||d==null);
+        double spanE=Math.max(20,meshFit?surface.maxE-surface.minE:rasterFit?raster.maxE-raster.minE:d.maxE-d.minE);
+        double spanN=Math.max(20,meshFit?surface.maxN-surface.minN:rasterFit?raster.maxN-raster.minN:d.maxN-d.minN);
+        double spanZ=meshFit?surface.maxZ-surface.minZ:rasterFit?0:d.maxZ-d.minZ;
+        double side=Math.max(20,Math.sqrt(spanE*spanE+spanN*spanN+spanZ*spanZ));
+        return isOrbit?Math.min(Math.max(1,getWidth()-dp(54)),Math.max(1,getHeight()-dp(80)))/side:
+            Math.min(Math.max(1,getWidth()-dp(54))/spanE,Math.max(1,getHeight()-dp(64))/spanN);
+    }
     void fit(){
         fitTargetRaster=false;Design d=design!=null?design:routes;if(orbit&&surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}else if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;centerZ=(d.minZ+d.maxZ)/2;}
         else if(raster!=null){fitRaster();return;}
@@ -48,19 +79,15 @@ final class PlanView extends View {
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
     static int color(String layer){return LayerStyle.color(layer,Collections.emptyMap());}
     @Override protected void onDraw(Canvas c){
-        super.onDraw(c);c.drawColor(NAVY);float w=getWidth(),h=getHeight();
-        p.setColor(0xff25333f);p.setStrokeWidth(1);
+        super.onDraw(c);c.drawColor(palette.background);float w=getWidth(),h=getHeight();
+        p.setColor(palette.grid);p.setStrokeWidth(1);
         if(!orbit){
             for(float x=w/2%dp(32);x<w;x+=dp(32))c.drawLine(x,0,x,h,p);
             for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
         }
         Design d=design!=null?design:routes;
-        if(d==null&&raster==null&&surface==null){p.setColor(0xff8495a5);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
-        boolean meshFit=surface!=null&&(orbit||d==null&&raster==null),rasterFit=!meshFit&&raster!=null&&(fitTargetRaster||d==null);
-        double spanE=Math.max(20,meshFit?surface.maxE-surface.minE:rasterFit?raster.maxE-raster.minE:d.maxE-d.minE),spanN=Math.max(20,meshFit?surface.maxN-surface.minN:rasterFit?raster.maxN-raster.minN:d.maxN-d.minN),spanZ=meshFit?surface.maxZ-surface.minZ:rasterFit?0:d.maxZ-d.minZ;
-        double side=Math.max(20,Math.sqrt(spanE*spanE+spanN*spanN+spanZ*spanZ));
-        double scale=orbit?Math.min(Math.max(1,w-dp(54)),Math.max(1,h-dp(80)))/side*zoom:
-            Math.min(Math.max(1,w-dp(54))/spanE,Math.max(1,h-dp(64))/spanN)*zoom;
+        if(d==null&&raster==null&&surface==null){p.setColor(palette.secondary);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
+        double scale=baseScale(orbit)*zoom;
         double y=Math.toRadians(orbit?yaw:0),t=Math.toRadians(orbit?pitch:90);
         double co=Math.cos(y),si=Math.sin(y),ct=Math.cos(t),st=Math.sin(t);
         float cx=w/2+panX,cy=h/2+panY;
@@ -71,24 +98,32 @@ final class PlanView extends View {
         if(surface!=null&&(orbit||d==null&&raster==null))surfacePaint.draw(c,this,surface,scale,cx,cy,co,si,ct,st);
         draw(c,geometry,scale,cx,cy,co,si,ct,st,false);
         if(!orbit)draw(c,routeGeometry,scale,cx,cy,co,si,ct,st,true);
-        if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1));
+        if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1),palette.light&&!rasterVisible());
+        if(!orbit&&selected!=null&&visible.contains(selected.layer)){float x=screenX(selected.e,selected.n,scale,cx,1,0),sy=screenY(selected.e,selected.n,selected.z,scale,cy,1,0,0,1);p.setColor(palette.light&&!rasterVisible()?palette.accent:WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawCircle(x,sy,dp(7),p);p.setStyle(Paint.Style.FILL);c.drawCircle(x,sy,dp(2),p);}
         c.restore();
-        p.setColor(WHITE);p.setTextSize(dp(11));p.setTextAlign(Paint.Align.LEFT);
+        p.setColor(rasterVisible()?WHITE:palette.text);p.setTextSize(dp(11));p.setTextAlign(Paint.Align.LEFT);
         if(orbit){
             c.drawText("3D • SKALA Z 1:1",dp(12),dp(20),p);
-            p.setColor(0xff94a5b5);c.drawText(String.format(Locale.US,"Az %.0f°  /  Elev %.0f°",yaw,pitch),dp(12),dp(36),p);
+            p.setColor(palette.secondary);c.drawText(String.format(Locale.US,"Az %.0f°  /  Elev %.0f°",yaw,pitch),dp(12),dp(36),p);
             // Axis triad indicates grid orientation, not a magnetic compass.
             float ax=dp(36),ay=h-dp(38),len=dp(22);
             axis(c,"E",ax,ay,len*co,len*si*st,0xffffce74);
             axis(c,"N",ax,ay,-len*si,len*co*st,0xff52ffc0);
             axis(c,"Z",ax,ay,0,len*ct,0xff6cbdfd);
         }else{
-            c.drawText("N",dp(16),dp(22),p);p.setStrokeWidth(dp(1));c.drawLine(dp(20),dp(28),dp(20),dp(47),p);
-            double metres=Math.pow(10,Math.floor(Math.log10(dp(80)/scale)));float length=(float)(metres*scale);
-            c.drawLine(dp(14),h-dp(20),dp(14)+length,h-dp(20),p);c.drawText(String.format(Locale.US,"%g m",metres),dp(14),h-dp(26),p);
+            // A restrained map HUD: grid north and a metric scale, not phone heading.
+            if(rasterVisible())p.setShadowLayer(dp(2),0,dp(1),0xb5000000);
+            float nx=w-dp(27),ny=h-dp(45);p.setTextAlign(Paint.Align.CENTER);c.drawText("N",nx,ny-dp(10),p);
+            Path arrow=new Path();arrow.moveTo(nx,ny);arrow.lineTo(nx-dp(6),ny+dp(17));arrow.lineTo(nx,ny+dp(13));arrow.lineTo(nx+dp(6),ny+dp(17));arrow.close();c.drawPath(arrow,p);
+            p.setTextAlign(Paint.Align.LEFT);p.setStrokeWidth(dp(1.5f));
+            double raw=dp(92)/scale,power=Math.pow(10,Math.floor(Math.log10(raw))),metres=(raw/power>=5?5:raw/power>=2?2:1)*power;float length=(float)(metres*scale),x=dp(14),ybar=h-dp(19);
+            c.drawLine(x,ybar,x+length,ybar,p);c.drawLine(x,ybar-dp(5),x,ybar,p);c.drawLine(x+length,ybar-dp(5),x+length,ybar,p);
+            c.drawText(String.format(Locale.US,"%g m",metres),x,ybar-dp(8),p);p.clearShadowLayer();
         }
-        p.setColor(WHITE);p.setTextAlign(Paint.Align.RIGHT);c.drawText(orbit?(surface==null?"MODEL STRING 3D":surface.dem?"DEM SAMPEL":"TIN PERKIRAAN"):rasterVisible()?"GEOTIFF · GRID N":"DENAH UTM · GRID N",w-dp(12),dp(20),p);
-        if(geometry.visibleCount(visible)==0&&design!=null){p.setColor(0xffffce74);p.setTextAlign(Paint.Align.CENTER);c.drawText("Tidak ada segmen desain dalam filter",w/2,h/2,p);}
+        p.setColor(rasterVisible()?WHITE:palette.text);p.setTextAlign(Paint.Align.RIGHT);
+        if(rasterVisible())p.setShadowLayer(dp(2),0,dp(1),0xb5000000);
+        c.drawText(orbit?(surface==null?"MODEL STRING 3D":surface.dem?"DEM SAMPEL":"TIN PERKIRAAN"):rasterVisible()?"RASTER · GRID N":"PETA UTM · GRID N",w-dp(12),dp(20),p);p.clearShadowLayer();
+        if(geometry.visibleCount(visible)==0&&design!=null){p.setColor(palette.warning);p.setTextAlign(Paint.Align.CENTER);c.drawText("Tidak ada segmen desain dalam filter",w/2,h/2,p);}
     }
     void drawRaster(Canvas c,double scale,float cx,float cy){
         // 3 corner pairs uniquely determine the source-pixel affine, including rotated/skewed TIFFs.
@@ -110,7 +145,7 @@ final class PlanView extends View {
         return (float)(cy-(((e-centerE)*si+(n-centerN)*co)*st+(z-centerZ)*ct)*s);
     }
     void drawGrid(Canvas c,Design d,double s,float cx,float cy,double co,double si,double ct,double st){
-        p.setColor(0xff263746);p.setStrokeWidth(dp(.75f));
+        p.setColor(palette.grid);p.setStrokeWidth(dp(.75f));
         double z=d.minZ,spanE=Math.max(10,d.maxE-d.minE),spanN=Math.max(10,d.maxN-d.minN);
         for(int i=0;i<=8;i++){
             double e=d.minE+spanE*i/8,n=d.minN+spanN*i/8;
@@ -129,7 +164,7 @@ final class PlanView extends View {
             for(int i=0,j=0;i<a.length;i+=3){
                 pixels[j++]=screenX(a[i],a[i+1],s,cx,co,si);pixels[j++]=screenY(a[i],a[i+1],a[i+2],s,cy,co,si,ct,st);
             }
-            if(rasterVisible()){p.setColor(0x99202832);p.setStrokeWidth(dp(route?4f:3f));c.drawLines(pixels,0,size,p);p.setColor(color);p.setStrokeWidth(dp(route?2.2f:1.25f));}
+            if(rasterVisible()||palette.light){p.setColor(0x99202832);p.setStrokeWidth(dp(route?4f:3f));c.drawLines(pixels,0,size,p);p.setColor(color);p.setStrokeWidth(dp(route?2.2f:1.25f));}
             c.drawLines(pixels,0,size,p);
             if(!route&&annotations!=null&&!annotations.full())for(int i=0,j=0;i<a.length&&!annotations.full();i+=6,j+=4){
                 if(!RlLabels.horizontal(a[i+2],a[i+5]))continue;
@@ -138,17 +173,34 @@ final class PlanView extends View {
             }
         }
     }
+    void inspect(float x,float y){
+        if(orbit||design==null){select(null);return;}
+        double s=baseScale(false)*zoom;float cx=getWidth()/2f+panX,cy=getHeight()/2f+panY;
+        double best=dp(14)*dp(14);Selection hit=null;
+        for(Geometry.Batch b:geometry.batches){
+            if(!visible.contains(b.layer))continue;double[] a=b.xyz;
+            for(int i=0;i+5<a.length;i+=6){
+                double ax=screenX(a[i],a[i+1],s,cx,1,0),ay=screenY(a[i],a[i+1],0,s,cy,1,0,0,1);
+                double bx=screenX(a[i+3],a[i+4],s,cx,1,0),by=screenY(a[i+3],a[i+4],0,s,cy,1,0,0,1);
+                double dx=bx-ax,dy=by-ay,den=dx*dx+dy*dy;if(den<1e-10)continue;
+                double t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/den));
+                double q=Math.pow(x-ax-t*dx,2)+Math.pow(y-ay-t*dy,2);
+                if(q<best){best=q;hit=new Selection(b.layer,a[i]+t*(a[i+3]-a[i]),a[i+1]+t*(a[i+4]-a[i+1]),a[i+2]+t*(a[i+5]-a[i+2]),Math.hypot(a[i+3]-a[i],a[i+4]-a[i+1]));}
+            }
+        }
+        select(hit);
+    }
     @Override public boolean onTouchEvent(android.view.MotionEvent e){
         pinch.onTouchEvent(e);
         switch(e.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:lastX=e.getX();lastY=e.getY();panning=true;return true;
-            case MotionEvent.ACTION_POINTER_DOWN:panning=false;return true;
+            case MotionEvent.ACTION_DOWN:downX=lastX=e.getX();downY=lastY=e.getY();moved=false;panning=true;return true;
+            case MotionEvent.ACTION_POINTER_DOWN:moved=true;panning=false;return true;
             case MotionEvent.ACTION_MOVE:if(panning&&e.getPointerCount()==1){
-                float dx=e.getX()-lastX,dy=e.getY()-lastY;
+                float dx=e.getX()-lastX,dy=e.getY()-lastY;if(Math.hypot(e.getX()-downX,e.getY()-downY)>dp(6))moved=true;
                 if(orbit&&!panMode){yaw=((yaw+dx*.4)%360+360)%360;pitch=Math.max(10,Math.min(89,pitch+dy*.25));}
                 else{panX+=dx;panY+=dy;}
                 lastX=e.getX();lastY=e.getY();invalidate();}return true;
-            case MotionEvent.ACTION_UP:performClick();panning=false;return true;
+            case MotionEvent.ACTION_UP:if(!moved&&panning){inspect(e.getX(),e.getY());performClick();}panning=false;return true;
             case MotionEvent.ACTION_CANCEL:panning=false;return true;
             default:return true;
         }

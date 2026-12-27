@@ -47,8 +47,8 @@ final class CorePreview extends FrameLayout implements GLSurfaceView.Renderer {
         status=new TextView(h);status.setTextColor(PlanView.WHITE);status.setTextSize(13);status.setText(state);top.addView(status);addView(top,new LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout foot=new LinearLayout(h);foot.setOrientation(LinearLayout.VERTICAL);foot.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xf010151d,0x0010151d}));foot.setPadding(dp(12),dp(8),dp(12),dp(8));
         TextView warning=new TextView(h);warning.setText("Eksperimental • radius 8 m dari A • tanpa occlusion. Bukan pengukuran survei atau panduan penggalian. Kalibrasi ulang bila tracking hilang.");warning.setTextColor(0xffffce74);warning.setTextSize(12);foot.addView(warning);
-        LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang A/B");again.setAllCaps(false);again.setOnClickListener(v->{reset=true;});row.addView(again,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button close=new Button(h);close.setText("Kembali");close.setAllCaps(false);close.setOnClickListener(v->back.run());row.addView(close,new LinearLayout.LayoutParams(0,dp(48),1));foot.addView(row);addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
+        LinearLayout row=new LinearLayout(h);Button again=new Button(h);again.setText("Ulang A/B");MiningUi.hudButton(again,false);again.setOnClickListener(v->{reset=true;});row.addView(again,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button close=new Button(h);close.setText("Peta");MiningUi.hudButton(close,true);close.setOnClickListener(v->back.run());row.addView(close,new LinearLayout.LayoutParams(0,dp(48),1));foot.addView(row);addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
     }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     boolean start(){if(closed)return false;try{session.resume();running=true;gl.onResume();return true;}catch(Exception|LinkageError e){update("ARCore tidak bisa memulai kamera");return false;}}
