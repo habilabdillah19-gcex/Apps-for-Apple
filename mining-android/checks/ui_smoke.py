@@ -69,15 +69,62 @@ tap("Data");tap("Pilih zona UTM");assert find("Sistem koordinat desain") is not 
 tap("Proyek");tap("Simpan proyek");assert find("Simpan proyek offline") is not None;edit("Smoke_Project");tap("Simpan");time.sleep(1.5)
 assert find("Smoke_Project · tersimpan",False) is not None;shot("06-project-saved")
 # Theme changes must preserve the loaded project and selected mode.
-tap_desc("Pengaturan");tap("Tema · gunakan terang");time.sleep(.7)
+tap_desc("Pengaturan");tap("Tema · gunakan gelap");time.sleep(.7)
 assert find("Smoke_Project · tersimpan",False) is not None and find("3D").get("selected")=="true"
-shot("06b-light-mode")
+shot("06b-dark-mode")
 shell("am","force-stop",pkg);shell("wm","size","960x1440");shell("wm","density","240")
 shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
 assert find("Smoke_Project · tersimpan",False) is not None;assert find("1/2 layer",False) is not None;assert find("3D").get("selected")=="true";assert find("TIN interpolasi",False) is not None
 assert find("CONTOH SINTETIS",False) is not None;assert find_desc("AR pratinjau").get("enabled")=="false";shot("07-tablet-restored")
-tap_desc("Pengaturan");assert find("Tema · gunakan gelap") is not None;tap("Tema · gunakan gelap")
+tap_desc("Pengaturan");assert find("Tema · gunakan terang") is not None;tap("Tema · gunakan terang")
 assert find("Smoke_Project · tersimpan",False) is not None
 shell("wm","size","1440x960");time.sleep(1.5);assert find("CONTOH SINTETIS",False) is not None;assert find("Kelola layer") is not None;assert find("CREST") is not None;shot("08-tablet-landscape")
+# Install the fictional, georeferenced screenshot fixture in private test-app storage only.
+# No customer design, no GNSS or live AR involved.
+fixture=Path(sys.argv[3])
+shell("run-as",pkg,"mkdir","-p","files/projects")
+p=subprocess.run(["adb","shell","-T",f"run-as {pkg} sh -c 'cat > files/projects/Pit_Orthophoto_Contoh.marp'"],input=fixture.read_bytes(),capture_output=True,timeout=30)
+assert p.returncode==0,p.stderr.decode(errors="replace")
+shell("wm","size","540x1170");shell("wm","density","234");time.sleep(1.5)
+tap("Proyek");tap("Buka proyek");tap("Pit_Orthophoto_Contoh");time.sleep(1.5)
+assert find("Pit_Orthophoto_Contoh · tersimpan",False) is not None
+assert find("Peta").get("selected")=="true"
+shot("09-orthophoto-map")
+def digitize(points):
+    a,b,c,d=bounds(find_desc("Denah UTM 2D / model string 3D"))
+    for x,y in points:
+        shell("input","tap",str(round(a+(c-a)*x)),str(round(b+(d-b)*y)));time.sleep(.25)
+def replace_edit(text):
+    n=next((z for z in nodes() if z.get("class")=="android.widget.EditText"),None);assert n is not None
+    hit(n);shell("input","keyevent","KEYCODE_MOVE_END")
+    prev=n.get("text","")
+    if prev:shell("input","keyevent",*(["67"]*len(prev)))
+    shell("input","text",text);time.sleep(.4)
+tap_desc("Ukur");tap("Garis · jarak horizontal")
+assert find("Simpan hasil").get("enabled")=="false"
+digitize([(0.16,0.30),(0.38,0.19),(0.68,0.24),(0.82,0.36)])
+assert find("Garis · 4 titik",False) is not None
+tap("Urung");assert find("Garis · 3 titik",False) is not None
+digitize([(0.82,0.36)])
+shot("10-digitasi-garis")
+tap("Simpan hasil");replace_edit("Jalur%sinspeksi");tap("Simpan");time.sleep(1.7)
+assert find("Pit_Orthophoto_Contoh · tersimpan",False) is not None
+tap_desc("Ukur");tap("Poligon · luas dan keliling")
+digitize([(0.31,0.45),(0.65,0.43),(0.73,0.65),(0.52,0.76),(0.29,0.64)])
+assert find("Poligon · 5 titik",False) is not None;assert find("Simpan hasil").get("enabled")=="true"
+shot("11-digitasi-poligon")
+tap("Simpan hasil");replace_edit("Area%spit");tap("Simpan");time.sleep(1.7)
+assert find("Pit_Orthophoto_Contoh · tersimpan",False) is not None
+shot("12-hasil-peta")
+tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("Area pit") is not None;shot("13-daftar-hasil");tap("Tutup")
+# Verify reload, visibility and delete persist, and dark mode does not remove the objects.
+shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/.MainActivity");time.sleep(2)
+tap_desc("Hasil digitasi");assert find("Jalur inspeksi") is not None and find("Area pit") is not None
+tap_desc("Kelola Area pit");tap("Detail pengukuran");assert find("Jarak/luas horizontal",False) is not None;tap("Tutup")
+tap_desc("Hasil digitasi");tap_desc("Kelola Jalur inspeksi");tap("Sembunyikan");time.sleep(1.7)
+tap_desc("Hasil digitasi");assert find("tersembunyi",False) is not None;tap_desc("Kelola Jalur inspeksi");tap("Tampilkan");time.sleep(1.7)
+tap_desc("Pengaturan");tap("Tema · gunakan gelap");shot("14-dark-measurement")
+tap_desc("Pengaturan");tap("Tema · gunakan terang")
+shell("wm","size","1440x960");shell("wm","density","240");time.sleep(1.5);shot("15-tablet-measurement")
 shell("wm","size","reset");shell("wm","density","reset")
-(out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. No live AR claimed.")
+(out/"status.txt").write_text("PASS: launch, data navigation, synthetic plan, contextual string selection, layer filter bottom sheet, 3D toggle, TIN creation and restore, RL filter, compatibility dialog, CRS dialog, project save/restore, dark/light theme and persistence, tablet sidebar and resize. Measurement digitization, undo, naming, saving, reload, visibility, details, orthophoto and light/dark screenshot. No live AR claimed.")

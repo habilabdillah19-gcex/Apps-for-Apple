@@ -5,9 +5,12 @@ import android.view.*;
 import java.util.*;
 
 final class PlanView extends View {
-    static final int MINT=0xff00d9ff,WHITE=0xffe6edf3,NAVY=0xff0d1117;
+    static final int MINT=0xffb7e18e,WHITE=0xfff9f3e1,NAVY=0xff171b16;
     MiningUi palette=new MiningUi(false);
     static final class Selection {final String layer;final double e,n,z,length;Selection(String l,double e,double n,double z,double length){layer=l;this.e=e;this.n=n;this.z=z;this.length=length;}}
+    List<DigitizedShape> measurements=Collections.emptyList();List<DigitizedShape.Point> draft=Collections.emptyList();
+    boolean digitizing,draftPolygon;java.util.function.Consumer<DigitizedShape.Point> onDigitize;
+    final Paint measurePaint=new Paint(Paint.ANTI_ALIAS_FLAG);final Path measurePath=new Path();
     Selection selected;java.util.function.Consumer<Selection> onSelection;float downX,downY;boolean moved;
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     final ScaleGestureDetector pinch; Design design,routes; Set<String> visible=new HashSet<>();
@@ -24,6 +27,14 @@ final class PlanView extends View {
         pinch=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){zoom=Math.max(.2f,Math.min(50f,zoom*d.getScaleFactor()));invalidate();return true;}});
     }
     void setPalette(MiningUi ui){palette=ui;invalidate();}
+    void setMeasurements(List<DigitizedShape> saved,List<DigitizedShape.Point> current,boolean drawing,boolean polygon){measurements=saved;draft=current;digitizing=drawing;draftPolygon=polygon;invalidate();}
+    boolean onlyMeasurements(){return design==null&&routes==null&&raster==null&&surface==null&&!measurements.isEmpty();}
+    double[] measurementBounds(){double a=Double.POSITIVE_INFINITY,b=a,c=Double.NEGATIVE_INFINITY,d=c;for(DigitizedShape m:measurements){a=Math.min(a,m.minE);b=Math.min(b,m.minN);c=Math.max(c,m.maxE);d=Math.max(d,m.maxN);}return new double[]{a,b,c,d};}
+    void focusMeasurement(DigitizedShape m){orbit=false;panMode=false;select(null);centerE=(m.minE+m.maxE)*.5;centerN=(m.minN+m.maxN)*.5;panX=panY=0;
+        double wanted=Math.min(Math.max(1,getWidth()-dp(72))/Math.max(5,m.maxE-m.minE),Math.max(1,getHeight()-dp(100))/Math.max(5,m.maxN-m.minN));
+        zoom=(float)Math.max(.2,Math.min(50,wanted/baseScale(false)));invalidate();}
+    DigitizedShape.Point mapPoint(float x,float y){double scale=baseScale(false)*zoom;if(orbit||!Double.isFinite(scale)||scale<=0)throw new IllegalArgumentException("Peta 2D belum tersedia");return new DigitizedShape.Point(centerE+(x-getWidth()/2d-panX)/scale,centerN-(y-getHeight()/2d-panY)/scale);}
+
     void zoomBy(float factor){zoom=Math.max(.2f,Math.min(50f,zoom*factor));invalidate();}
     void select(Selection s){selected=s;invalidate();if(onSelection!=null)onSelection.accept(s);}
     void setData(Design d,Design r,Set<String> v,Geometry.Window f){
@@ -61,7 +72,7 @@ final class PlanView extends View {
     }
     double baseScale(boolean isOrbit){
         Design d=design!=null?design:routes;
-        if(d==null&&raster==null&&surface==null)return 1;
+        if(d==null&&raster==null&&surface==null){if(measurements.isEmpty())return 1;double[] b=measurementBounds();return Math.min(Math.max(1,getWidth()-dp(54))/Math.max(20,b[2]-b[0]),Math.max(1,getHeight()-dp(64))/Math.max(20,b[3]-b[1]));}
         boolean meshFit=surface!=null&&(isOrbit||d==null&&raster==null),rasterFit=!meshFit&&raster!=null&&(fitTargetRaster||d==null);
         double spanE=Math.max(20,meshFit?surface.maxE-surface.minE:rasterFit?raster.maxE-raster.minE:d.maxE-d.minE);
         double spanN=Math.max(20,meshFit?surface.maxN-surface.minN:rasterFit?raster.maxN-raster.minN:d.maxN-d.minN);
@@ -73,7 +84,7 @@ final class PlanView extends View {
     void fit(){
         fitTargetRaster=false;Design d=design!=null?design:routes;if(orbit&&surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}else if(d!=null){centerE=(d.minE+d.maxE)/2;centerN=(d.minN+d.maxN)/2;centerZ=(d.minZ+d.maxZ)/2;}
         else if(raster!=null){fitRaster();return;}
-        else if(surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}
+        else if(surface!=null){centerE=(surface.minE+surface.maxE)/2;centerN=(surface.minN+surface.maxN)/2;centerZ=(surface.minZ+surface.maxZ)/2;}else if(!measurements.isEmpty()){double[] b=measurementBounds();centerE=(b[0]+b[2])/2;centerN=(b[1]+b[3])/2;centerZ=0;}
         zoom=1;panX=panY=0;invalidate();
     }
     float dp(float x){return x*getResources().getDisplayMetrics().density;}
@@ -86,7 +97,7 @@ final class PlanView extends View {
             for(float y=h/2%dp(32);y<h;y+=dp(32))c.drawLine(0,y,w,y,p);
         }
         Design d=design!=null?design:routes;
-        if(d==null&&raster==null&&surface==null){p.setColor(palette.secondary);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
+        if(d==null&&raster==null&&surface==null&&measurements.isEmpty()){p.setColor(palette.secondary);p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);c.drawText("Impor DXF / STR untuk mulai",w/2,h/2,p);return;}
         double scale=baseScale(orbit)*zoom;
         double y=Math.toRadians(orbit?yaw:0),t=Math.toRadians(orbit?pitch:90);
         double co=Math.cos(y),si=Math.sin(y),ct=Math.cos(t),st=Math.sin(t);
@@ -98,10 +109,11 @@ final class PlanView extends View {
         if(surface!=null&&(orbit||d==null&&raster==null))surfacePaint.draw(c,this,surface,scale,cx,cy,co,si,ct,st);
         draw(c,geometry,scale,cx,cy,co,si,ct,st,false);
         if(!orbit)draw(c,routeGeometry,scale,cx,cy,co,si,ct,st,true);
+        if(!orbit){for(DigitizedShape m:measurements)if(m.visible)drawMeasure(c,m.points,m.polygon,false,m.name,scale,cx,cy);if(digitizing)drawMeasure(c,draft,draftPolygon,true,"",scale,cx,cy);}
         if(annotations!=null)RlLabelPaint.draw(c,p,annotations.list,dp(1),palette.light&&!rasterVisible());
         if(!orbit&&selected!=null&&visible.contains(selected.layer)){float x=screenX(selected.e,selected.n,scale,cx,1,0),sy=screenY(selected.e,selected.n,selected.z,scale,cy,1,0,0,1);p.setColor(palette.light&&!rasterVisible()?palette.accent:WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawCircle(x,sy,dp(7),p);p.setStyle(Paint.Style.FILL);c.drawCircle(x,sy,dp(2),p);}
         c.restore();
-        p.setColor(rasterVisible()?WHITE:palette.text);p.setTextSize(dp(11));p.setTextAlign(Paint.Align.LEFT);
+        p.setColor(rasterVisible()?WHITE:palette.text);p.setTypeface(Typeface.create("sans-serif-condensed",Typeface.NORMAL));p.setTextSize(dp(10));p.setTextAlign(Paint.Align.LEFT);
         if(orbit){
             c.drawText("3D • SKALA Z 1:1",dp(12),dp(20),p);
             p.setColor(palette.secondary);c.drawText(String.format(Locale.US,"Az %.0f°  /  Elev %.0f°",yaw,pitch),dp(12),dp(36),p);
@@ -124,6 +136,16 @@ final class PlanView extends View {
         if(rasterVisible())p.setShadowLayer(dp(2),0,dp(1),0xb5000000);
         c.drawText(orbit?(surface==null?"MODEL STRING 3D":surface.dem?"DEM SAMPEL":"TIN PERKIRAAN"):rasterVisible()?"RASTER · GRID N":"PETA UTM · GRID N",w-dp(12),dp(20),p);p.clearShadowLayer();
         if(geometry.visibleCount(visible)==0&&design!=null){p.setColor(palette.warning);p.setTextAlign(Paint.Align.CENTER);c.drawText("Tidak ada segmen desain dalam filter",w/2,h/2,p);}
+    }
+    void drawMeasure(Canvas c,List<DigitizedShape.Point> pts,boolean polygon,boolean active,String name,double s,float cx,float cy){
+        if(pts.isEmpty())return;int col=polygon?0xff659c40:0xffda744c;int ink=polygon?(palette.light?0xff315c16:0xffc4ef9e):(palette.light?0xff9c3c1b:0xffffb28a);
+        Paint q=measurePaint;Path path=measurePath;path.reset();float mx=0,my=0;
+        for(int i=0;i<pts.size();i++){DigitizedShape.Point pt=pts.get(i);float x=screenX(pt.e,pt.n,s,cx,1,0),y=screenY(pt.e,pt.n,0,s,cy,1,0,0,1);if(i==0)path.moveTo(x,y);else path.lineTo(x,y);mx+=x;my+=y;}
+        if(polygon&&pts.size()>=3){path.close();q.setStyle(Paint.Style.FILL);q.setColor((col&0xffffff)|0x35000000);c.drawPath(path,q);}
+        q.setStyle(Paint.Style.STROKE);q.setStrokeJoin(Paint.Join.ROUND);q.setStrokeCap(Paint.Cap.ROUND);q.setColor(palette.light?0xaa362b19:0xaa080d08);q.setStrokeWidth(dp(active?4.6f:4));c.drawPath(path,q);
+        q.setColor(col);q.setStrokeWidth(dp(active?2.9f:2.4f));c.drawPath(path,q);q.setStyle(Paint.Style.FILL);
+        if(active){for(int i=0;i<pts.size();i++){DigitizedShape.Point pt=pts.get(i);float x=screenX(pt.e,pt.n,s,cx,1,0),y=screenY(pt.e,pt.n,0,s,cy,1,0,0,1);q.setColor(0xfffff9df);c.drawCircle(x,y,dp(5.5f),q);q.setColor(col);c.drawCircle(x,y,dp(3.6f),q);q.setTypeface(Typeface.create("monospace",Typeface.NORMAL));q.setTextSize(dp(10));q.setColor(rasterVisible()?WHITE:ink);c.drawText(String.valueOf(i+1),x+dp(7),y-dp(6),q);}}
+        else if(pts.size()>1){q.setColor(rasterVisible()?WHITE:ink);q.setTypeface(Typeface.create("sans-serif-condensed-medium",Typeface.NORMAL));q.setTextSize(dp(11));q.setTextAlign(Paint.Align.CENTER);if(rasterVisible())q.setShadowLayer(dp(2),0,dp(1),0xc0151a10);c.drawText(name.length()>28?name.substring(0,27)+"…":name,mx/pts.size(),my/pts.size()-dp(9),q);q.clearShadowLayer();q.setTextAlign(Paint.Align.LEFT);}
     }
     void drawRaster(Canvas c,double scale,float cx,float cy){
         // 3 corner pairs uniquely determine the source-pixel affine, including rotated/skewed TIFFs.
@@ -197,10 +219,11 @@ final class PlanView extends View {
             case MotionEvent.ACTION_POINTER_DOWN:moved=true;panning=false;return true;
             case MotionEvent.ACTION_MOVE:if(panning&&e.getPointerCount()==1){
                 float dx=e.getX()-lastX,dy=e.getY()-lastY;if(Math.hypot(e.getX()-downX,e.getY()-downY)>dp(6))moved=true;
+                if(digitizing&&!moved)return true;
                 if(orbit&&!panMode){yaw=((yaw+dx*.4)%360+360)%360;pitch=Math.max(10,Math.min(89,pitch+dy*.25));}
                 else{panX+=dx;panY+=dy;}
                 lastX=e.getX();lastY=e.getY();invalidate();}return true;
-            case MotionEvent.ACTION_UP:if(!moved&&panning){inspect(e.getX(),e.getY());performClick();}panning=false;return true;
+            case MotionEvent.ACTION_UP:if(!moved&&panning){if(digitizing&&!orbit){if(onDigitize!=null)try{onDigitize.accept(mapPoint(e.getX(),e.getY()));}catch(IllegalArgumentException ex){android.widget.Toast.makeText(getContext(),ex.getMessage(),android.widget.Toast.LENGTH_SHORT).show();}}else inspect(e.getX(),e.getY());performClick();}panning=false;return true;
             case MotionEvent.ACTION_CANCEL:panning=false;return true;
             default:return true;
         }

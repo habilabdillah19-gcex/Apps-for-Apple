@@ -6,11 +6,11 @@ import java.util.zip.CRC32;
 
 /** Bounded versioned snapshot of parsed geometry, view settings and CRS. No source URI dependency. */
 final class ProjectCodec {
-    static final int MAGIC=0x4d415250,VERSION=3,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
+    static final int MAGIC=0x4d415250,VERSION=4,MAX_BYTES=24*1024*1024,MAX_FILES=128,MAX_TEXT=4096;
     static final class Snapshot {
         final String title,routeName;final Utm.Crs crs;final Map<String,Design> files;final Design sampleDesign,design,routes;
         final Set<String> visible;final Map<String,Integer> colors;final Geometry.Window window;
-        final boolean sample,orbit,labels,rasterOn;final GeoRaster raster;final int rasterOpacity;final SurfaceMesh tin,dem;final int surfaceMode;final boolean texture;
+        final List<DigitizedShape> measurements;final boolean sample,orbit,labels,rasterOn;final GeoRaster raster;final int rasterOpacity;final SurfaceMesh tin,dem;final int surfaceMode;final boolean texture;
         Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels){
             this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,null,true,75);
         }
@@ -18,8 +18,12 @@ final class ProjectCodec {
             this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,raster,rasterOn,rasterOpacity,null,null,0,true);
         }
         Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels,GeoRaster raster,boolean rasterOn,int rasterOpacity,SurfaceMesh tin,SurfaceMesh dem,int surfaceMode,boolean texture){
+            this(title,crs,files,sampleDesign,routes,routeName,visible,colors,window,orbit,labels,raster,rasterOn,rasterOpacity,tin,dem,surfaceMode,texture,Collections.emptyList());
+        }
+        Snapshot(String title,Utm.Crs crs,Map<String,Design> files,Design sampleDesign,Design routes,String routeName,Set<String> visible,Map<String,Integer> colors,Geometry.Window window,boolean orbit,boolean labels,GeoRaster raster,boolean rasterOn,int rasterOpacity,SurfaceMesh tin,SurfaceMesh dem,int surfaceMode,boolean texture,List<DigitizedShape> measurements){
+            DigitizedShape.validateAll(measurements);this.measurements=Collections.unmodifiableList(new ArrayList<>(measurements));
             this.title=projectName(title);this.crs=Objects.requireNonNull(crs);this.files=Collections.unmodifiableMap(new LinkedHashMap<>(files));this.sampleDesign=sampleDesign;sample=sampleDesign!=null;
-            if(files.size()>MAX_FILES||sample&&!files.isEmpty()||!sample&&files.isEmpty()&&routes==null&&raster==null&&dem==null)throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
+            if(files.size()>MAX_FILES||sample&&!files.isEmpty())throw new IllegalArgumentException("Proyek kosong atau melebihi batas");
             design=sample?sampleDesign:files.isEmpty()?null:ProjectDesign.merge(files);
             if(sample&&routes!=null)throw new IllegalArgumentException("Contoh sintetis tidak boleh digabung rute");
             if(raster!=null&&(raster.epsg!=crs.epsg()||sample))throw new IllegalArgumentException("CRS raster tidak cocok dengan proyek");
@@ -103,6 +107,7 @@ final class ProjectCodec {
                 for(int pixel:g.pixels)out.writeInt(pixel);out.writeBoolean(s.rasterOn);out.writeInt(s.rasterOpacity);
             }
             putMesh(out,s.tin);putMesh(out,s.dem);out.writeInt(s.surfaceMode);out.writeBoolean(s.texture);
+            out.writeInt(s.measurements.size());for(DigitizedShape m:s.measurements){putText(out,m.name);out.writeBoolean(m.polygon);out.writeBoolean(m.visible);out.writeInt(m.points.size());for(DigitizedShape.Point p:m.points){out.writeDouble(p.e);out.writeDouble(p.n);}}
         }
         byte[] payload=buf.toByteArray();if(payload.length>MAX_BYTES)throw new IOException("Proyek terlalu besar untuk disimpan");
         CRC32 crc=new CRC32();crc.update(payload);ByteArrayOutputStream result=new ByteArrayOutputStream(payload.length+20);
@@ -138,8 +143,10 @@ final class ProjectCodec {
             }
             SurfaceMesh tin=null,dem=null;int mode=0;boolean texture=true;
             if(version>=3){tin=readMesh(in);dem=readMesh(in);mode=in.readInt();texture=in.readBoolean();}
+            List<DigitizedShape> measurements=new ArrayList<>();if(version>=4){int totalMeasures=0;int k=count(in.readInt(),DigitizedShape.MAX_SHAPES,"hasil digitasi");
+                for(int i=0;i<k;i++){String label=text(in);boolean polygon=in.readBoolean(),show=in.readBoolean();int pc=count(in.readInt(),Math.min(DigitizedShape.MAX_POINTS,DigitizedShape.MAX_TOTAL-totalMeasures),"titik digitasi");totalMeasures+=pc;List<DigitizedShape.Point> pts=new ArrayList<>();for(int j=0;j<pc;j++)pts.add(new DigitizedShape.Point(in.readDouble(),in.readDouble()));measurements.add(new DigitizedShape(label,polygon,show,pts));}}
             if(in.read()!=-1)throw new IOException("Data proyek tidak valid");
-            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity,tin,dem,mode,texture);
+            return new Snapshot(title,crs,files,sampleDesign,route,routeName,visible,colors,window,orbit,labels,raster,rasterOn,opacity,tin,dem,mode,texture,measurements);
         }catch(IllegalArgumentException|NullPointerException e){throw new IOException("Isi proyek tidak valid",e);}
     }
 }
