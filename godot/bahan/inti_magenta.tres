@@ -1,0 +1,12 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "inti_magenta"
+albedo_color = Color(0.8095, 0.3339, 0.4946, 1)
+metallic = 0
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.7354, 0.3006, 0.4474, 1)
+clearcoat_enabled = true
+clearcoat = 1.0
+clearcoat_roughness = 0.05

@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><canvas id="c"></canvas><script src="/web/filament.js"></script><script>
+// Same engine version, materials, meshes and light as the app (Scene3D.java).
+let F,E,S={},meshes={};
+function reader(buffer){const d=new DataView(buffer);let o=0;return{i:()=>(o+=4,d.getInt32(o-4,true)),f:()=>(o+=4,d.getFloat32(o-4,true)),text(){const n=this.i(),s=new TextDecoder().decode(new Uint8Array(buffer,o,n));o+=(n+3)>>2<<2;return s},take(T,n){const a=new T(buffer.slice(o,o+n*T.BYTES_PER_ELEMENT));o+=n*T.BYTES_PER_ELEMENT;return a}}}
+const get=async u=>(await fetch(u)).arrayBuffer();
+// The web binding only accepts cube maps as KTX, so the app's sky is wrapped in one.
+function ktx(q){const N=q.i(),levels=q.i(),sh=new TextEncoder().encode('sh\0'+[...q.take(Float32Array,27)].join(' ')+'\0'),kv=(sh.length+3>>2<<2)+4,faces=[];let size=64+kv;for(let m=0;m<levels;m++){const n=N>>m,a=q.take(Uint8Array,n*n*48);faces.push(a);size+=4+a.length}
+ const out=new Uint8Array(size),d=new DataView(out.buffer);out.set([0xAB,0x4B,0x54,0x58,0x20,0x31,0x31,0xBB,0x0D,0x0A,0x1A,0x0A]);[0x04030201,0x140B,2,0x1908,0x881A,0x1908,N,N,0,0,6,levels,kv,sh.length].forEach((v,i)=>d.setUint32(12+4*i,v,true));out.set(sh,68);let o=64+kv;for(const a of faces){d.setUint32(o,a.length/6,true);out.set(a,o+4);o+=4+a.length}return out}
+async function boot(w,h){
+ await new Promise(r=>Filament.init([],r));F=Filament;const c=document.getElementById('c');c.width=w;c.height=h;E=F.Engine.create(c,{alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:true,antialias:false});
+ S.scene=E.createScene();S.sc=E.createSwapChain();S.r=E.createRenderer();S.cam=E.createCamera(F.EntityManager.get().create());S.v=E.createView();S.v.setCamera(S.cam);S.v.setScene(S.scene);S.v.setBlendMode(F.View$BlendMode.TRANSLUCENT);resize(w,h);
+ S.v.setMultiSampleAntiAliasingOptions({enabled:true,sampleCount:4});S.v.setBloomOptions({enabled:false});S.v.setDithering(F.View$Dithering.NONE);
+ S.v.setColorGrading(F.ColorGrading.Builder().toneMapping(F.ColorGrading$ToneMapping.LINEAR).build(E));S.r.setClearOptions({clearColor:[0,0,0,0],clear:true});
+ let q=reader(await get('/assets/sky.bin'));const ibl=E.createIblFromKtx1(ktx(q));ibl.setIntensity(24000);S.scene.setIndirectLight(ibl);
+ const sun=F.EntityManager.get().create();F.LightManager.Builder(F.LightManager$Type.DIRECTIONAL).color([1,.97,.92]).intensity(38000).direction([-.35,-.86,.1]).castShadows(false).build(E,sun);S.scene.addEntity(sun);S.cam.setExposure(16,1/125,100);
+ S.mat=[];for(const n of['solid','light','glow'])S.mat.push(E.createMaterial(new Uint8Array(await get('/assets/'+n+'.filamat'))));
+ q=reader(await get('/assets/models.bin'));q.i();const count=q.i();for(let k=0;k<count;k++){const name=q.text(),colour=q.i(),n=q.i(),ni=q.i(),box=q.take(Float32Array,6),p=q.take(Float32Array,n*3),t=q.take(Int16Array,n*4),c=colour?q.take(Uint8Array,n*4):null,i=q.take(Uint16Array,ni+ni%2).slice(0,ni);meshes[name]=mesh(p,t,c,i,box)}
+}
+function mesh(p,t,c,i,box){const A=F.VertexAttribute,T=F.VertexBuffer$AttributeType,n=p.length/3,b=F.VertexBuffer.Builder().vertexCount(n).bufferCount(1+!!t+!!c).attribute(A.POSITION,0,T.FLOAT3,0,12);let k=1;
+ if(t)b.attribute(A.TANGENTS,k++,T.SHORT4,0,8).normalized(A.TANGENTS);if(c)b.attribute(A.COLOR,k++,T.UBYTE4,0,4).normalized(A.COLOR);const v=b.build(E);v.setBufferAt(E,0,p);k=1;if(t)v.setBufferAt(E,k++,t);if(c)v.setBufferAt(E,k++,c);
+ const x=F.IndexBuffer.Builder().indexCount(i.length).bufferType(F.IndexBuffer$IndexType.USHORT).build(E);x.setBuffer(E,i);return{v,x,box}}
+let shown=[];
+function resize(w,h){const c=document.getElementById('c');c.width=w;c.height=h;S.v.setViewport([0,0,w,h])}
+function place(m,matrix,[kind,priority,roughness,metallic],base,glow){const mi=S.mat[kind].createInstance();if(base)mi.setFloat3Parameter('base',base);if(kind==0){mi.setFloat3Parameter('glow',glow);mi.setFloatParameter('roughness',roughness);mi.setFloatParameter('metallic',metallic)}if(kind==2)mi.setFloatParameter('strength',1);
+ const e=F.EntityManager.get().create();F.RenderableManager.Builder(1).boundingBox({center:[...m.box.slice(0,3)],halfExtent:[...m.box.slice(3)]}).material(0,mi).geometry(0,F.RenderableManager$PrimitiveType.TRIANGLES,m.v,m.x).priority(priority).castShadows(false).receiveShadows(false).build(E,e);
+ const tm=E.getTransformManager();tm.create(e);tm.setTransform(tm.getInstance(e),matrix);S.scene.addEntity(e);shown.push(e)}
+function draw(plan,crop){for(const e of shown)S.scene.remove(e);shown=[];const[x0,y0,cw,ch]=crop,f=716,n=.1;
+ if(plan.camera){const p=plan.projection,x=n/p[0],y=n/p[5];S.cam.setProjection(F.Camera$Projection.PERSPECTIVE,(p[8]-1)*x,(p[8]+1)*x,(p[9]-1)*y,(p[9]+1)*y,n,200);S.cam.setModelMatrix(plan.camera)}
+ else{S.cam.setProjection(F.Camera$Projection.PERSPECTIVE,(x0-235)/f*n,(x0+cw-235)/f*n,(458-y0-ch)/f*n,(458-y0)/f*n,n,200);S.cam.lookAt([0,1.45,0],[0,1.45,-1],[0,1,0])}
+ for(const[name,...rest]of plan.items)place(meshes[name],...rest);
+ if(plan.ribbon){const[p,c,i]=plan.ribbon;place(mesh(new Float32Array(p),null,new Uint8Array(c.map(v=>v&255)),new Uint16Array(i),[0,0,-10,30,1,30]),[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],[2,7,1,0],null,null)}
+ const c=document.getElementById('c'),gl=c.getContext('webgl2'),size=c.width*c.height*4,out=new Uint8Array(size);for(let i=0;i<3;i++){S.r.beginFrame(S.sc);S.r.renderView(S.v);S.r.endFrame();E.execute()}
+ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);gl.readPixels(0,0,c.width,c.height,gl.RGBA,gl.UNSIGNED_BYTE,out);let s='';for(let i=0;i<size;i+=32768)s+=String.fromCharCode(...out.subarray(i,i+32768));return btoa(s)}
+</script>

@@ -1,0 +1,44 @@
+// Seluruh aplikasi Map.AR sebagai plugin Android untuk Godot.
+// Setelah mengubah kode Java: ./gradlew salinKeGodot, lalu ekspor lagi dari Godot.
+plugins { id 'com.android.library' version '8.7.3' }
+
+// Samakan dengan version/code dan version/name di export_presets.cfg.
+def kodeVersi = 41
+def namaVersi = '2.3.0'
+
+android {
+    namespace 'com.habilabdillah.geoar'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        minSdk 24
+        def arKey = providers.environmentVariable('MAPAR_ARCORE_API_KEY').orElse('').get()
+        manifestPlaceholders = [maparArKey: arKey]
+        buildConfigField 'boolean', 'GEOSPATIAL_CONFIGURED', arKey.isEmpty() ? 'false' : 'true'
+        buildConfigField 'int', 'VERSION_CODE', "$kodeVersi"
+        buildConfigField 'String', 'VERSION_NAME', "\"$namaVersi\""
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    // Versi harus sama dengan Godot yang dipakai mengekspor. Pustakanya sendiri dibawa oleh Godot.
+    compileOnly 'org.godotengine:godot:4.7.2.stable'
+    // Daftar yang sama ada di addons/mapar/plugin.gd, karena AAR tidak membawa pustaka lain.
+    implementation 'com.google.ar:core:1.58.0'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'org.maplibre.gl:android-sdk:11.8.0'
+    // Berkas .filamat harus dibuat dengan matc versi yang sama.
+    implementation 'com.google.android.filament:filament-android:1.75.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}
+tasks.register('salinKeGodot', Copy) {
+    dependsOn 'assembleDebug', 'assembleRelease'
+    from layout.buildDirectory.dir('outputs/aar')
+    include '*.aar'
+    into '../addons/mapar/bin'
+}

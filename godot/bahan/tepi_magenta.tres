@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "tepi_magenta"
+shading_mode = 0
+albedo_color = Color(1.0000, 0.7608, 0.8392, 1)

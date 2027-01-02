@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "putih"
+shading_mode = 0
+albedo_color = Color(0.9569, 0.9843, 0.9765, 1)

@@ -1,0 +1,128 @@
+extends Node
+## Contoh AdMob untuk plugin "AdMob" dari Poing Studios (5.1.0).
+## Salin file ini menjadi res://iklan/penyedia.gd sesudah plugin dipasang.
+##
+## ID di bawah adalah ID uji resmi Google. Ganti dengan ID Anda hanya untuk versi rilis:
+## mengetuk iklan asli milik sendiri dapat membuat akun AdMob diblokir.
+
+const ID_BANNER := "ca-app-pub-3940256099942544/6300978111"
+const ID_LAYAR_PENUH := "ca-app-pub-3940256099942544/1033173712"
+const TINGGI_BANNER := 50.0
+## Iklan layar penuh muncul sekali tiap sekian perjalanan.
+const TIAP_PERJALANAN := 2
+## true: tampilkan iklan tiruan saat F5 di komputer. Dengan plugin 5.1.0, Godot bisa galat saat jendelanya ditutup.
+const COBA_DI_KOMPUTER := false
+
+var _banner: AdView
+var _banner_terisi := true
+var _layar_penuh: InterstitialAd
+var _perjalanan := 0
+var _sudah_mulai := false
+
+
+func _ready() -> void:
+	if not OS.has_feature("mobile") and not COBA_DI_KOMPUTER:
+		return
+	Iklan.jalan_berubah.connect(_atur_banner)
+	Iklan.perjalanan_ditutup.connect(_perjalanan_ditutup)
+	if OS.has_feature("mobile"):
+		_minta_persetujuan()
+	else:
+		_mulai()
+
+
+# ---- Persetujuan pemakai (UMP), wajib di sebagian negara ----
+
+func _minta_persetujuan() -> void:
+	UserMessagingPlatform.consent_information.update(
+		ConsentRequestParameters.new(),
+		func() -> void:
+			var info := UserMessagingPlatform.consent_information
+			if info.get_consent_status() == ConsentInformation.ConsentStatus.REQUIRED and info.get_is_consent_form_available():
+				UserMessagingPlatform.load_consent_form(
+					func(formulir: ConsentForm) -> void: formulir.show(func(_galat: FormError) -> void: _mulai_bila_boleh()),
+					func(galat: FormError) -> void: _catat("formulir persetujuan", galat.message))
+			else:
+				_mulai_bila_boleh(),
+		func(galat: FormError) -> void:
+			_catat("persetujuan", galat.message)
+			_mulai_bila_boleh())
+
+
+func _mulai_bila_boleh() -> void:
+	# Bila status belum diketahui (misalnya belum ada internet), iklan dicoba lagi saat aplikasi dibuka berikutnya.
+	var status := UserMessagingPlatform.consent_information.get_consent_status()
+	if status == ConsentInformation.ConsentStatus.NOT_REQUIRED or status == ConsentInformation.ConsentStatus.OBTAINED:
+		_mulai()
+
+
+func _mulai() -> void:
+	if _sudah_mulai:
+		return
+	_sudah_mulai = true
+	var pendengar := OnInitializationCompleteListener.new()
+	pendengar.on_initialization_complete = func(_status: InitializationStatus) -> void:
+		_muat_banner()
+		_muat_layar_penuh()
+	MobileAds.initialize(pendengar)
+
+
+# ---- Banner: hanya saat berhenti ----
+
+func _muat_banner() -> void:
+	_banner = AdView.new(ID_BANNER, AdSize.BANNER, AdPosition.BOTTOM)
+	_banner.ad_listener.on_ad_loaded = func() -> void: _ada_iklan(true)
+	_banner.ad_listener.on_ad_failed_to_load = func(galat: LoadAdError) -> void:
+		_catat("banner", galat.message)
+		_ada_iklan(false)
+	_banner.load_ad(AdRequest.new())
+	# Tempatnya disiapkan sebelum iklan datang, supaya tombol tidak bergeser saat akan disentuh.
+	_atur_banner(Iklan.berjalan)
+
+
+func _ada_iklan(ada: bool) -> void:
+	_banner_terisi = ada
+	_atur_banner(Iklan.berjalan)
+
+
+func _atur_banner(berjalan: bool) -> void:
+	if _banner == null:
+		return
+	if berjalan:
+		_banner.hide()
+	else:
+		_banner.show()
+	Iklan.ruang_bawah = TINGGI_BANNER if _banner_terisi and not berjalan else 0.0
+
+
+# ---- Layar penuh: sesudah perjalanan selesai ----
+
+func _muat_layar_penuh() -> void:
+	var hasil := InterstitialAdLoadCallback.new()
+	hasil.on_ad_loaded = func(iklan: InterstitialAd) -> void:
+		_layar_penuh = iklan
+		iklan.full_screen_content_callback.on_ad_dismissed_full_screen_content = _ganti_layar_penuh
+		iklan.full_screen_content_callback.on_ad_failed_to_show_full_screen_content = func(_galat: AdError) -> void: _ganti_layar_penuh()
+	hasil.on_ad_failed_to_load = func(galat: LoadAdError) -> void: _catat("layar penuh", galat.message)
+	InterstitialAdLoader.new().load(ID_LAYAR_PENUH, AdRequest.new(), hasil)
+
+
+func _perjalanan_ditutup() -> void:
+	_perjalanan += 1
+	if _perjalanan % TIAP_PERJALANAN != 0:
+		return
+	if _layar_penuh:
+		_layar_penuh.show()
+	elif _sudah_mulai:
+		_muat_layar_penuh()
+
+
+func _ganti_layar_penuh() -> void:
+	if _layar_penuh:
+		_layar_penuh.destroy()
+		_layar_penuh = null
+	_muat_layar_penuh()
+
+
+func _catat(bagian: String, pesan: String) -> void:
+	print("Iklan %s belum tersedia: %s" % [bagian, pesan])

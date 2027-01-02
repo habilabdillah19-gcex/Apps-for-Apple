@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://skrip/dunia_ar.gd" id="1"]
+[ext_resource type="PackedScene" path="res://adegan/lambang_belok.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://adegan/pin_tujuan.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://adegan/lingkar_kaki.tscn" id="4"]
+[ext_resource type="Material" path="res://bahan/cahaya.tres" id="5"]
+[ext_resource type="Material" path="res://bahan/tepi.tres" id="6"]
+
+[sub_resource type="SphereMesh" id="1"]
+radius = 1.0
+height = 2.0
+radial_segments = 8
+rings = 4
+
+[sub_resource type="MultiMesh" id="2"]
+resource_local_to_scene = true
+transform_format = 1
+mesh = SubResource("1")
+
+[node name="DuniaAR" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Panah" type="Node3D" parent="."]
+
+[node name="LambangBelok" parent="." instance=ExtResource("2")]
+
+[node name="PinTujuan" parent="." instance=ExtResource("3")]
+
+[node name="LingkarKaki" parent="." instance=ExtResource("4")]
+
+[node name="JalurCahaya" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+material_override = ExtResource("5")
+
+[node name="TitikCahaya" type="MultiMeshInstance3D" parent="."]
+cast_shadow = 0
+material_override = ExtResource("6")
+multimesh = SubResource("2")
+custom_aabb = AABB(-20000, -10, -20000, 40000, 40, 40000)

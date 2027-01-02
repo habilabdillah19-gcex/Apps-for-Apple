@@ -1,0 +1,12 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "inti"
+albedo_color = Color(0.2536, 0.8095, 0.6070, 1)
+metallic = 0
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.2271, 0.7354, 0.5503, 1)
+clearcoat_enabled = true
+clearcoat = 1.0
+clearcoat_roughness = 0.05
