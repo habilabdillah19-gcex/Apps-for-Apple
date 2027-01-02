@@ -1,0 +1,12 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "inti_biru"
+albedo_color = Color(0.2793, 0.5813, 0.8095, 1)
+metallic = 0
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.2506, 0.5268, 0.7354, 1)
+clearcoat_enabled = true
+clearcoat = 1.0
+clearcoat_roughness = 0.05

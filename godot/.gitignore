@@ -1,0 +1,8 @@
+.godot/
+ekspor/
+*.keystore
+android/
+*.jks
+android-mapar/.gradle/
+android-mapar/build/
+android-mapar/local.properties

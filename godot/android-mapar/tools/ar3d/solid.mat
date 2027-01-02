@@ -1,0 +1,23 @@
+material {
+    name : ar_solid,
+    shadingModel : lit,
+    parameters : [
+        { type : float3, name : base },
+        { type : float3, name : glow },
+        { type : float, name : roughness },
+        { type : float, name : metallic }
+    ],
+    variantFilter : [ skinning, dynamicLighting, shadowReceiver, vsm, fog, stereo, ssr ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.base, 1.0);
+        material.roughness = materialParams.roughness;
+        material.metallic = materialParams.metallic;
+        material.clearCoat = 1.0;
+        material.clearCoatRoughness = 0.05;
+        // Weight 0: the glow does not depend on camera exposure.
+        material.emissive = vec4(materialParams.glow, 0.0);
+    }
+}

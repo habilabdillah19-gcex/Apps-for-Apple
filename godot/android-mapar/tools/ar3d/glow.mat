@@ -1,0 +1,21 @@
+// Soft light and contact shadow. Vertex colour is sRGB with straight alpha.
+// The view is blended by Android in sRGB, after Filament encodes premultiplied linear light,
+// so the colour is premultiplied in sRGB first and then decoded.
+material {
+    name : ar_glow,
+    shadingModel : unlit,
+    requires : [ color ],
+    parameters : [ { type : float, name : strength } ],
+    blending : transparent,
+    depthWrite : false,
+    culling : none,
+    variantFilter : [ skinning, dynamicLighting, directionalLighting, shadowReceiver, vsm, fog, stereo, ssr ]
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 c = getColor();
+        float a = c.a * materialParams.strength;
+        material.baseColor = vec4(pow(c.rgb * a, vec3(2.2)), a);
+    }
+}

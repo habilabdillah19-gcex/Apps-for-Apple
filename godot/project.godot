@@ -1,0 +1,49 @@
+; Berkas pengaturan Godot. Lebih aman diubah lewat Project > Project Settings.
+config_version=5
+
+[application]
+
+config/name="Map.AR"
+config/description="Map.AR lengkap: peta, pencarian, navigasi, jurnal, dan AR"
+config/version="2.3.0"
+run/main_scene="res://adegan/mulai.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.062745, 0.082353, 0.113725, 1)
+boot_splash/show_image=false
+config/icon="res://ikon/ikon.svg"
+
+[autoload]
+
+Iklan="*res://iklan/iklan.gd"
+
+[audio]
+
+; Map.AR memakai suara Android sendiri.
+driver/driver.android="Dummy"
+
+[display]
+
+window/size/viewport_width=412
+window/size/viewport_height=870
+window/handheld/orientation=6
+window/size/transparent=true
+window/per_pixel_transparency/allowed=true
+window/energy_saving/keep_screen_on=false
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/mapar/plugin.cfg")
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.062745, 0.082353, 0.113725, 1)
+limits/opengl/max_renderable_lights=4
+limits/opengl/max_lights_per_object=2
